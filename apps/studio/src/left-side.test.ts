@@ -63,6 +63,14 @@ describe('the left side’s decisions', () => {
     expect(leftColumnWidth(900, 1440)).toBe(720);
   });
 
+  it('leaves more of the field visible in Inputs without narrowing Tools or Data', () => {
+    expect(leftColumnWidth(null, 1440, true)).toBe(280);
+    expect(leftColumnWidth(490, 1440, true)).toBe(490);
+    const saved = savedLeftWidth(6, 290);
+    expect(leftColumnWidth(saved, 1440, true)).toBe(290);
+    expect(leftColumnWidth(saved, 1440)).toBe(320);
+  });
+
   it('reads a saved width back, taking the old always-saved defaults (420, then 360) as the default', () => {
     expect(savedLeftWidth(5, 360)).toBe(null);
     expect(savedLeftWidth(4, 420)).toBe(null);

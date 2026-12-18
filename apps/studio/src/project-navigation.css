@@ -5,7 +5,7 @@
 .project-navigation[data-destination=overview]>.project-overview-link{color:var(--mm-accent);background:var(--mm-accent-soft)}
 .project-navigation-items{position:absolute;top:100%;left:8px;z-index:100;width:210px;padding:6px;background:var(--mm-bar);border:1px solid var(--mm-line-strong);border-radius:10px;box-shadow:0 12px 36px #0006;display:grid;gap:2px}
 .project-navigation-items button{text-align:left;padding:10px 12px}
-#project-overview-page{position:absolute;inset:0;overflow:auto;padding:32px clamp(16px,4vw,64px);background:var(--mm-bg,#171719);box-sizing:border-box}
+#project-overview-page{position:absolute;inset:0;overflow:auto;padding:32px clamp(16px,4vw,64px);background:var(--mm-page);box-sizing:border-box;container-type:inline-size}
 #project-overview-page>.project-research-home{max-width:1160px;margin:0 auto;display:grid;gap:24px}
 
 #project-overview-page .project-research-actions{margin:0;padding:0;border:0;align-items:center}
@@ -49,7 +49,7 @@ body[data-project-has-research=true] .session-home :is(.home-example,.starter-of
 #project-overview-page .pf-name{font:680 28px/1.15 var(--mm-display);letter-spacing:-.022em;margin:8px 0 10px;color:var(--mm-text)}
 #project-overview-page .project-front p.pf-about{font:400 18px/1.45 ui-serif,'New York',Georgia,serif;font-style:normal;color:var(--mm-text);margin:0;opacity:.9}
 #project-overview-page .project-front button.pf-edit{font-size:12px;margin-top:4px}
-#project-overview-page .project-front button.pf-about-add{font:400 16px/1.4 ui-serif,'New York',Georgia,serif;color:var(--mm-text-2)}
+#project-overview-page .project-front button.pf-about-add{font:400 14px/1.4 var(--mm-sans);color:var(--mm-text-2)}
 .pf-about-form{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:start}
 .pf-about-form textarea,.pf-step-form input,.pf-ask textarea{font:400 13px/1.45 var(--mm-sans);color:var(--mm-text);background:rgb(0 0 0 / 18%);border:1px solid var(--mm-line-strong);border-radius:10px;padding:9px 11px;resize:vertical;min-width:0}
 .pf-about-form textarea{font:400 16px/1.45 ui-serif,'New York',Georgia,serif}
@@ -77,7 +77,8 @@ body[data-project-has-research=true] .session-home :is(.home-example,.starter-of
 #project-overview-page .project-front .pf-hint{font-size:12px;color:var(--mm-text-3);margin:0}
 #project-overview-page .pf-section{font:600 13px var(--mm-sans);color:var(--mm-text-2);margin:40px 0 12px}
 .pf-board{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
-.pf-col{background:var(--mm-card);border:1px solid var(--mm-line);border-radius:13px;padding:14px;display:flex;flex-direction:column;min-height:260px;min-width:0}
+.pf-col{border-top:1px solid var(--mm-line-strong);padding:16px 6px;display:flex;flex-direction:column;min-width:0}
+.pf-col:has(.pf-empty) .pf-empty{flex:1}
 .pf-col header{display:flex;align-items:center;gap:8px;margin-bottom:12px;font:620 13px var(--mm-sans)}
 .pf-col .pf-note{margin-left:auto;font:400 11.5px var(--mm-sans);color:var(--mm-text-3)}
 .pf-dot{width:9px;height:9px;border-radius:50%;background:var(--mm-text-3);flex:none}
@@ -122,9 +123,9 @@ body[data-project-has-research=true] .session-home :is(.home-example,.starter-of
 .pf-pill-done{background:var(--mm-green-soft);color:#a6e9c4}
 .pf-pill-paused{background:var(--mm-iodine-soft);color:#f3cf8a}
 .pf-pill-open{background:var(--mm-accent-soft);color:var(--mm-accent-on-soft)}
-@media(max-width:1100px){.pf-board{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:900px){.pf-it{grid-template-columns:1fr}.pf-ident{flex-direction:column;align-items:flex-start;gap:12px}}
-@media(max-width:620px){.pf-board{grid-template-columns:1fr}}
+@container(max-width:1040px){.pf-board{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@container(max-width:860px){.pf-it{grid-template-columns:1fr}.pf-ident{flex-direction:column;align-items:flex-start;gap:12px}}
+@container(max-width:520px){.pf-board{grid-template-columns:1fr}}
 #project-overview-page .project-front button.pf-more{align-self:flex-start;margin-top:6px}
 #project-overview-page .project-front button.pf-visual{font-size:12px}
 .pf-visual-menu{margin:-16px 0 20px auto;max-width:420px}

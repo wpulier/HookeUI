@@ -2,7 +2,7 @@
 .pf-interactions {
   display:grid;
   grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));
-  gap:12px;
+  gap:8px;
   margin-bottom:18px;
 }
 .pf-interactions:empty {display:none}
@@ -11,20 +11,20 @@
   text-align:left;
   align-content:center;
   gap:7px;
-  padding:18px 38px 18px 18px;
-  min-height:90px;
-  background:var(--mm-card);
-  border:1px solid var(--mm-line-strong);
-  border-radius:14px;
+  padding:15px 34px 15px 16px;
+  min-height:74px;
+  background:var(--mm-bar);
+  border:1px solid var(--mm-line);
+  border-radius:10px;
   color:var(--mm-text);
   position:relative;
   white-space:normal;
 }
-.pf-interaction strong {font:600 16px/1.25 var(--mm-sans)}
+.pf-interaction strong {font:550 14px/1.25 var(--mm-sans)}
 .pf-interaction small {color:var(--mm-text-2);font:400 13px/1.45 var(--mm-sans)}
 .pf-interaction::after {
   position:absolute;right:19px;top:calc(50% - 5px);content:"";
-  width:8px;height:8px;border:solid var(--mm-accent);border-width:1.5px 1.5px 0 0;transform:rotate(45deg);
+  width:7px;height:7px;border:solid var(--mm-selection);border-width:1.5px 1.5px 0 0;transform:rotate(45deg);
 }
 #project-overview-page .project-front button.pf-interaction:is(:hover,:focus-visible) {
   border-color:var(--mm-accent);
@@ -63,23 +63,22 @@ body[data-workspace-study='true'] .researcher-draft .study-view-notice .draft-li
 .live-picker button { display:flex; width:100%; align-items:center; justify-content:space-between; text-align:left; background:none; border:none; border-radius:9px; padding:9px 10px; color:inherit; font:inherit;cursor:pointer }
 .live-picker button:hover { background:var(--mm-hover) }
 .live-picker button:disabled {opacity:.65;cursor:default}
-.live-picker button[aria-pressed=true] {color:var(--mm-accent);background:color-mix(in srgb,var(--mm-accent) 8%, transparent)}
+.live-picker button[aria-pressed=true] {color:var(--mm-selection);background:var(--mm-selection-soft)}
 .live-picker button[aria-pressed=true]::after {content:'✓'}
 .live-picker hr {border:none;border-top:1px solid var(--mm-line-strong); margin:8px}
 
 /* Keep the Stage visible and the four entry points scannable at narrow panel widths. */
 body[data-workspace-study='true'] #starters.starters:not([hidden]) { gap:3px; }
 body[data-workspace-study='true'] #starters.starters button[data-starter] {
-  min-height:38px; padding:9px 12px; border-radius:10px; box-shadow:none; background:transparent;
+  min-height:33px; padding:7px 10px; border-radius:8px; box-shadow:none; background:transparent;
 }
 body[data-workspace-study='true'] #starters.starters button[data-starter]:is(:hover,:focus-visible):enabled {background:var(--mm-hover)}
 body[data-workspace-study='true'] #starters.starters [data-starter] > svg { grid-row:1; }
 body[data-workspace-study='true'] #starters.starters [data-starter] > span {
   position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);
 }
-body[data-workspace-study='true'] #starters.starters [data-starter=research] { background:var(--mm-accent-soft); }
-body[data-workspace-study='true'] #starters.starters [data-starter=research] strong {color:var(--mm-accent)}
-body[data-workspace-study='true'] #starters.starters [data-starter=research] svg {stroke:var(--mm-accent)}
+body[data-workspace-study='true'] #starters.starters [data-starter=research] strong {color:var(--mm-selection)}
+body[data-workspace-study='true'] #starters.starters [data-starter=research] svg {stroke:var(--mm-selection)}
 body[data-workspace-study='true'] #ask .mm-composer-model:has(.mm-composer-model-needs:not([hidden])) .mm-composer-model-words {display:none}
 body[data-workspace-study='true'] #ask .mm-composer-model-needs:not([hidden])::before {content:'AI '}
 body[data-workspace-study='true'] #ask .mm-composer-where {max-width:62%}

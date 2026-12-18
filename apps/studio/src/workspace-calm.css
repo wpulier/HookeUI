@@ -506,8 +506,8 @@ body[data-workspace-study='true'] .study-overlay[data-surface='settings'], body[
 body[data-workspace-study='true'] .session-home :is(.home-title, .home-lead, .home-add-title), body[data-workspace-study='true'] .home-add .home-add-title { font-family: var(--mm-sans) !important; font-style: normal !important; font-weight: 600; letter-spacing: -0.01em; }
 
 body[data-workspace-study='true'] .project-launcher-sheet {
-  width: min(1140px, calc(100vw - clamp(16px, 9vw, 120px)));
-  height: min(920px, calc(100dvh - clamp(16px, 9vh, 96px)));
+  width: min(920px, calc(100vw - clamp(16px, 9vw, 120px)));
+  height: auto; max-height: calc(100dvh - clamp(16px, 9vh, 96px));
 }
 .project-launcher-sheet > header { flex: none; }
 .project-launcher-sheet > header button[hidden] { display: none; }

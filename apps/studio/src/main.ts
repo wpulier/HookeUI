@@ -1039,7 +1039,7 @@ const voice = new VoiceClient(handleVoice, renderVoiceState, (level) => {
 // The voice's state, always in sight and true (voice-presence.ts): the server's `voice-state`, the user's own key held,
 // and Hooke's work in flight counted from the strip over the composer. Beside Talk (its mark and the status line), in
 // the Assistant header (a chip by its title), and with the Assistant closed as the presence pill in the Working strip.
-/** Whether the Assistant itself shows now (the Stage bar's Assistant pressed; the older layout: the chat not folded). */
+/** Whether the Assistant itself shows now (the Project bar's Assistant pressed; the older layout: the chat not folded). */
 function assistantShown(): boolean {
   if (document.body.dataset.workspaceStudy === 'true') {
     const toggle = document.querySelector('.study-agent-toggle');
@@ -4128,6 +4128,7 @@ export function workspaceStudyBridge() {
     upload: (files: File[], session?:string, current?:()=>boolean) => addFromMac(files,session,current),
     bindInputNavigation: (handler:NonNullable<typeof studyInputNavigation>) => {studyInputNavigation=handler;},
     prepareInput: (asset:AssetMeta,session:string) => sourceIntake.prepare(asset.id,session,asset.retained),
+    openCameraSetup: () => phonePanel.openSetup(),
     cameraStatus: () => feed.state?.bridge.sourceKind==='none'?'No camera selected':feed.state?.source==='camera'?feed.state.bridge.stateLabel:'Select to check camera connection',
     selectTabInput: async (input:import('./workspace-views-model').WorkspaceTabInput,session:string) => {
       await selectObservedWorkspaceInput(input.source,{

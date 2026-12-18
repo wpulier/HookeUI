@@ -159,7 +159,7 @@ private revision=0;private generation=0;private revealSequence=0;
  private strip=el('nav','workspace-view-strip');private tabs=el('div','workspace-view-tabs');private status=el('span','workspace-layout-status');
  private recover=button('Review recovery',()=>this.reviewRecovery());private retry=button('Retry save',()=>void this.flush());
  // The row holds only Tabs, then + and ⌄ (All Tabs) and, only while the layout needs the person, its status and Retry.
- private fade=el('span','workspace-tabs-fade');private tools=el('div','workspace-tab-tools');private allTabs!:HTMLButtonElement;private allCount=el('span','workspace-all-count');
+ private fade=el('span','workspace-tabs-fade');private tools=el('div','workspace-tab-tools');private allTabs!:HTMLButtonElement;private newTabButton!:HTMLButtonElement;private allCount=el('span','workspace-all-count');
  private fitFrame=0;private scrollTimer=0;private loadedRevision=0;private loadedProject='';private loadedViews='';
  // The Stage bar under the row, on every Tab (workspace-feel plan): the specimen on work Tabs (a researcher's page puts
  // its own bar in `stageResearch`), and the Project's camera, Record and Assistant on the right.
@@ -191,7 +191,7 @@ private revision=0;private generation=0;private revealSequence=0;
   this.recovery=new RecoveryStore(localStorage,opts.storageKey);
   this.strip.id='workspace-tabs-strip';this.strip.setAttribute('aria-label','Project tabs');this.tabs.setAttribute('role','tablist');this.tabs.setAttribute('aria-label','Workspace tabs');
   this.status.setAttribute('role','status');this.status.title=LAYOUT_STATUS_MEANING;
-  const add=button('',()=>this.addMenu(add));add.className='workspace-new-tab';add.setAttribute('aria-label','New Tab, note, researcher or study');add.setAttribute('aria-haspopup','menu');add.title='New Tab (⌘T), note, researcher or study';add.append(tabMark('plus'));
+  const add=button('',()=>this.addMenu(add));this.newTabButton=add;add.className='workspace-new-tab';add.setAttribute('aria-label','New Tab, note, researcher or study');add.setAttribute('aria-haspopup','menu');add.title='New Tab (⌘T), note, researcher or study';add.append(tabMark('plus'));
   const all=button('',()=>this.allMenu(all));all.className='workspace-all-tabs';all.setAttribute('aria-label','All Tabs');all.setAttribute('aria-haspopup','menu');all.title='All Tabs: open and closed, researchers, studies, and the layout';all.append(tabMark('down'),this.allCount);this.allTabs=all;
   // New note is in "+" (its enabled state follows this button, kept off the row).
   const note=button('+ Note',()=>void this.newNote());note.className='workspace-new-note';note.setAttribute('aria-label','New note in current tab');note.title='New note in this Tab; notes save to Project Data';note.replaceChildren(icon(ICON_NOTE));this.noteButton=note;
@@ -1007,6 +1007,8 @@ private revision=0;private generation=0;private revealSequence=0;
  }
  /** "+": the one place to add to the Tab row (Will, 2026-10-23: the row holds Tabs only). A Tab, or a researcher or study
   * that opens as a Tab of its own. ⌘T still makes a Tab at once. */
+ showAllTabs(){ this.allTabs.click(); }
+ showNewTabMenu(){ this.newTabButton.click(); }
  private addMenu(anchor:HTMLElement){
   const extra=this.opts.addChoices?.()??[];
   document.querySelector('.workspace-add-menu')?.remove();
@@ -1024,6 +1026,13 @@ private revision=0;private generation=0;private revealSequence=0;
   const r=anchor.getBoundingClientRect();menu.style.right=`${Math.max(8,Math.round(viewportWidth()-r.right))}px`;menu.style.top=`${Math.round(r.bottom+4)}px`;
   document.body.append(menu);document.addEventListener('pointerdown',outside,true);first.focus();
  }
+ /** Shared by the switcher and local search, including Tabs folded out of the row. */
+ openTabButtons(){
+  return [...this.tabs.children].flatMap(wrap=>{
+   const tab=wrap.querySelector<HTMLButtonElement>('[role=tab]');
+   return tab?[{wrap,tab,name:wrap.querySelector('.workspace-tab-label')?.textContent||tab.textContent||'Tab'}]:[];
+  });
+ }
  /** ⌄ All Tabs (the mock's menu "all"): every open Tab in row order, the one showing marked; the closed ones (work,
   * researcher, Study) with Reopen; studies to open as Tabs; then the layout's status, its recovery copies and Manage
   * Tabs… (rename, duplicate, remove, arrange and restore stay there). Choosing a Tab goes the way a click on it would. */
@@ -1035,9 +1044,8 @@ private revision=0;private generation=0;private revealSequence=0;
   const item=(label:string,title:string,act:()=>void,key='',mark?:Element|null)=>{const b=button('',()=>{close();act();});b.setAttribute('role','menuitem');b.title=title;if(mark)b.append(mark);b.append(el('span','workspace-menu-label',label));if(key)b.append(el('kbd','',key));menu.append(b);return b;};
   const heading=(text:string)=>{const h=el('div','workspace-menu-heading',text);h.setAttribute('role','presentation');menu.append(h);};
   heading('Open');let showing:HTMLButtonElement|null=null;
-  for(const wrap of [...this.tabs.children] as HTMLElement[]){
-   const tab=wrap.querySelector<HTMLButtonElement>('[role=tab]');if(!tab)continue;
-   const selected=tab.getAttribute('aria-selected')==='true',name=wrap.querySelector('.workspace-tab-label')?.textContent||tab.textContent||'Tab';
+  for(const {wrap,tab,name} of this.openTabButtons()){
+   const selected=tab.getAttribute('aria-selected')==='true';
    const b=item(name,tab.title,()=>tab.click(),selected?'Showing':'',wrap.querySelector('.workspace-tab-icon,[data-kind="lit-cell"]')?.cloneNode(true) as Element|null);if(selected)showing=b;
   }
   const extra=this.opts.menuTabs?.()??{closed:[],studies:[]},closedWork=this.layout.views.filter(v=>!this.openIds.includes(v.id));

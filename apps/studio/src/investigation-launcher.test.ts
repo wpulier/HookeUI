@@ -27,6 +27,17 @@ function setup(overrides: Partial<LauncherActions> = {}) {
 }
 afterEach(() => vi.unstubAllGlobals());
 
+test('available starts stay outside the disclosure, upcoming instruments and examples stay reachable', () => {
+  const {launcher, actions} = setup();
+  const later = launcher.root.querySelector('details')!;
+  const ids = (node: Element) => Array.from(node.querySelectorAll('button'), b => b.dataset.starter).filter(Boolean);
+  expect(ids(later)).toEqual(['onion-root','rosette','own-telescope','remote-microscope','remote-telescope']);
+  const available = ids(launcher.root).filter(id => !ids(later).includes(id));
+  expect(available).toEqual(['open-project','blank','files','library','feed','example','light-my-cells-2','own-microscope']);
+  expect(actions.microscope).not.toHaveBeenCalled();
+  expect(actions.start).not.toHaveBeenCalled();
+});
+
 test('each unavailable instrument or specimen has only a closable preview', async () => {
   const {actions, launcher} = setup();
   for (const id of ['onion-root', 'rosette', 'own-telescope', 'remote-microscope', 'remote-telescope']) {

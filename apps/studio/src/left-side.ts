@@ -64,11 +64,12 @@ export function afterShown(s: Pick<LeftState, 'drawerOpen' | 'section' | 'dataOp
 }
 
 /** The left column's width bounds (its resize edge). */
-export const LEFT_MIN = 320, LEFT_MAX = 720;
+export const INPUT_MIN = 280, LEFT_MIN = 320, LEFT_MAX = 720;
 /** The left column's width (the drawer, the Data window and a left page): the one the person set by dragging, else the
  * mock's 340 px at 1200 px and wider and 320 px below. */
-export function leftColumnWidth(set: number | null, viewport: number): number {
-  if (set !== null && Number.isFinite(set)) return Math.max(LEFT_MIN, Math.min(LEFT_MAX, Math.round(set)));
+export function leftColumnWidth(set: number | null, viewport: number, inputs = false): number {
+  if (set !== null && Number.isFinite(set)) return Math.max(inputs ? INPUT_MIN : LEFT_MIN, Math.min(LEFT_MAX, Math.round(set)));
+  if (inputs) return INPUT_MIN;
   return viewport >= 1200 ? 340 : 320;
 }
 /** A saved width, or null for "the default". Before this version (`panelSizing` 4 and 5) the width was saved whether
@@ -77,7 +78,7 @@ export function savedLeftWidth(panelSizing: unknown, value: unknown): number | n
   if (typeof value !== 'number' || !Number.isFinite(value)) return null;
   if ((panelSizing === 4 && value === 420) || (panelSizing === 5 && value === 360)) return null;
   if (panelSizing !== 4 && panelSizing !== 5 && panelSizing !== 6) return null;
-  return Math.max(LEFT_MIN, Math.min(LEFT_MAX, Math.round(value)));
+  return Math.max(INPUT_MIN, Math.min(LEFT_MAX, Math.round(value)));
 }
 // Whether the left column sits beside the Stage or over it (R-16) is the deck's stage insets' decision
 // (controlStageInsets in capability-controls.ts), so the column, a docked page and the Stage always agree.

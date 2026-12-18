@@ -208,6 +208,16 @@ describe('the panel', () => {
     expect(panel.querySelectorAll('input')).toEqual([]); // no more ticking once answered
   });
 
+  it('on the empty Stage the summary expands to the same choices without starting a download', async () => {
+    const stage = node(starterOffer('stage'));
+    await settleMicrotasks();
+    expect(stage.textContent).toContain('EdgeTAM and DINOv2 small, 144 MB');
+    expect(stage.querySelectorAll('li')).toEqual([]);
+    click(button(stage, 'Choose'));
+    expect(stage.querySelectorAll('li')).toHaveLength(5);
+    expect(commands.answer).not.toHaveBeenCalled();
+  });
+
   it('in Models it is one row until answered, its list behind Choose, and gone once answered', async () => {
     const panel = node(starterOffer('row'));
     await settleMicrotasks();

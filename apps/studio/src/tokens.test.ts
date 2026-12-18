@@ -123,11 +123,11 @@ function themedColour(theme: string, name: string): [number, number, number, num
   throw new Error(`--${name} (${theme}) is not a plain colour: ${value}`);
 }
 
-describe('workspace feel · the workspace takes the mock\'s palette', () => {
-  it('surfaces, text and the lit cell\'s colours are the mock\'s, in dark and light', () => {
+describe('workspace feel · Darkfield palette', () => {
+  it('surfaces, text and the lit cell\'s colours are consistent in dark and light', () => {
     const expected = {
-      dark: { 'mm-page': '#141416', 'mm-bar': '#19191c', 'mm-card': '#222226', 'mm-raise': '#2a2a2f', 'mm-hud': '#19191c',
-        'mm-text': '#ededf0', 'mm-text-2': '#a7a7b0', 'mm-accent-fill': '#2f6fd6', 'mm-alive': '#ffd28a', 'mm-ready': '#4cc987', 'mm-attention': '#ff6f66' },
+      dark: { 'mm-page': '#151618', 'mm-bar': '#1a1b1e', 'mm-card': '#232528', 'mm-raise': '#292b2e', 'mm-hud': '#1a1b1e',
+        'mm-text': '#f1f1ef', 'mm-text-2': '#acafb8', 'mm-accent-fill': '#2f6fd6', 'mm-alive': '#ffd28a', 'mm-ready': '#4cc987', 'mm-attention': '#ff6f66' },
       light: { 'mm-page': '#f3f3f5', 'mm-bar': '#ffffff', 'mm-card': '#f0f0f3', 'mm-raise': '#e7e7eb', 'mm-hud': '#ffffff',
         'mm-text': '#17171a', 'mm-text-2': '#50505a', 'mm-text-3': '#64646d', 'mm-accent-fill': '#2563d9', 'mm-alive': '#d18c0c', 'mm-ready': '#18914f', 'mm-attention': '#cf3a31' },
     } as const;
@@ -153,7 +153,7 @@ describe('workspace feel · the workspace takes the mock\'s palette', () => {
 describe('workspace feel · text contrast on every workspace surface', () => {
   const surfaces = ['mm-page', 'mm-bar', 'mm-card', 'mm-raise', 'mm-hud', 'mm-panel', 'mm-panel-solid'];
   for (const theme of Object.keys(THEMES)) {
-    for (const text of ['mm-text', 'mm-text-2', 'mm-text-3', 'mm-accent']) {
+    for (const text of ['mm-text', 'mm-text-2', 'mm-text-3', 'mm-accent', 'mm-selection']) {
       it(`${theme}: ${text} reaches 4.5:1 on every surface (text-3 on the panel included)`, () => {
         for (const surface of surfaces) {
           expect(contrast(themedColour(theme, text), themedColour(theme, surface)), `${text} on ${surface}`).toBeGreaterThanOrEqual(4.5);
