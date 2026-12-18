@@ -6,10 +6,10 @@ cores, swap 8.8 of 9.2 GB, the disk 95% full, gave 16 fps and clicks of 910 ms a
 
 Sampled on its own thread every SAMPLE_S from the app's start (load average, one sysctl, statvfs:
 about a millisecond), never on the frame path. The programs using the most are listed only
-while the meter's panel is open (`top`, one `ps`). Plain facts: the studio rates them against
+while the meter's panel is open (`top`, native Mac samples or one `ps`). Plain facts: the studio rates them against
 the contract's ideals (contract/overlay.json "performance").
 
-The app's own workers are sampled on every tick (one `ps -p` of their pids, with their role and
+The app's own workers are sampled on every tick (individual PID queries on Mac, with their role and
 whether a model is loading there: `ours`), so the meter can say when the load is ours ("micro-sam is
 loading: the live view is slowed") and the logs keep it (live 2026-10-11: the meter blamed
 WindowServer while micro-sam loaded at load 142). Each time a reading crosses one of the contract's
@@ -135,6 +135,10 @@ def parse_ps(text: str, own: int, n: int = TOP_N, names: dict | None = None) -> 
             rows.append((int(parts[0]), int(parts[1]), float(parts[2]), float(parts[3]), parts[4].strip()))
         except ValueError:
             continue
+    return _top_rows(rows, own, n, names)
+
+
+def _top_rows(rows, own: int, n: int, names: dict) -> list[dict]:
     parent = {pid: ppid for pid, ppid, *_ in rows}
     command = {pid: args for pid, _, _, _, args in rows}
 
@@ -281,7 +285,7 @@ class Machine:
             return dict(self.state)
 
     def ours(self) -> list[dict]:
-        """Our own workers now, each with its share of the CPU and its memory (one `ps -p`)."""
+        """Our own workers now, each with its share of the CPU and its memory."""
         workers = []
         if self.workers is not None:
             try:
@@ -290,12 +294,17 @@ class Machine:
                 workers = []
         if not workers:
             return []
-        try:
-            done = subprocess.run(["ps", "-o", "pid=,pcpu=,rss=", "-p", ",".join(str(w["pid"]) for w in workers)],
-                                  capture_output=True, text=True, timeout=2)
-            usage = parse_pids(done.stdout)
-        except (OSError, subprocess.SubprocessError):
-            usage = {}
+        # On macOS even two PIDs send ps through its global scan. That
+        # syscall can block past SIGKILL and wedge the sampler at shutdown.
+        pids = [str(w["pid"]) for w in workers]
+        usage = {}
+        for selection in (pids if sys.platform == "darwin" else [",".join(pids)]):
+            try:
+                done = subprocess.run(["ps", "-o", "pid=,pcpu=,rss=", "-p", selection],
+                                      capture_output=True, text=True, timeout=2)
+                usage.update(parse_pids(done.stdout))
+            except (OSError, subprocess.SubprocessError):
+                continue
         out = []
         for w in workers:
             if w["pid"] not in usage:
@@ -404,16 +413,19 @@ class Machine:
         self.click_ms.append(float(ms))
 
     def top(self, n: int = TOP_N) -> list[dict]:
-        """The programs using the most CPU now (one `ps`; asked for only while the panel is open), our own
-        workers named by their role."""
-        try:
-            done = subprocess.run(["ps", "-Ao", "pid=,ppid=,pcpu=,rss=,args="], capture_output=True, text=True, timeout=3)
-        except (OSError, subprocess.SubprocessError):
-            return []
+        """The busiest programs while the panel is open, our own workers named by role."""
         names = {}
         if self.workers is not None:
             try:
                 names = {w["pid"]: worker_name(w) for w in self.workers() if w.get("pid")}
             except Exception:
                 names = {}
-        return parse_ps(done.stdout, os.getpid(), n, names)
+        try:
+            if sys.platform == "darwin":
+                from .mac_processes import programs
+
+                return _top_rows(programs(n), os.getpid(), n, names)
+            done = subprocess.run(["ps", "-Ao", "pid=,ppid=,pcpu=,rss=,args="], capture_output=True, text=True, timeout=3)
+            return parse_ps(done.stdout, os.getpid(), n, names)
+        except (OSError, subprocess.SubprocessError):
+            return []
