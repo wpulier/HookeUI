@@ -27,19 +27,16 @@ enum SetupPhase: Int {
     }
 }
 
-/// Native setup presentation. Stages are the launch's plan, ticked only when their step reports it ran; never an
-/// estimated percentage.
+/// Native setup presentation. Keep the current message centered and offer the launch plan on demand.
 final class SetupView: NSView {
     let title = NSTextField(wrappingLabelWithString: SetupWords.openTitle)
     let detail = NSTextField(wrappingLabelWithString: "")
     let spinner = NSProgressIndicator()
     let buttons = NSStackView()
-    private let stages = NSStackView()
     private(set) var strip = SetupStrip(SetupPlan(SetupFacts(runtimeInstalled: true, earlierRuntime: false, pythonReady: true,
                                                              otherPython: false, warmed: true)), version: "")
     private var phase = SetupPhase.open
     private let note = NSTextField(labelWithString: "A workspace for discovery.")
-    private let accent = NSColor(srgbRed: 0.66, green: 0.68, blue: 1, alpha: 1)
 
     init() {
         super.init(frame: NSRect(x: 0, y: 0, width: 900, height: 600))
@@ -66,13 +63,11 @@ final class SetupView: NSView {
         spinner.controlSize = .small
         spinner.setAccessibilityLabel(SetupWords.openTitle)
         spinner.startAnimation(nil)
-        stages.orientation = .horizontal
-        stages.spacing = 22
         note.font = .systemFont(ofSize: 11)
         note.textColor = NSColor(srgbRed: 0.55, green: 0.57, blue: 0.63, alpha: 1)
         buttons.orientation = .horizontal
         buttons.spacing = 12
-        let stack = NSStackView(views: [icon, wordmark, title, detail, stages, spinner, buttons])
+        let stack = NSStackView(views: [icon, wordmark, title, detail, spinner, buttons])
         stack.orientation = .vertical
         stack.alignment = .centerX
         stack.spacing = 18
@@ -111,7 +106,7 @@ final class SetupView: NSView {
     /// A new launch's stages (begin, and Try again): only what this launch plans to do.
     func plan(_ plan: SetupPlan, version: String) {
         strip = SetupStrip(plan, version: version)
-        drawStages()
+        updateStageHelp()
     }
 
     /// A step's words. A step's own phase makes its stage the current one; it never ticks another.
@@ -120,7 +115,7 @@ final class SetupView: NSView {
         title.stringValue = heading
         detail.stringValue = text
         if let stage = phase.stage { strip.start(stage) }
-        drawStages()
+        updateStageHelp()
         spinner.setAccessibilityLabel(heading)
         spinner.isHidden = phase == .failed || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         note.stringValue = phase == .failed ? "Your saved work stays on this Mac." : "A workspace for discovery."
@@ -133,7 +128,7 @@ final class SetupView: NSView {
         phase = .open
         title.stringValue = consent.title
         detail.stringValue = consent.text
-        drawStages()
+        updateStageHelp()
         spinner.isHidden = true
         note.stringValue = "A workspace for discovery."
         buttons.arrangedSubviews.forEach { $0.removeFromSuperview() }
@@ -148,18 +143,15 @@ final class SetupView: NSView {
     func finish(_ phase: SetupPhase, ran: Bool) {
         guard let stage = phase.stage else { return }
         strip.finish(stage, ran: ran)
-        drawStages()
+        updateStageHelp()
     }
 
-    private func drawStages() {
-        stages.isHidden = phase == .failed || phase == .stopping || !strip.shown
-        stages.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        for label in strip.labels {
-            let field = NSTextField(labelWithString: label.text)
-            field.textColor = label.current ? accent : NSColor(srgbRed: 0.59, green: 0.60, blue: 0.66, alpha: 1)
-            field.font = .systemFont(ofSize: 12, weight: label.current ? .semibold : .regular)
-            field.setAccessibilityLabel(label.accessibility)
-            stages.addArrangedSubview(field)
-        }
+    /// The detail line stays available with Reduce Motion, when the spinner is hidden.
+    private func updateStageHelp() {
+        let help = phase.stage != nil && strip.shown
+            ? strip.labels.map(\.accessibility).joined(separator: "\n")
+            : nil
+        detail.toolTip = help
+        detail.setAccessibilityHelp(help)
     }
 }

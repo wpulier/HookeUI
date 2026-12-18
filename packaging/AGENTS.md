@@ -43,10 +43,11 @@ and scientific runtime code; the core remains runnable without a Hooke account.
   channel (`macos/channels.json`, `main.swift`'s `Channel`), never a fixed name, so a Beta never shares Stable's.
   Stable's identity never changes: installed copies update only within their own bundle identifier.
 - **The launch screen claims only what ran** (ADR 0006; `macos/README.md` "What happens on a Mac"): each launch is
-  planned from the same marker files its steps check, only planned stages show, and a stage is ticked only when its
-  step reports it ran (`HookeUI/SetupWords.swift`, checked by `make native-test`). The first launch asks once before
-  the required download, with the build's measured numbers (`macos/runtime_download.py`), never typed ones; an
-  update never waits on that question. A new step gets a stage, words and a check there.
+  planned from the same marker files its steps check. Keep one centered status message. Hover and accessibility
+  help on that message list only planned stages and mark a stage done only when its step reports it ran
+  (`HookeUI/SetupWords.swift`, checked by `make native-test`). The first launch asks once before the required
+  download, with the build's measured numbers (`macos/runtime_download.py`). An update never waits on that
+  question. A new step gets a stage, words and a check there.
 - **Testing:** never launch the app in the owner's own session (it shares `~/MicroscopeMind` with the live app). Use a
   clean VM, as the README's "Testing on a clean Mac" says.
 
