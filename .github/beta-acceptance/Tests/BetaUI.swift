@@ -91,20 +91,37 @@ final class BetaUI: XCTestCase {
         app.launch()
         press(app, ["Download and Open"], timeout:60)
         try await waitForStudio(source, seconds:360)
-        let initial = await get("/api/sessions")["current"] as? String
-        let blank = firstButton(app,["Start blank"])
-        if firstButton(app,["Install Update"]).exists, !blank.isHittable {
-            press(app, ["Remind Me Later"], timeout: 10)
-        }
-        press(app,["Start blank"],timeout:30)
-        for _ in 0..<24 {
-            let currentID = await get("/api/sessions")["current"] as? String
-            if currentID != nil && currentID != initial { break }
+        app.activate()
+        for _ in 0..<12 {
+            if log.contains("studio page: visible focus=true") { break }
             try await sleepBriefly()
+        }
+        let active = await get("/api/sessions")
+        let initial = try XCTUnwrap(active["current"] as? String)
+        let blank = firstButton(app,["Start blank"])
+        for _ in 0..<3 {
+            guard await get("/api/sessions")["current"] as? String == initial else { break }
+            let later = app.windows.buttons["Remind Me Later"].firstMatch
+            if later.exists && later.isHittable {
+                later.click()
+                try await sleepBriefly()
+            }
+            if blank.waitForExistence(timeout:4) && blank.isHittable {
+                press(app,["Start blank"],timeout:8)
+            }
+            for _ in 0..<6 {
+                try await sleepBriefly()
+                let currentID = await get("/api/sessions")["current"] as? String
+                if currentID != nil && currentID != initial { break }
+            }
         }
         let listing = await get("/api/sessions")
         let id = try XCTUnwrap(listing["current"] as? String)
-        XCTAssertNotEqual(id, initial)
+        guard id != initial else {
+            print("Available buttons",app.windows.buttons.allElementsBoundByIndex.prefix(12).map { $0.title })
+            XCTFail("The launcher did not open a new Project")
+            return
+        }
         let rows = try XCTUnwrap(listing["sessions"] as? [[String:Any]])
         let saved = try XCTUnwrap(rows.first { $0["id"] as? String == id })
         savedName = saved["name"] as? String
@@ -115,7 +132,8 @@ final class BetaUI: XCTestCase {
         if source == prior {
             app.activate()
             let install = ["Install Update", "Install Update…"]
-            if !firstButton(app, install).waitForExistence(timeout:4) {
+            let offered = app.windows.buttons["Install Update"].firstMatch
+            if !offered.waitForExistence(timeout:4) || !offered.isHittable {
                 app.menuBars.menuBarItems["HookeUI Beta"].click()
                 app.menuItems["Check for Updates…"].click()
             }
