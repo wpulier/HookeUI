@@ -138,6 +138,8 @@ qualify an installed large-folder workflow.
   - **`HOOKE_DOOR_URL`** (a loopback source checkout's door) works only for a copy built outside an app. A copy inside
     an app never sends its token anywhere but its own app.
 - **The confirm key and the studio token:** each launch the app makes them in memory, and neither is written down.
+  - CryptoKit generates a fresh P-256 signing key in memory without opening the system security database at launch.
+    The server checks X9.63 public points and DER ECDSA/SHA-256 signatures. An approval expires with this process.
   - The server gets the confirm key's public half (`HOOKE_CONFIRM_KEY`) and the studio token (`HOOKE_STUDIO_TOKEN`) in
     the environment it is started with.
   - The window gets the studio token through a `WKUserScript`.
