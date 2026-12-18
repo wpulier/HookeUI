@@ -71,6 +71,27 @@ def test_a_gpu_that_answers_zero_cells_is_never_used_and_the_fallback_is_said(tm
     assert built == [("cpu", True)] and again["kept"] and again["says"] == cellpose_device.ON_CPU_WORDS
 
 
+def test_cpu_recovery_checks_float32_before_reusing_its_model(monkeypatch, tmp_path):
+    monkeypatch.setenv("MICROMIND_WORKER_DEVICE", "cpu")
+    built = []
+    record = tmp_path / "r.json"
+    model, proof = cellpose_device.choose(maker(lambda d, b: reference_masks(), built), CPU, record=record)
+    assert built == [("cpu", False)] and model.bf16 is False
+    assert proof["device"] == "cpu" and proof["dtype"] == "float32"
+    assert proof["checked"].startswith(f"found the {len(cellpose_device.REFERENCE)} cells")
+    assert not record.exists()  # no recovery setting leaks into another launch
+    with pytest.raises(RuntimeError, match="found 0 cells"):
+        cellpose_device.choose(maker(lambda d, b: np.zeros((128, 128)), []), CPU, record=record)
+    assert not record.exists()
+
+
+def test_cpu_reference_still_uses_cellposes_default(monkeypatch):
+    monkeypatch.delenv("MICROMIND_WORKER_DEVICE", raising=False)
+    built = []
+    _, proof = cellpose_device.choose(maker(lambda d, b: pytest.fail("reference must not need a probe"), built), CPU)
+    assert built == [("cpu", True)] and proof["dtype"] == "bfloat16"
+
+
 def test_a_gpu_wrong_only_in_half_precision_runs_in_full_precision(tmp_path):
     built = []
     half_wrong = lambda device, bf16: np.zeros((128, 128), np.uint16) if bf16 else reference_masks()
@@ -245,6 +266,20 @@ def worker_stand_in(tmp_path, monkeypatch):
     monkeypatch.setattr(model_files, "folder", lambda m, environ=None: model_folder)
     yield model_folder
     revision.chmod(0o755)
+
+
+def test_cpu_recovery_keeps_the_proven_precision_in_the_worker_result(worker_stand_in, monkeypatch):
+    import cv2
+
+    from noncommercial.cellpose_cells import CellposeCells
+
+    monkeypatch.setenv("MICROMIND_WORKER_DEVICE", "cpu")
+    finder = CellposeCells(CPU)
+    assert [m["bf16"] for m in Network.made] == [False]
+    jpeg = cv2.imencode(".jpg", np.full((60, 80, 3), 120, np.uint8))[1].tobytes()
+    proof = finder.outline({"jpeg": jpeg})["producer"]["device"]
+    assert proof["checked"].startswith(f"found the {len(cellpose_device.REFERENCE)} cells")
+    assert proof["dtype"] == "float32" and proof["device"] == "cpu"
 
 
 def test_the_worker_never_outlines_with_a_gpu_that_answers_zero_cells(worker_stand_in):
