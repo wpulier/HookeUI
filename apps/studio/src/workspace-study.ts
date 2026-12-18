@@ -9,6 +9,7 @@ import { openProjectFolder } from './project-folder';
 import { openStartFrom, type GitHubCode, type PublishActions } from './project-publish';
 import { openRestore, type BackupActions } from './project-backup';
 import {inputChangeBlockReason} from './workspace-input';
+import {chooseWorkspaceFiles} from './file-picker';
 import {isRetainedMaterial,retainedSource,sourceReaderEntry} from './material-identity';
 import {sameMediaReference} from './project-media-reference';
 import { projectInputs, materialFacts, projectEntry, retainedProjectEntry, indexedRevision } from './project-inputs';
@@ -1585,9 +1586,9 @@ const starter = new InvestigationLauncher({
     const visit = launcherVisit, sourceSession=bridge.state().session;
     const current = () => visit === launcherVisit && sourceSession===bridge.state().session && !launcher.hidden;
     if (kind === 'files') {
-      const picker = el('input'); picker.type='file'; picker.multiple=true;
-      picker.onchange=()=>{if(current() && picker.files?.length) void startWithFiles(Array.from(picker.files)).catch(actionError);};
-      picker.click();
+      chooseWorkspaceFiles(files => {
+        if (current()) void startWithFiles(files).catch(actionError);
+      });
     } else if (kind === 'library') {
       const asset = await chooseProjectAsset();
       if(asset && current() && await beginStarter()) {closeResearchStage();await openSource(asset,workspaceViews.tabOwner());}
@@ -1899,15 +1900,12 @@ function inputOwnerCurrent(owner:ReturnType<WorkspaceViews['tabOwner']>):boolean
 function pickInputFiles(owner:ReturnType<WorkspaceViews['tabOwner']>, allowScientific=false):void {
  if(!inputOwnerCurrent(owner)){actionError(new Error('The Project changed. Choose your files again in the intended Project.'));return;}
  if(busy()){actionError(new Error('This run keeps its captured input. Wait before importing another input.'));return;}
- const upload=el('input');upload.type='file';upload.multiple=true;if(!allowScientific)upload.accept='image/*,video/*,.tif,.tiff';
- upload.addEventListener('change',()=>{
-  if(!upload.files?.length)return;
+ chooseWorkspaceFiles(files => {
   if(busy()){actionError(new Error('This run keeps its captured input. Wait before importing another input.'));return;}
   if(!inputOwnerCurrent(owner)){actionError('The Project changed. Choose the files again.');return;}
-  const files=Array.from(upload.files);
   if(allowScientific && !files.every(file=>ADDABLE.test(file.name)))importScientificSource(files);
   else void bridge.upload(files,owner.session,()=>inputOwnerCurrent(owner)).catch(actionError);
- });upload.click();
+ }, allowScientific ? '' : 'image/*,video/*,.tif,.tiff');
 }
 // The Specimen menu's ways to change the specimen: this Project's inputs (each opens in its own Tab, as from Inputs;
 // Main keeps its live camera), a new picture or video, or the Library.
