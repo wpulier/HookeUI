@@ -316,7 +316,7 @@ final class Services {
         env["MICROMIND_ASSETS"] = places.data.path
         env["MICROMIND_KEYCHAIN_SERVICE"] = channel.keychainService
         env["HOOKE_CHANNEL"] = channel.id  // what the agent door's status says (services/orchestrator/door)
-        if let key = agentConfirmKey?.publicBase64 { env["HOOKE_CONFIRM_KEY"] = key }  // only the public half
+        env["HOOKE_CONFIRM_KEY"] = agentConfirmKey.publicBase64  // only the public half
         env["HOOKE_STUDIO_TOKEN"] = studioToken  // the window's sockets present it (apps/studio protocol.ts studioSocketURL)
         env["MICROMIND_BLACKMAGIC_PORT"] = String(channel.streamPort)
         env["MICROMIND_CAMERA_SETTINGS_PORT"] = String(channel.settingsPort)
@@ -1216,7 +1216,6 @@ final class AgentConnect: NSObject, WKScriptMessageHandlerWithReply {
               id.range(of: #"\Apc_[0-9a-f]{24}\z"#, options: .regularExpression) != nil
         else { reply(nil, "Not a connection request from this workspace."); return }
         guard !asking.contains(id) else { reply(["state": "asking"], nil); return }
-        guard let key = agentConfirmKey else { reply(nil, "This Hooke has no confirm key; restart Hooke."); return }
         let request = (body["repoScope"] as? String).flatMap(RepositoryConsent.init)
         guard body["repoScope"] == nil || request?.label == label else { reply(nil, "Invalid repository request."); return }
         let proofCode = request.map { code + "\n" + $0.scope } ?? code
@@ -1229,7 +1228,7 @@ final class AgentConnect: NSObject, WKScriptMessageHandlerWithReply {
             if let request, let accepted = Self.acceptedStart,
                accepted.scope == request.scope, accepted.until > Date() {
                 Self.acceptedStart = nil
-                self.send(id: id, code: proofCode, answer: "connect", key: key) { ok, says in
+                self.send(id: id, code: proofCode, answer: "connect", key: agentConfirmKey) { ok, says in
                     self.asking.remove(id)
                     reply(["answer": "connect", "ok": ok, "says": says], nil)
                 }
@@ -1242,7 +1241,7 @@ final class AgentConnect: NSObject, WKScriptMessageHandlerWithReply {
             alert.addButton(withTitle: "Connect").keyEquivalent = ""
             let answered: (NSApplication.ModalResponse) -> Void = { [self] response in
                 let answer = response == .alertSecondButtonReturn ? "connect" : "decline"
-                self.send(id: id, code: proofCode, answer: answer, key: key) { ok, says in
+                self.send(id: id, code: proofCode, answer: answer, key: agentConfirmKey) { ok, says in
                     self.asking.remove(id)
                     reply(["answer": answer, "ok": ok, "says": says], nil)
                 }
@@ -1293,8 +1292,7 @@ final class RepositoryReview: NSObject, WKScriptMessageHandlerWithReply {
         guard !asking, message.frameInfo.isMainFrame, source?.scheme == origin.scheme, source?.host == origin.host,
               source?.port == origin.port, let body = message.body as? [String: Any],
               let id = body["id"] as? String, id.range(of: #"^[a-f0-9]{32}$"#, options: .regularExpression) != nil,
-              let text = body["text"] as? String, text.utf8.count <= 4096,
-              let key = agentConfirmKey else { reply(nil, "Invalid Hooke request."); return }
+              let text = body["text"] as? String, text.utf8.count <= 4096 else { reply(nil, "Invalid Hooke request."); return }
         asking = true
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
@@ -1304,7 +1302,7 @@ final class RepositoryReview: NSObject, WKScriptMessageHandlerWithReply {
         alert.addButton(withTitle: "Allow once").keyEquivalent = ""
         let answer = alert.runModal() == .alertSecondButtonReturn ? "allow" : "decline"
         asking = false
-        guard let signature = key.sign(Data("hooke-repository-v1\n\(id)\n\(answer)\n\(text)".utf8)) else {
+        guard let signature = agentConfirmKey.sign(Data("hooke-repository-v1\n\(id)\n\(answer)\n\(text)".utf8)) else {
             reply(nil, "Couldn't sign this answer."); return
         }
         reply(["id": id, "answer": answer, "signature": signature], nil)
@@ -1323,8 +1321,7 @@ final class AgentProjectGrant: NSObject, WKScriptMessageHandlerWithReply {
         let source = message.frameInfo.request.url
         guard message.frameInfo.isMainFrame, source?.scheme == origin.scheme, source?.host == origin.host,
               source?.port == origin.port, let body = message.body as? [String: Any],
-              Set(body.keys) == Set(["session", "connection", "role"]),
-              let key = agentConfirmKey else { reply(nil, "Not an owner request from this Hooke workspace."); return }
+              Set(body.keys) == Set(["session", "connection", "role"]) else { reply(nil, "Not an owner request from this Hooke workspace."); return }
         guard !asking else { reply(["ok": false, "says": "Finish the current Project access dialog first."], nil); return }
         asking = true
         post("prepare", body) { [self] prepared in
@@ -1347,7 +1344,7 @@ final class AgentProjectGrant: NSObject, WKScriptMessageHandlerWithReply {
             alert.addButton(withTitle: role == "none" ? "Remove access" : "Grant access").keyEquivalent = ""
             let answered: (NSApplication.ModalResponse) -> Void = { [self] response in
                 let cancel = response != .alertSecondButtonReturn
-                guard let signature = key.sign(AgentConfirmKey.projectGrant(id: id, session: session, connection: connection, role: role, cancel: cancel)) else {
+                guard let signature = agentConfirmKey.sign(AgentConfirmKey.projectGrant(id: id, session: session, connection: connection, role: role, cancel: cancel)) else {
                     asking = false; reply(nil, "Hooke could not sign this Project choice."); return
                 }
                 var answer: [String: Any] = ["id": id, "signature": signature]
