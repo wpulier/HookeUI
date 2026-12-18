@@ -75,7 +75,7 @@ await page.addInitScript(() => {
       this.addEventListener('message', event => {
         if (typeof event.data === 'string') {
           const row = JSON.parse(event.data);
-          if (row.type === 'result' && row.for === 'click') window.lastClick = {ok:row.ok,at:performance.now()};
+          if (row.type === 'result' && row.for === 'click') window.lastClick = {ok:row.ok,reason:row.error || row.said,at:performance.now()};
           if (row.type === 'result' && row.for === 'ask') console.log('Ask', row.ok, row.error || '');
         }
       });
@@ -275,19 +275,19 @@ try {
     if (connect && handsFree) {
       const box = await stage.boundingBox();
       const then = await page.evaluate(()=>performance.now());
-      await page.mouse.click(box.x+box.width*.634,box.y+box.height*.36);
+      await page.mouse.click(box.x+box.width*.657,box.y+box.height*.525);
       await page.waitForFunction(t=>window.lastClick?.at>=t,then);
       const click = await page.evaluate(()=>window.lastClick);
-      assert.ok(click.ok);
+      assert.ok(click.ok,click.reason);
       const both = await send({type:'scripted-provider',inspect:true});
       assert.equal(both.manual.length,1);
       assert.equal(both.regions.length,1);
       await page.screenshot({path:join(out,'manual.png')});
-      await send({type:'scripted-provider',clear:'ai'});
+      assert.equal((await send({type:'scripted-provider',clear:'ai'})).result,'verified');
       const manual = await send({type:'scripted-provider',inspect:true});
       assert.equal(manual.regions.length,0);
       assert.deepEqual(manual.manual,both.manual);
-      await send({type:'scripted-provider',clear:'outlines'});
+      assert.equal((await send({type:'scripted-provider',clear:'outlines'})).result,'verified');
       assert.deepEqual((await send({type:'scripted-provider',inspect:true})).manual,[]);
       console.log('Manual segmentation receipt in',Math.round(click.at-then),'ms, selective and full outline clears verified');
     }

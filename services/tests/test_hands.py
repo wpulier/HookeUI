@@ -600,6 +600,36 @@ def test_find_waits_for_the_actual_outline_to_be_drawn_without_reissuing_the_too
     asyncio.run(go())
 
 
+def test_selective_clear_waits_for_the_new_paint_and_leaves_manual_outlines_alone():
+    from types import SimpleNamespace
+
+    async def go():
+        screen = {"now": report(drawn=["o1", "o2"])}
+        hands, _, _ = make(screen)
+        calls = []
+
+        async def effect():
+            calls.append("clear")
+            asyncio.get_running_loop().call_later(.01, screen.update, {"now": report(drawn=["o2"], seq=8)})
+            return {"ok": True, "summary": "cleared 1 outline", "_run": SimpleNamespace(cleared_outlines=frozenset({"o1"}))}
+
+        out = await hands.act("clear", {"what": "ai"}, effect)
+        assert calls == ["clear"] and out["result"] == "verified"
+        assert out["said"] == "Cleared 1 outline."
+        assert "_run" not in out
+        assert hands_mod.screen_facts(screen["now"])["drawn"] == ["o2"]
+    asyncio.run(go())
+
+
+def test_selective_clear_cannot_confirm_from_a_stale_or_contradictory_report():
+    intent = intent_of("clear", {"what": "ai"})
+    intent.revision = 7
+    targets = frozenset({"o1"})
+    for drawn, seq, decision in ((None, 8, None), ([], 7, None), (["o1"], 8, False), (["o2"], 8, True)):
+        facts = hands_mod.screen_facts(report(drawn=drawn, seq=seq))
+        assert hands_mod.expected(intent, facts, cleared=targets) is decision
+
+
 def test_no_verifier_shortcuts_every_member_asked_for_the_layer_counted_and_find_is_never_done():
     async def go():
         screen = {"now": report(drawn=["o3"])}

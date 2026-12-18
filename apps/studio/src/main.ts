@@ -2144,6 +2144,9 @@ const liveShare=liveAction('Share Stage',()=>{
     const showCamera = !stageSample() && !!feed.bridgeUrl;
     if (showCamera) camera.href = bridgeAddress(feed.bridgeUrl) + '/camera/';
     access.replaceChildren(...(showCamera ? cameraPrompt : sharePrompt));
+    const anchor = liveShare.getBoundingClientRect();
+    access.style.top = Math.round(anchor.bottom + 10) + 'px';
+    access.style.right = Math.max(10, Math.min(innerWidth - 340, Math.round(innerWidth - anchor.right))) + 'px';
     access.showPopover();
   }
 });

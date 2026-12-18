@@ -354,7 +354,8 @@ def _output_ids(result: dict, *kinds: str) -> list[str]:
             if isinstance(o, dict) and o.get("id") and (not kinds or o.get("kind") in kinds)]
 
 
-def expected(intent: Intent, facts: dict, result: dict | None = None) -> bool | None:
+def expected(intent: Intent, facts: dict, result: dict | None = None, *,
+             cleared: frozenset[str] | None = None) -> bool | None:
     """Whether the report shows what the intent asked for: True, False, or None when this report cannot tell (an older
     studio without the field). Each is the state asked for, never only a report newer than the change."""
     ids = [i for i in intent.ids if i]
@@ -435,6 +436,13 @@ def expected(intent: Intent, facts: dict, result: dict | None = None) -> bool | 
         if facts["drawn"] is None:
             return None
         what = str(intent.args.get("what") or "all")
+        if what in ("ai", "outlines") and cleared is not None:
+            # Manual marks, later steps' targets and newly drawn objects can legitimately remain.
+            if not cleared.isdisjoint(facts["drawn"]):
+                return False
+            if cleared and intent.revision is not None and (facts["seq"] or 0) <= intent.revision:
+                return None
+            return True
         return what == "cells" or not [d for d in facts["drawn"] if d]
     if intent.kind == "highlight":
         if facts["drawn"] is None and not facts["emphasis"]:
@@ -591,6 +599,8 @@ def said(intent: Intent, result: dict, facts: dict, before: dict | None) -> str:
         words = {"fill": f"Done: the specimen fills {where}.", "hide": f"Done: the specimen is hidden in {where}.",
                  "float": f"Done: the specimen floats as a window in {where}."}
         return words.get(str(intent.args.get("specimen") or ""), "Done.")
+    if intent.tool == "clear":
+        return why[:1].upper() + why[1:].rstrip(".") + "." if why else "Outlines cleared."
     if intent.kind == "close":
         return "Done: it is closed."
     if intent.kind == "highlight":
@@ -1121,11 +1131,12 @@ class Hands:
         else:
             receipt = (getattr(run, "outcome", None) or {}) if run is not None else {}
             status = receipt.get("status") if isinstance(receipt, dict) else None
-            shows = expected(intent, facts, result)
+            cleared = getattr(run, "cleared_outlines", None)
+            shows = expected(intent, facts, result, cleared=cleared)
             wait_outline = intent.kind == "find" and _output_ids(result, "outline", "named-outline")
             wait_tab = (intent.tool == "tabs" and intent.check != "record" and
                         (tab_reply(result).get("ok") or _made_tab(result)))
-            if ((wait_outline or wait_tab) and shows is not True
+            if ((wait_outline or wait_tab or intent.tool == "clear") and shows is not True
                     and status not in ("failed", "timed_out", "unobserved")):
                 # The layout save or outline can arrive before its screen report.
                 # Observe a few frames without reissuing the original mutation.
@@ -1137,7 +1148,7 @@ class Hands:
                     if self._project_now() != project or self.cancel.is_set() or self.hard_epoch != epoch:
                         break
                     facts = self.facts()
-                    shows = expected(intent, facts, result)
+                    shows = expected(intent, facts, result, cleared=cleared)
                     if shows is True:
                         break
             outlined = self._outlined(result) if intent.kind == "outline" else 0
