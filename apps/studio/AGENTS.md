@@ -441,12 +441,15 @@ The studio is the workspace and the library (`docs/design/2026-10-12-workspace-a
   navigation, popups or forms) and only for `WEB_HOSTS` (YouTube's privacy-enhanced embed, Vimeo's player, Wikipedia
   and Commons), with "Video from youtube.com · Open on the web ↗" under it; closing it stops it. Reported as a document
   surface (representation `web-page` or `video`), done once the report shows its frame loaded.
-- **The empty stage** (`session-home.ts`) is one box under the session's name, "What will you look at?": side by side,
-  Open a picture or video (dropped anywhere on the stage, or chosen: it joins your assets and this session) and the live
-  camera (its state, Use live camera for a new session, Connect a camera and Reconnect when it has no picture); under
-  them a quiet "New here?" strip with Try an example (a real microscope image and a short walkthrough, no account or API
-  key: `onboarding.ts`); the newest of your assets with All assets; and a quiet Troubleshoot. A new session opens on it (the app looks at nothing until a choice), and the
-  live camera with no picture shows it. That is the default state, not an error.
+- **The empty stage** (`session-home.ts`) shows the decorative Darkfield diatom, Open file,
+  the appropriate camera action and a guided example. The artwork in `darkfield-art.ts`
+  draws once, on its own canvas. Only the real view is an input to tools and sharing.
+  Dropping a file still adds it to the Library and Project. Camera options holds reconnect
+  and files-only controls. Connect a camera opens the separate setup page. Project and Library
+  holds the overview, recent assets, Library and existing Projects. Research and local models
+  keeps setup available without requiring a specimen. The example uses a real microscope image
+  and needs no account or API key. A new session waits here for a choice. The same view appears
+  while a camera has no picture.
   **Use live camera** reselects an already streaming camera if the chooser still holds the Stage.
   Refreshing the Tab leaves the choice to the user. Selecting the visible live feed again keeps it running.
 - **All assets** (`#assets`, `library-page.ts`) is the library, a gallery sorted by what is in its pictures: yours or the
@@ -2297,7 +2300,10 @@ The Blackmagic walkthrough stays on the separate camera page.
 ### Darkfield voice controls
 
 The study header and the composer use the same VoiceClient. The voice picker keeps Auto on the
-existing qualified choices. PressTalk accepts a complete solo shortcut and discards on Escape,
+existing qualified choices. Hands-free is the initial microphone setting. A saved hold or
+two-press choice stays selected. The active controls stay above the tabs even in compact windows.
+Live previews have their own unsent transcript separate from typed drafts. Recording errors and
+video refusals carry the request number they affect. PressTalk accepts a complete solo shortcut and discards on Escape,
 blur or a hidden document. TalkHold remains the hold-and-release path. Never attach the manual
 Live 1.2 microphone track to a peer, including on microphone replacement. LiveStage negotiates
 video without a track. After consent and budget admission it copies the Stage only, to a surface

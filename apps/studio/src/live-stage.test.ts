@@ -40,7 +40,7 @@ it('describes all three microphone modes before asking permission',()=>{
 
 function setup(){
   vi.useFakeTimers();
-  const drawImage=vi.fn(), stop=vi.fn(), replaceTrack=vi.fn(async()=>{}), command=vi.fn(()=>true);
+  const drawImage=vi.fn(), stop=vi.fn(), replaceTrack=vi.fn(async()=>{}), command=vi.fn((_enabled:boolean,_request:number,_flowing?:boolean)=>true);
   const surface={getContext:()=>({drawImage}),captureStream:()=>({getVideoTracks:()=>[{stop,readyState:'live'}]})};
   vi.stubGlobal('document',{createElement:()=>surface});
   vi.stubGlobal('RTCRtpSender',{});
@@ -92,4 +92,21 @@ it('refuses video when the sender never reports outbound traffic',async()=>{
   expect(stage.shared).toBe('');
   expect(command.mock.calls).toEqual([[true,1],[false,1]]);
   expect(stop).toHaveBeenCalledOnce();
+});
+
+it('ignores stale recording errors and stale video refusals after a retry',()=>{
+  const p=new PressTalk({enabled:()=>true,key:()=>'control-option',state:()=>'live',
+    connect:vi.fn(),down:vi.fn(),up:vi.fn(),cancel:vi.fn(),changed:vi.fn()});
+  p.toggle();p.toggle();p.toggle();
+  expect(p.isRecording(undefined)).toBe(false);
+  expect(p.isRecording(1)).toBe(false);
+  expect(p.isRecording(2)).toBe(true);
+  const {stage,command}=setup();
+  stage.request();
+  const first=command.mock.calls[0][1];
+  stage.stop();stage.request();
+  stage.denied(first);
+  expect(stage.requested).toBe(true);
+  stage.denied(command.mock.calls.at(-1)![1]);
+  expect(stage.requested).toBe(false);
 });

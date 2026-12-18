@@ -759,7 +759,10 @@ Ticket holds the displayed capture, selection, normalized pointer and Studio obs
 A Project switch revokes the session before adding context. Stop sharing blocks further input
 from the Stage, and earlier frames may remain in provider context until the call ends.
 
-Hands-free correlates a client delegation with a recent transcript. Manual turns use
+Hands-free correlates a client delegation with a recent transcript. The first reply delta
+closes the user's caption once. The next question cannot inherit the last request or its frame.
+Typed chat context updates during manual recording wait for completion or discard, remain silent,
+and expire when the original sharing grant ends. Manual turns use
 voice/press_turn.py and a separate transcription stream. They do not enter Brain until the
 user commits, and previews are never treated as action requests. Releasing a key in hold mode
 or pressing again in press mode commits once. Keep speech interruption, withdrawing foreground

@@ -17,6 +17,7 @@ import {readProjectActivity,type ActivitySnapshot} from './project-research-hist
 import { ProjectResearchHome, type ProjectFrontState } from './project-research-home';
 import {configureWorkspaceCompare} from './workspace-compare';
 import {configureDataTableDocuments} from './datatable-presentation';
+import { welcomeWave } from './darkfield-art';
 import { scientificAskSelection, clearScientificAsk } from './scientific-ask-input';
 import { configureControlDeck, dockControls, parkControls, type ControlDeck } from './capability-controls';
 import { expectSideMotion, holdUntilLanded, playSideMotion, sideLeaving, sideTracks, type SideColumn, type Sides } from './side-motion';
@@ -2624,9 +2625,18 @@ function renderAgentScope(using: { name: string; thumb?: string; none: boolean }
   assistantOff.hidden = !local;
   const prompt=find('starters');
   for(const button of prompt.querySelectorAll<HTMLElement>('[data-ask]'))button.hidden=using.none&&!scientific;
-  prompt.querySelector('p')!.textContent=using.none&&!scientific
-    ? 'Ask a question here, or add a specimen to discuss what you see.'
-    : 'Ask about your specimen here or connect voice to talk.';
+  const intro = prompt.querySelector('p')!;
+  let greeting = prompt.querySelector<HTMLElement>('.assistant-welcome');
+  if (!greeting) {
+    greeting = el('div', 'assistant-welcome');
+    greeting.innerHTML = welcomeWave();
+    greeting.append(el('h3'), intro.cloneNode(false), el('div', 'assistant-voice-help'));
+    intro.replaceWith(greeting);
+  }
+  const cold = using.none && !scientific;
+  greeting.querySelector('h3')!.textContent = cold ? 'What are you curious about?' : 'What would you like to explore?';
+  greeting.querySelector('p')!.textContent = scientific ? 'The saved attachment is for typed questions only.'
+    : cold ? 'Talk to Hooke or type below. No camera needed.' : 'Ask about this view by voice or in chat.';
   if (scientific) {
     // A saved scientific attachment for typed Ask: its chip, what goes with it, and Remove.
     const chip = el('span', 'mm-composer-chip mm-composer-chip-doc'); chip.append(el('span', 'mm-composer-chip-name', scientific.title));
@@ -2647,8 +2657,9 @@ function renderAgentScope(using: { name: string; thumb?: string; none: boolean }
   attach.setAttribute('aria-label', using.none ? 'Add a specimen' : `Specimen: ${using.name}. Show it`);
   const thumb = el('span', 'mm-composer-thumb');
   if (using.thumb) { const picture = el('img'); picture.src = using.thumb; picture.alt = ''; thumb.append(picture); }
-  attach.append(thumb, el('span', 'mm-composer-chip-name', using.none ? 'Add a specimen' : specimenName(using.name) || using.name));
-  const destination=el('span', 'mm-composer-where', using.none ? 'No specimen yet' : `Replies in ${output}`);
+  if (!using.none) attach.append(thumb);
+  attach.append(el('span', 'mm-composer-chip-name', using.none ? '+ Add a specimen' : specimenName(using.name) || using.name));
+  const destination=el('span', 'mm-composer-where', using.none ? '' : `Replies in ${output}`);
   destination.title=destination.textContent??'';
   composer.setChips(attach, destination);
 }

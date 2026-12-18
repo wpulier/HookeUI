@@ -59,6 +59,8 @@ def serve():
 
         def push(self, data):
             if any(data):
+                if not self.received:
+                    self.preview("Preview only")
                 self.received += len(data)
 
         async def commit(self):
@@ -73,6 +75,23 @@ def serve():
         await real_start(self, offer_sdp)
 
     Live12Session.start = local_start
+    dispatch = Live12Session.command
+
+    async def synthetic_speech(self, cmd):
+        taken = await dispatch(self, cmd)
+        if cmd.get("type") == "live-anchor" and self.talk == "open" and self.sharing and self.anchor:
+            # Chromium's real input gate detected the generated tone. Replace only the remote
+            # transcript and delegation. Replayed events must not cause a second action.
+            n = self.test_onset = getattr(self, "test_onset", 0) + 1
+            words = current_words[0] = next(spoken_script)
+            await self.handle(dict(type="session.input_transcript.delta", event_id=f"speech{n}",
+                                   start_ms=n*4000, end_ms=n*4000+200, delta=words))
+            for repeat in (1, 2):
+                await self.handle(dict(type="session.delegation.created", event_id=f"trigger{n}.{repeat}",
+                                       offset_ms=n*4000+220, delegation=dict(target="client", id=f"request-{n}")))
+        return taken
+
+    Live12Session.command = synthetic_speech
     real_act = Live12Session._act
 
     async def local_act(self, *args):
@@ -101,8 +120,10 @@ def serve():
                         "box_2d": [425,center-65,555,center+65]}] if images else []}, latency_ms=1, model="offline-vision")
             if "only your notes" in prompt and "Make a Results tab" in prompt and "Original request and completed receipts:" not in prompt:
                 actions = [{"tool": "tabs", "args": {"action": "create", "title": "Results"}}]
+            if "Make a Comparison tab" in prompt and "Original request and completed receipts:" not in prompt:
+                actions = [{"tool": "tabs", "args": {"action": "create", "title": "Comparison"}}]
             return SimpleNamespace(data={"intent": "request", "needs_look": False, "actions": actions,
-                "answer": "Opening Results." if actions else "Checked the tabs.", "observation_scope": "none",
+                "answer": "Opening the tab." if actions else "Checked the tabs.", "observation_scope": "none",
                 "input_refs": []}, latency_ms=1, model="offline-vision")
 
     Agent.vision = lambda self, option_id: Script()
@@ -160,7 +181,8 @@ def serve():
         partner._heard[0] = "Make another Results tab."
         tools = {spec.name: spec for spec in partner.tools.specs()}
         if msg.get("inspect"):
-            answer = {"ok": True, "regions": [dict(id=o.id, center=list(o.center)) for o in
+            answer = {"ok": True, "regions": [dict(id=o.id, center=list(o.center), state=o.track,
+                      frame=o.anchor_frame, points=sum(map(len, o.polygons))) for o in
                       app.hub.scene.objects.values() if o.kind == "highlight" and o.source.startswith("ai")]}
         elif msg.get("start") in (1, 2, 3, 4):
             manager = app.brain.services.research
@@ -241,6 +263,7 @@ async def check():
     cli.add_argument("--video", type=Path, required=True)
     cli.add_argument("--out", type=Path, required=True)
     cli.add_argument("--live-preview", action="store_true")
+    cli.add_argument("--talk", choices=("open", "hold", "press"), default="open")
     cli.add_argument("--port", type=int, default=29770)
     cli.add_argument("--bridge-port", type=int, default=29765)
     args = cli.parse_args()
@@ -260,7 +283,7 @@ async def check():
             if mode == "reopen":
                 await stack.restart_orchestrator()
             driver = await asyncio.create_subprocess_exec("node", str(Path(__file__).with_suffix(".mjs")),
-                playwright, chrome, stack.orch_url, str(args.out), mode, stack.bridge_url, start_new_session=True)
+                playwright, chrome, stack.orch_url, str(args.out), mode, stack.bridge_url, args.talk, start_new_session=True)
             try:
                 code = await asyncio.wait_for(driver.wait(), 150)
             finally:

@@ -72,7 +72,7 @@ import { configureStarterModels, noteCapabilities } from './starter-models';
 import { listVolumes } from './volumespanel';
 import { openAddKey } from './addkey';
 import { ARM_DASH, OUTLINE_COLORS, View } from './view';
-import { LiveVoice,canHold } from './live-voice';
+import { LiveVoice,canHold,live12 } from './live-voice';
 import { VoiceClient, type VoiceEvent, type VoiceState } from './voice';
 import { MicCard, micPermission, needsMicCard, type MicPermission } from './mic-card';
 import { LiveStage } from './live-stage';
@@ -1008,7 +1008,12 @@ const comparePicker = new ComparePicker(element<HTMLFormElement>('compare-body')
 // Voice conversation (Talk button).
 const talkButton = element<HTMLButtonElement>('talk');
 const talkLabel = talkButton.querySelector<HTMLSpanElement>('.talk-label')!;
-const liveVoice = new LiveVoice(talkButton,changes=>{sendSettings(changes);renderTalk();});
+const liveVoice = new LiveVoice(talkButton,changes=>{
+  // A permission prompt belongs to the mode that opened it.
+  if (micCard.state) { micCard.hide(); pressTalk.discard(); talkHold.cancel(); }
+  sendSettings(changes);
+  renderTalk();
+});
 const voiceControls = Object.assign(document.createElement('div'), {className: 'voice-session-controls', hidden: true});
 const voiceStatus = Object.assign(document.createElement('span'), {className: 'voice-session-status'});
 voiceStatus.setAttribute('role', 'status');
@@ -1055,7 +1060,7 @@ function openAssistant(): void {
 const presence = new VoicePresence({
   talk: () => voice.state,
   openMic: () => voice.talkMode !== undefined && voice.talkMode !== 'hold' && voice.talkMode !== 'press' && !voice.muted,
-  held: () => { try { return !!talkHold.held && turns.open; } catch { return false; } }, // before Talk's hold is made: none
+  held: () => { try { return pressTalk.recording || (!!talkHold.held && turns.open); } catch { return false; } }, // before Talk's hold is made: none
   working: () => flightStrip.working,
   assistantShown,
   openAssistant,
@@ -1444,7 +1449,7 @@ function handleMessage(message: ServerMessage): void {
       view.outlineStyle = message.settings.style ?? 'classic';
       // The one-brain voice talks over WebRTC only; its TALK and talk key decide how Talk is held (talk.ts).
       voiceSetting = message.settings.voice ?? '';
-      talkSetting = message.settings.talk === 'press' ? 'press' : message.settings.talk === 'open' ? 'open' : 'hold';
+      talkSetting = message.settings.talk === 'press' ? 'press' : message.settings.talk === 'hold' ? 'hold' : 'open';
       talkKeySetting = talkKey(message.settings.talk_key);
       heardCueSetting = heardCue(message.settings.heard_cue);
       liveVoice.settings(voiceSetting,talkSetting);
@@ -1882,7 +1887,9 @@ function startTalk(): void {
     navigateStudio('#models');
     return;
   }
-  if (scientificAskSelection()) { showHint('Talk uses the Stage. Remove the saved attachment before starting Talk.'); return; }
+  if (scientificAskSelection() && liveVoice.model !== live12) {
+    showHint('This voice uses the Stage. Send the saved attachment in chat or remove it before starting Talk.'); return;
+  }
   // Not allowed yet: the microphone card first, whose button starts Talk in its own click (mic-card.ts).
   const card = needsMicCard(micState, micHeardBefore(), macApp);
   if (card) { micCard.show(card); setChatHidden(false, false); renderTalk(); return; }
@@ -1910,6 +1917,7 @@ function micHeardBefore(): boolean {
 }
 const micCard = new MicCard({
   act: () => { micCard.show('asking'); connectTalk(); },
+  dismiss: () => { pressTalk.discard(); talkHold.cancel(); if (voice.state === 'connecting') voice.stop(); renderTalk(); },
   words: () => ({ keyWords: talkKeyWords(talkKeySetting), macApp, mode: liveVoice.talk }),
 });
 void micPermission((navigator as unknown as { permissions?: Parameters<typeof micPermission>[0] }).permissions, (state) => {
@@ -1923,7 +1931,7 @@ askForm.before(agentsPanel.asksRoot); // an outside agent's ask, answered here o
 
 // --- The one-brain voice (PARTNER_VOICE): hold to talk, its window snapshots and its marks (talk.ts, marks.ts). ---
 let voiceSetting = '';
-let talkSetting: 'hold' | 'press' | 'open' = 'hold';
+let talkSetting: 'hold' | 'press' | 'open' = 'open';
 let talkKeySetting: TalkKey = 'control-option';
 let heardCueSetting: HeardCue = 'tone';
 /** Whether Talk is held for each turn: the session's own word once it has said it, else the settings. */
@@ -1989,7 +1997,8 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)pressTalk.d
 document.addEventListener('hooke-header-talk',()=>{
   if(document.body.dataset.studyNeutral==='true')return;
   if(voice.state==='live'||voice.state==='connecting'){
-    if(pressMode())pressTalk.toggle();
+    if (voice.state === 'connecting') { pressTalk.discard(); talkHold.cancel(); voice.stop(); }
+    else if(pressMode())pressTalk.toggle();
     else if(holdToTalk()){setChatHidden(false,false);talkButton.focus();}
     else voice.stop();
   }else{
@@ -2004,6 +2013,16 @@ const liveAction=(textContent:string,onclick:()=>void)=>{
   const button=Object.assign(document.createElement('button'),{type:'button',textContent,onclick});
   return button;
 };
+const voicePreview = Object.assign(document.createElement('div'), {className:'live-preview', hidden:true});
+voicePreview.setAttribute('aria-label','Unsent transcript');
+voiceControls.before(voicePreview);
+function recordingTurn(turn: unknown) {
+  return pressTalk.isRecording(turn) || (turns.open && turns.turn === turn);
+}
+function stopManualRecording() {
+  if (pressTalk.recording) pressTalk.discard();
+  if (turns.open) talkHold.cancel();
+}
 const stageShare=new LiveStage(()=>{
   const frame=view.header;
   if(!workspaceReady || !frame || view.paused || !liveShown() || !frame.boot ||
@@ -2012,7 +2031,13 @@ const stageShare=new LiveStage(()=>{
   return {canvas:view.canvas,frame:frame.id,identity:JSON.stringify([sessionsModel.current,
     frame.run,frame.boot,source,sourcesModel.state?.onStage]),label:source==='blackmagic'?'Blackmagic':'Stage'};
 },message=>{if(message)showHint(message);renderLiveDock();},
-(enabled,request,flowing)=>voice.tellVoice({type:'live-share',enabled,request,flowing}));
+(enabled,request,flowing)=>{
+  // The server invalidates the pinned input on revocation. Close the matching local mic too.
+  if (!enabled && voice.state === 'live' && liveShared) stopManualRecording();
+  liveShared = !!flowing;
+  return voice.tellVoice({type:'live-share',enabled,request,flowing});
+});
+let liveShared=false;
 voice.stage=stageShare;
 let pointer:[number,number]|null=null;
 view.canvas.addEventListener('pointermove',e=>{pointer=[e.clientX,e.clientY];});
@@ -2032,7 +2057,12 @@ access.append(Object.assign(document.createElement('strong'),{textContent:'Share
   Object.assign(document.createElement('p'),{textContent:'Live receives Stage video. Assistant tools and researchers may use your Project context and images with configured models. Stop sharing prevents new frames. End Talk to clear the live session.'}),
   liveAction('Keep private',()=>access.hidePopover()),
   liveAction('Share Stage',()=>{access.hidePopover();if(voice.state==='live'&&voice.isLive12)stageShare.request();}));
-const dockMic=liveAction('Mute',()=>{if(pressMode())pressTalk.toggle();else voiceMute.click();renderLiveDock();});
+const dockMic=liveAction('Mute',()=>{
+  if(pressMode())pressTalk.toggle();
+  else if(holdToTalk()){setChatHidden(false,false);talkButton.focus();}
+  else voiceMute.click();
+  renderLiveDock();
+});
 const withdraw=liveAction('Stop action',()=>voice.tellVoice({type:'live-correct'}));
 withdraw.title='Withdraw pending foreground changes. Researchers continue.';
 const dockEnd=liveAction('End',()=>voice.stop());
@@ -2041,27 +2071,49 @@ document.body.append(liveDock,access);
 let liveWorking=0;
 function renderLiveDock(){
   const header=document.querySelector<HTMLButtonElement>('.study-talk');
-  document.body.dataset.talking=String(voice.state==='live');
+  const talking = voice.state === 'live';
+  if (document.body.dataset.talking !== String(talking)) document.body.dataset.talking = String(talking);
   if(header){
     const bar=header.closest('.study-bar');
     if(bar && liveDock.parentElement!==bar)bar.insertBefore(liveDock,header.parentElement);
-    header.hidden=voice.isLive12&&voice.state==='live';
-    header.setAttribute('aria-label',voice.state==='live'?'Manage voice':'Talk to Hooke');
-    header.textContent=voice.state==='live' ? pressMode()?pressTalk.recording?'Send':'Talk':holdToTalk()?'Voice controls':'End Talk' :
-      voice.state==='connecting'?'Connecting…':'Talk to Hooke';
-    header.setAttribute('aria-pressed',String(voice.state==='live'));
+    if (header.dataset.state !== voice.state) {
+      header.dataset.state=voice.state;
+      header.hidden=talking;
+      header.setAttribute('aria-label',voice.state==='connecting'?'Cancel Talk':'Talk to Hooke');
+      header.textContent=voice.state==='connecting'?'Connecting…':'Talk to Hooke';
+      header.setAttribute('aria-pressed',String(talking));
+    }
   }
-  liveDock.hidden=voice.state!=='live'||!voice.isLive12;
+  if (!voicePreview.hidden && !recordingTurn(Number(voicePreview.dataset.turn))) {
+    voicePreview.hidden=true;
+    voicePreview.textContent='';
+  }
+  if (liveDock.hidden === talking) liveDock.hidden = !talking;
   if(liveDock.hidden){liveWorking=0;if(access.matches(':popover-open'))access.hidePopover();return;}
   const mic=pressMode()?pressTalk.recording?'Listening':'Mic off':holdToTalk()?turns.open?'Listening':'Hold to talk':
     voice.muted?'Mic off':'Listening';
-  const stage=stageShare.shared?'Sharing '+stageShare.shared:stageShare.requested?'Preparing video':'Stage private';
-  const activity=presence.view.status;
-  liveDockState.textContent=[mic,stage,activity==='Listening'?'':activity,liveWorking?liveWorking+' working':'']
+  const stage=!voice.isLive12?'':stageShare.shared?'Sharing '+stageShare.shared:stageShare.requested?'Preparing video':'Stage private';
+  const activity=presence.view;
+  const work=Math.max(activity.n,liveWorking);
+  const state=[mic,stage,activity.state==='working'?'':activity.status,work?work+' working':'']
     .filter((v,i,a)=>!!v&&a.indexOf(v)===i).join(' · ');
-  dockMic.hidden=holdToTalk();
-  dockMic.textContent=pressMode()?pressTalk.recording?'Send':'Talk':voice.muted?'Unmute':'Mute';
-  withdraw.hidden=!liveWorking;
+  if (state !== liveDockState.textContent) liveDockState.textContent = state;
+  const help = document.querySelector<HTMLElement>('.assistant-voice-help');
+  if (help) {
+    const words = pressMode() ? pressTalk.recording ? 'Press again to send. Escape discards this recording.' :
+        'Press Talk to listen, then press again to send.'
+      : holdToTalk() ? 'Hold Talk to speak. Release to send.'
+      : voice.muted ? 'Unmute to speak, or keep typing here.'
+      : voice.isLive12 && !stageShare.shared ? 'You can speak now. Share the Stage when you want to show a specimen.'
+      : 'You can interrupt at any time. Ask a question or point out a detail.';
+    if (help.textContent !== words) help.textContent=words;
+  }
+  liveDockState.dataset.mode = mic === 'Listening' ? 'listening' : 'off';
+  liveDockState.title = liveVoice.model;
+  liveShare.hidden = !voice.isLive12;
+  liveShare.disabled = !stageShare.shared && (turns.open || pressTalk.recording);
+  dockMic.textContent=holdToTalk()?'Controls':pressMode()?pressTalk.recording?'Send':'Talk':voice.muted?'Unmute':'Mute';
+  withdraw.hidden=!voice.isLive12||!liveWorking;
   liveShare.textContent=stageShare.shared?'Stop sharing':stageShare.requested?'Cancel':'Share Stage';
 }
 
@@ -2212,6 +2264,8 @@ function renderTalk(): void {
 
 function renderVoiceState(state: VoiceState, detail?: string): void {
   if(state==='live')pressTalk.ready();
+  voiceMute.textContent = voice.muted ? 'Unmute microphone' : 'Mute microphone';
+  voiceMute.setAttribute('aria-pressed', String(voice.muted));
   if(state==='off'||state==='error')pressTalk.discard();
   talkButton.setAttribute('aria-pressed', String(state === 'live'));
   talkButton.dataset.state = state;
@@ -2263,14 +2317,22 @@ function holdWords(): string {
 function handleVoice(event: VoiceEvent): void {
   if(voice.isLive12){
     if(event.kind==='live_share'&&event.data?.enabled)void stageShare.approved(Number(event.data.request));
+    if (event.kind === 'live_preview' && recordingTurn(event.data?.turn) && event.text) {
+      voicePreview.dataset.turn = String(event.data?.turn);
+      voicePreview.textContent = event.text.slice(-280);
+      voicePreview.hidden = false;
+      voicePreview.scrollTop = voicePreview.scrollHeight;
+    }
     if(event.kind==='live_status'){
-      if(stageShare.requested)stageShare.stop();
-      if(pressTalk.recording)pressTalk.discard();
-      showHint(String(event.data?.message));
+      stageShare.denied(event.data?.deniedShare);
+      if(recordingTurn(event.data?.discardTurn))stopManualRecording();
+      const message = String(event.data?.message);
+      showHint(message);
+      chat.system(message, {deduplicate:true});
     }
     if(event.kind==='tool_call')liveWorking++;
     if(event.kind==='tool_result')liveWorking=Number(event.data?.working??0);
-    renderLiveDock();
+    if (event.kind === 'live_share' || event.kind === 'live_status') renderLiveDock();
   }
   switch (event.kind) {
     case 'status': {

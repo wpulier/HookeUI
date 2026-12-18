@@ -69,7 +69,7 @@ export class MicCard {
   /** Which microphone Talk listens with (mic-picker.ts), shown once the microphones can be listed by name. */
   readonly picker: MicPicker;
 
-  constructor(options: { act: () => void; words: () => { keyWords: string; macApp: boolean; mode?: string }; doc?: Document }) {
+  constructor(options: { act: () => void; dismiss?: () => void; words: () => { keyWords: string; macApp: boolean; mode?: string }; doc?: Document }) {
     const doc = options.doc ?? document;
     this.words = options.words;
     this.root = doc.createElement('section');
@@ -90,7 +90,7 @@ export class MicCard {
     this.button.addEventListener('click', () => options.act());
     this.close = Object.assign(doc.createElement('button'), { type: 'button', className: 'mic-card-close', textContent: '×' });
     this.close.setAttribute('aria-label', 'Not now');
-    this.close.addEventListener('click', () => this.hide());
+    this.close.addEventListener('click', () => { this.hide(); options.dismiss?.(); });
     this.picker = new MicPicker({ doc, caption: 'Microphone' });
     this.picker.root.hidden = true;
     body.append(this.title, this.line, this.button, this.foot, this.picker.root);
