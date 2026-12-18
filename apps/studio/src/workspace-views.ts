@@ -614,7 +614,10 @@ private revision=0;private generation=0;private revealSequence=0;
    if(this.dirty||this.conflict)throw new Error('The new Tab is not saved yet. Use Retry save or Review recovery.');
   }
   if(!this.openIds.includes(target.id))this.openIds.push(target.id);
-  if(!await this.activate(target.id,false,false,true))return false;
+  // The bridge may already be live behind the empty Stage. Only an explicit
+  // choice should reselect it so putOnStage releases the hold.
+  const resumeCamera=input.source==='live'&&document.body.dataset.viewHeld==='true';
+  if(!await this.activate(target.id,false,resumeCamera,true))return false;
   if(!target.specimen.visible)this.showSpecimen();await this.flush();return true;
  }
  /** A Tab is opening or the Project is changing: arrangement gestures wait, rather than act on half a Tab. */
