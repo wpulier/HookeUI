@@ -12,6 +12,13 @@ Owner `project-open-folder` registers a selected working folder through project_
 
 # The orchestrator
 
+The Mac performance panel measures CPU over a short interval with libproc and
+uses single-PID queries for worker readings and program labels. A host-wide ps
+can wait in the kernel beyond its timeout and keep the sampler alive at shutdown.
+The panel sees only processes the OS allows it to inspect. The same native process
+records provide child identities and group memory without a global ps. Verify
+start times before signalling detached descendants. Reject partial group readings.
+
 On macOS the single live analysis thread opts out of OpenCV OpenCL discovery before
 its first ORB descriptor. A blocked discovery left the bridge at 30 fps with the
 orchestrator stuck on frame one after restart. The same isolated feed delivered

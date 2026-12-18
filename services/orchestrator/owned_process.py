@@ -12,6 +12,7 @@ import contextvars
 import os
 import signal
 import subprocess
+import sys
 import threading
 import time
 from contextlib import contextmanager
@@ -59,10 +60,14 @@ def scope(seconds: float | None = None, stop: Callable[[], bool] = lambda: False
 PS_S = 2.0  # one read of the process table; a stuck `ps` never holds a Stop
 
 
-def _table() -> dict[int, tuple[int, str]]:
+def _table(pids=None) -> dict[int, tuple[int, str]]:
     """pid -> (parent pid, start time) for every process now, read once. Empty if it can't be read: the group is still
     stopped."""
     try:
+        if sys.platform == "darwin":
+            from .mac_processes import identities
+
+            return identities(pids)
         out = subprocess.run(['ps', '-A', '-o', 'pid=,ppid=,lstart='], capture_output=True, text=True,
                              timeout=PS_S).stdout
     except (OSError, subprocess.SubprocessError):
@@ -96,7 +101,7 @@ def descendants(pid: int) -> dict[int, str]:
 def _signal_same(pids: dict[int, str], sig, *, check: bool):
     """Signal each of these processes, and with `check` only while it is still the same process (its start time
     unchanged), so a pid reused since is never signalled."""
-    now = _table() if check else None
+    now = _table(pids) if check else None
     for pid, started in pids.items():
         if now is not None and now.get(pid, (None, None))[1] != started:
             continue
@@ -124,7 +129,7 @@ def terminate(process):
                 process.send_signal(sig)
 
     signal_group(signal.SIGTERM)
-    _signal_same(tree, signal.SIGTERM, check=False)
+    _signal_same(tree, signal.SIGTERM, check=sys.platform == "darwin")
     try:
         process.wait(timeout=REAP_S)
     except subprocess.TimeoutExpired:
