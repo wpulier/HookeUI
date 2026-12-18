@@ -14,8 +14,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - version: '0.10.0'
-            digest: 8ad821d7ef79a0f3daf0123edaa5aa3a5dc087a9474e785bd1ebd38a737aee91
           - version: '0.11.0'
             digest: d1b99542e541c492362a83d955d1654d9af58d233b5696b5a2fef768c5a4d793
     steps:

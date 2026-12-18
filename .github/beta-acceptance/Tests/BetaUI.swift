@@ -122,23 +122,16 @@ final class BetaUI: XCTestCase {
             XCTAssertTrue(running.wait(for:.runningForeground,timeout:35))
             if running.buttons["OK"].waitForExistence(timeout:8) { running.buttons["OK"].click() }
         } else {
-            print("Checkpoint asking the app to quit")
-            let installedApp = try XCTUnwrap(NSRunningApplication.runningApplications(withBundleIdentifier:"org.hookeui.HookeUI.beta").first)
-            XCTAssertTrue(installedApp.terminate())
-            try await sleepBriefly()
-            if !installedApp.isTerminated {
-                let confirm = firstButton(app,["Stop and Quit","Quit Anyway"])
-                if confirm.exists {
-                    print("Press",confirm.title)
-                    confirm.click()
-                }
-            }
-            guard app.wait(for:.notRunning, timeout:50) else {
-                print("Available buttons",app.buttons.allElementsBoundByIndex.prefix(15).map { $0.title })
-                XCTFail("The test Project did not close")
-                return
-            }
+            let before = log.components(separatedBy: "studio ready at").count
+            print("Checkpoint closing test instance through XCUITest")
+            app.terminate()
+            XCTAssertTrue(app.wait(for: .notRunning, timeout:60))
             app.launch()
+            for _ in 0..<90 {
+                if log.components(separatedBy: "studio ready at").count > before { break }
+                try await sleepBriefly()
+            }
+            XCTAssertGreaterThan(log.components(separatedBy: "studio ready at").count, before)
             try await waitForStudio(current,seconds:240)
         }
         await checkSaved(id)
