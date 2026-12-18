@@ -5,13 +5,13 @@ import AppKit
 @MainActor
 final class BetaUI: XCTestCase {
     let installed = URL(fileURLWithPath: "/Applications/HookeUI Beta.app")
-    let current = "8e65f630df8716e0bf75362e7c360df4c20fe5eb"
-    let prior = "a31d1b5b037b0c1a88ac2811283092a9d51081a6"
+    let current = "680f3a172387a3dcc73fa84c2577edcacc984c5d"
+    let prior = "8e65f630df8716e0bf75362e7c360df4c20fe5eb"
     let base = "http://127.0.0.1:8870"
     var savedName: String?
     var log: String {
         // XCUITest can have its own home. Read just the launcher milestones exported by the VM.
-        let url = URL(fileURLWithPath: "/Users/Shared/hooke-0110-isolated-ci")
+        let url = URL(fileURLWithPath: "/Users/Shared/hooke-0111-isolated-ci")
         return (try? Data(contentsOf: url)).map { String(decoding:$0,as:UTF8.self) } ?? ""
     }
     func revision() -> String? {
@@ -35,7 +35,7 @@ final class BetaUI: XCTestCase {
             if revision() == expected, await get("/build.json")["revision"] as? String == expected,
                await get("/api/health")["service"] as? String == "microscope-mind-orchestrator",
                let startup = log.components(separatedBy: "starting HookeUI Beta ").last,
-               startup.hasPrefix(expected == current ? "0.11.0-" : "0.10.0-"),
+               startup.hasPrefix(expected == current ? "0.11.1-" : "0.11.0-"),
                startup.contains("studio ready at"), startup.contains("studio page: visible") {
                 print("Visible Studio and matching build", expected)
                 return
@@ -81,7 +81,7 @@ final class BetaUI: XCTestCase {
         continueAfterFailure = true
         let fm = FileManager.default
         let home = fm.homeDirectoryForCurrentUser
-        guard fm.fileExists(atPath: "/Users/Shared/hooke-0110-isolated-ci"),
+        guard fm.fileExists(atPath: "/Users/Shared/hooke-0111-isolated-ci"),
               !fm.fileExists(atPath: home.appendingPathComponent("Library/Application Support/HookeUI Beta").path),
               !fm.fileExists(atPath: home.appendingPathComponent("MicroscopeMind-Beta").path)
         else { XCTFail("Fresh CI machine required"); return }
@@ -150,7 +150,7 @@ final class BetaUI: XCTestCase {
             }
             press(app,["Restart Now","Stop and Restart"],timeout:10)
             try await waitForStudio(current,seconds:160)
-            XCTAssertTrue(log.contains("installing update 0.11.0 after user approval"))
+            XCTAssertTrue(log.contains("installing update 0.11.1 after user approval"))
             let running = XCUIApplication(url:installed)
             XCTAssertTrue(running.wait(for:.runningForeground,timeout:35))
             // The Mac also exposes a Touch Bar copy of OK. Confirm the post-update sheet itself.
