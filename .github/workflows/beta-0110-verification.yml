@@ -79,7 +79,7 @@ jobs:
           xcodebuild test -project VerifyBeta.xcodeproj -scheme VerifyBeta \
             -destination 'platform=macOS,arch=arm64' -derivedDataPath "$RUNNER_TEMP/QA" \
             -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/Acceptance.xcresult" 2>&1 | \
-            awk '/[Tt]est (Case|Suite)|Press |Available buttons|Visible Studio|The installed workspace|Waiting for|failed|error:|\*\* TEST|^Checkpoint|^Setup|^Verified retained|^Testing started/ && !/(PublishedTests-Runner|[Pp]assword|[Ss]ecret|[Tt]oken|[Kk]eychain)/ {print substr($0,1,240); fflush()}'
+            awk '/[Tt]est (Case|Suite)|Press |Available buttons|Visible Studio|The installed workspace|Waiting for|XCTAssert|Fatal|Assertion|Terminating app|uncaught exception|[Cc]rash|[Ee]xception|error:|\*\* TEST|^Checkpoint|^Setup|^Verified retained|^Testing started/ && !/([Pp]assword|[Ss]ecret|[Tt]oken|[Kk]eychain)/ {print substr($0,1,240); fflush()}'
           logfile="$HOME/Library/Logs/HookeUI Beta/HookeUI.log"
           test "$(grep -ac '] studio ready at ' "$logfile")" -ge 2
           test "$(grep -ac '] studio page: visible' "$logfile")" -ge 2
@@ -95,6 +95,7 @@ jobs:
           logfile="$HOME/Library/Logs/HookeUI Beta/HookeUI.log"
           if test -f "$logfile"; then
             grep -E '^\[.*\] (HookeUI Beta 0\.|studio ready at |studio page: |plan: |python ready in |installing update |update check: |failed: |warmed in |first download agreed|services stopped while starting:)' "$logfile" | cut -c1-155 | tail -18 || true
+            grep -aE '^\[.*\] (quit |update restart |stopped|checking |restart |failed: |installing update)' "$logfile" | tail -12 | cut -c1-170 || true
           fi
           if test -d "$RUNNER_TEMP/Acceptance.xcresult"; then
             xcrun xcresulttool get test-results summary --path "$RUNNER_TEMP/Acceptance.xcresult" | head -75 || true

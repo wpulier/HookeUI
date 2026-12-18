@@ -71,8 +71,13 @@ final class BetaUI: XCTestCase {
     func press(_ app: XCUIApplication, _ titles: [String], timeout: Double) {
         let button = firstButton(app, titles)
         if button.waitForExistence(timeout:timeout) {
-            print("Press",button.title,button.label)
-            button.click()
+            let title = button.title
+            print("Press", title, "enabled", button.isEnabled, "hittable",button.isHittable)
+            if title.hasPrefix("Install ") || title == "Restart Now" {
+                app.typeKey(.return, modifierFlags:[])
+            } else {
+                button.click()
+            }
         } else {
             print("Available buttons",app.buttons.allElementsBoundByIndex.prefix(18).map { $0.title })
             XCTFail("Expected \(titles)")
@@ -80,7 +85,7 @@ final class BetaUI: XCTestCase {
     }
 
     func testPublicBeta() async throws {
-        continueAfterFailure = false
+        continueAfterFailure = true
         let fm = FileManager.default
         let home = fm.homeDirectoryForCurrentUser
         guard fm.fileExists(atPath: "/Users/Shared/hooke-0110-isolated-ci"),
@@ -98,8 +103,11 @@ final class BetaUI: XCTestCase {
         let listing = await get("/api/sessions")
         let id = try XCTUnwrap(listing["current"] as? String)
         await checkSaved(id)
+        print("Checkpoint saved Project verified")
+        try await sleepBriefly()
         try await sleepBriefly()
         if source == prior {
+            app.activate()
             let install = ["Install Update", "Install Update…"]
             if !firstButton(app, install).waitForExistence(timeout:4) {
                 app.menuBars.menuBarItems["HookeUI Beta"].click()
@@ -107,15 +115,29 @@ final class BetaUI: XCTestCase {
             }
             press(app,install,timeout:90)
             press(app,["Install and Relaunch","Install & Relaunch","Install and Restart"],timeout:180)
-            press(app,["Restart Now"],timeout:60)
+            press(app,["Restart Now","Stop and Restart"],timeout:60)
             try await waitForStudio(current,seconds:420)
             XCTAssertTrue(log.contains("installing update 0.11.0 after user approval"))
             let running = XCUIApplication(url:installed)
             XCTAssertTrue(running.wait(for:.runningForeground,timeout:35))
             if running.buttons["OK"].waitForExistence(timeout:8) { running.buttons["OK"].click() }
         } else {
-            app.typeKey("q",modifierFlags:.command)
-            XCTAssertTrue(app.wait(for:.notRunning, timeout:90))
+            print("Checkpoint asking the app to quit")
+            let installedApp = try XCTUnwrap(NSRunningApplication.runningApplications(withBundleIdentifier:"org.hookeui.HookeUI.beta").first)
+            XCTAssertTrue(installedApp.terminate())
+            try await sleepBriefly()
+            if !installedApp.isTerminated {
+                let confirm = firstButton(app,["Stop and Quit","Quit Anyway"])
+                if confirm.exists {
+                    print("Press",confirm.title)
+                    confirm.click()
+                }
+            }
+            guard app.wait(for:.notRunning, timeout:50) else {
+                print("Available buttons",app.buttons.allElementsBoundByIndex.prefix(15).map { $0.title })
+                XCTFail("The test Project did not close")
+                return
+            }
             app.launch()
             try await waitForStudio(current,seconds:240)
         }
