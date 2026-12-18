@@ -1,5 +1,28 @@
 # Researchers
 
+On direct voice readiness, prepare the local research process with a ping
+if the Project and configured engine allow it. A concurrent start shares
+that worker. No research, provider calls or spending begin during warmup.
+Set MICROMIND_RESEARCH_PREWARM=off for launch on demand.
+
+Voice admission freezes the request, learner context, frame and crop, reserves
+the allowance and saves the queued attempt before returning the researcher ID.
+The file-backed list of live capabilities is read in a thread alongside worker
+startup. It belongs to dispatch, including after a restart. Never trust a
+saved model list. A retained-input handoff keeps its own scope. The loop
+checks the same active attempt after discovery and before saving dispatch.
+Stop during discovery cancels locally while the attempt is still queued.
+An admitted researcher and a worker that has acknowledged spawn have distinct
+timestamps. Measure both when diagnosing latency.
+
+Workflow capability discovery includes installed file execution profiles without
+operator Project allowlists. Researchers must pin an admitted profile generation
+on a frozen matrix step; the original workflow attempt owns external recovery.
+
+Retained capture digests exclude the derived `source.comparisonInput` UI hint, including
+legacy whole-document receipts. Original source, pixel, revision and measurement facts
+remain checked; adding comparison discovery metadata cannot invalidate older findings.
+
 Part of the working context the root `AGENTS.md` maps. "Above" and "below" may mean parts it lists in
 other files.
 
@@ -9,7 +32,10 @@ other files.
   (the lesson scrolls to it; the voice hears the question, only the brain sees the answer),
   and `researcher_followup` asks a researcher about its own work. Researchers can be named the
   way people do ("the quiz", "the one on screen", "the joint one"). View notes list the
-  latest researchers, so the voice knows what exists and hands anything about it over.
+  researchers running first, then finished, then stopped (`project_state.ordered`; at most 4, so a stopped one is last or
+  left out), so the voice knows what exists and hands anything about it over. `research_status` with no researcher named
+  leads with the running one, else the one last spoken of in the conversation (its newest turn filed about one, `refs.rid`),
+  then lists the rest in that order (`docs/architecture/session-index.md`, "The Project's one view").
 - A live quiz on the slide (`orchestrator/quiz.py`, CONTEXT.md "Step kind", "Outcome"): a lesson
   step may be a plain question, a *find* step ("find a guard cell on your slide and click it",
   `target`) or an *evidence* step (what would confirm or refute the app's name for an outline);
@@ -28,7 +54,17 @@ other files.
   own process (`services/research_worker/`, managed by `services/orchestrator/research/`).
   Effort sets their usual time, spend and tools (`research_worker/budget.py`): instant 15 s / $0.08, describe 25 s /
   $0.08 (descriptions only, instant pool), quick 75 s / $0.25, standard 6 min / $1, deep 18 min / $5. A lesson can be made
-  from quick up, a video from standard (the 2026-10-11 demo: a short lesson at quick was refused for want of the tool).
+  from quick up, a video from standard (the 2026-10-11 demo: a short lesson at quick was refused for want of the tool);
+  a chart or animation of a saved table from quick up (below).
+  - **One request, one researcher** (Part 2.5; live 2026-10-28, "create a researcher that looks at the data on the
+    table ... creates an animation of it", split by a pause, made two): `start_researcher` admits one researcher per
+    request, by its identity (the action occurrence's `request_id`, kept in the researcher's `origin`), never its
+    words. The same request answered again (its hand-off after hands started one, a completion round, a retry, a
+    replay) gets the researcher already started back, with its run reference, and nothing new starts; starts listed in
+    one answer of the request (`Steps.occurrences`: "make two researchers, one on X, the other on Y") are each their
+    own. The tool no longer says "always start a new one": words that add to what the user just asked a researcher for
+    go to that one (`researcher_note`), which the model judges from Researchers (it is listed queued, starting or
+    running) and the conversation; a new one starts when they ask for another or for separate work.
   - **Its model's key, first** (the 0.4.0 release candidate): `ResearchManager.start` refuses at once when the model
     researchers use has no key (`engine_key_refusal`): the model is the one the research process runs (its override
     `MICROMIND_RESEARCH_ENGINE`, else the research setting; `research_worker/engines.make_engine`), and a key is there
@@ -85,6 +121,9 @@ other files.
     "research" class is in the runner's key, so it never joins or holds back the user's measurement of the same
     frames. Its capture and decodes are in the "research" allowance. It is never measured on a held clip (a
     frame every 0.5 s, and spots are followed from frame to frame only at the live view's rate) nor on one view.
+    The "research" allowance is working memory for one run at a time: once a run's cells are saved, their table stays
+    loaded in an allowance of its own ("kept", capture.py; evidence.BACKGROUND), never in "research" (will-experiment,
+    29 Oct: an experiment's ten saved tables filled it and the next experiment stopped at frame 4).
   - **On what:** the live view now, or a sample the session still keeps (`input`): a population's view, or a held
     clip's frames (`frame`). A sample no longer kept is said so ("that view is not kept any more"), never captured
     again in its place; anything else is refused with what it is.
@@ -97,6 +136,20 @@ other files.
     item ("Motion, for Researcher 2"). Each is read with the session tool and never shown. It is never what a request
     of the user's means unless shown or named (`Population.made_for`, as M2.2's comparisons; "the motion",
     `TracksStore.latest` and the board's lines skip a researcher's), and anyone reaches it by its id.
+  - **Classifiers compared** (Part 2.5, W5; "have a researcher run five classifying models on these cells and report
+    comparing them"): `run` operation "classify" with `models` (two to six ids; the run is told the ones that can run
+    here, `manager._door` "classifiers") and `classes` names the same cells of a population of its own session
+    (`input`, else the one on screen) with each model through the runner at research priority, made for it
+    (`model_comparison.compare_classes`), and keeps the comparison as one result entry with its table ("Model
+    comparison, for Researcher 2"). Every outline is classified (`classify.chosen_members`); only past 400 cells, or
+    past an expected $2.00 (`classify.expected_cost`, known before anything runs), is an even sample taken, and its
+    words say how it was chosen and that the rest can be classified (will-research, 29 Oct: the first 60 of 161,
+    said nowhere). Its reply names the models, the cells, the closest and furthest pairs, time, cost and the expected
+    cost, and carries every number a report compares (columns, a row per model, every pair by name), so the entry is
+    read only for a cell's own labels; the entry keeps its table and pairs first and each cell's labels last (a quick
+    researcher paged 21,000 characters to reach the table and ran over budget). Its report compares the models from
+    those records, cited as evidence, never from its own guess, and its spoken outcome carries the app's own record of
+    the comparison (`voice/partner.research_text`). One operation of its run, whatever the number of models.
   - **Limits:** one at a time across the app, at most 3 in a run, refused with the reason and a next step a
     researcher can take when the camera has no fresh picture (live), memory is full or another session is open; the
     session keeps what it ran and on what (`ran`).
@@ -122,20 +175,26 @@ other files.
     session is opened again. A finished or cancelled mission
     is kept with its ledger when a new one starts (`past_missions`); an interrupted one must be carried on or
     cancelled first. A hand-edited mission that can't be read is dropped, never its researcher.
-  - **Not yet offered** to the brain: starting one from a request (ADMIT, the day's money), checkpoints and the
-    finding are P2c-2.
+  - **Started from a request**: `schedule_acquisition` (fresh clips, on the user's quoted request) and a design's plan
+    run (`orchestrator/plan_runs.py`, kind "steps": clips, or `segment`, `motion` or `enhance` on the live view, on the
+    user's yes to the plan) start one as their researcher's own, checked against that researcher's retained admission
+    (ADMIT) and its whole cost against the day's cap up front; its checkpoints and its finding are model runs of its
+    researcher. Carrying an interrupted mission on is not offered yet: it is cancelled first.
 - Progress in plain words (2026-10-11; a card read "Read d1: characters 0–4233"): a step's `text` is what its
   chat card and its Tab's steps say (its strip pill says only its state or its clock, the step in its tooltip): never
   an entry's id, a character range, an exception's name, a file or a URL. Those go in
   the step's `detail` (`Researcher.step(text, kind, detail)`, kept in `steps.jsonl` for Activity). The app's own
   words about a run are said without the ids the researcher reads by (`researcher.said_words`). A viewer notice says
   "shown" only once the studio confirmed it (`announcer.shown_words`). `tests/test_research_progress_words.py` reads
-  every step call.
+  every step call. Showing its work beside the view (`Announcer._open_beside`) asks its original studio for a current
+  report first when the last is stale, as every actor's request does (`screen.fresh_report`; live 2026-10-29 17:25 it
+  failed "unavailable or stale"), and a report with no viewer keeps the work in Data instead of raising.
 - Each run's conversation with its model is kept round by round (`research_worker/transcript.py`): what each request
   added, the tools offered and the model's whole reply with its tool calls, the instructions by their hash, pictures by
-  their size, a line at most 64 KB (long strings cut, marked), in `logs/transcripts/<day>/<rid>.jsonl` (a performance log,
-  pruned with the dated logs; the app names it, spec `transcript`). Web pages inside are untrusted data the app never
-  reads back.
+  their size, a line at most 64 KB (long strings cut, marked), in `research/transcripts/<day>/<rid>.jsonl` (retained research evidence; the app names it, spec `transcript`).
+  Existing `logs/transcripts/` files are also excluded from pruning and remain in place until explicit collection.
+  These bounded traces can be incomplete if writing failed; they are not a promise of a complete provider transcript.
+  Web pages inside are untrusted data the app never reads back as instructions.
 - Discipline (W6-4), all in the research process: researchers are told an honest "not found"
   outranks an invented number or claim; a researcher whose last 3 rounds (`budget.STALL_ROUNDS`)
   brought no new page, finding, picture or output is told to write up (a "stall" step, logged);
@@ -149,6 +208,45 @@ other files.
   model with no picture answers each quiz step and the steps it gets right are logged (default
   "check"); "rewrite" sends them back once, with the photo, to need it (the bench found it does
   not beat the lesson as written: `bench/lesson_check_bench.py`).
+- **Their model** (Will, 2026-10-30): researchers think with Claude Opus 5.5 by default (RESEARCH_ENGINE
+  `claude-opus-5-5`, `research_worker/engines.ClaudeEngine`: the Messages API over httpx with Anthropic's web search
+  `web_search_20260209`, ANTHROPIC_API_KEY, the effort's reasoning as `output_config.effort`). GPT-6.1 Sol stays an option
+  (Settings, or the user's "use OpenAI / GPT"). This model refuses a forced tool choice, so a write-up round offers only
+  `finish` and says "Call finish now".
+- **Pages it writes itself** (`make_page`, from quick up, budget `PAGE_TOOLS`): one self-contained HTML document, a
+  short slide presentation (`kind` "presentation", `contentKind` "report") or a small interactive or animated visual
+  (`kind` "visual", `contentKind` "visual"), built from the numbers it read (`data_from` names the entries). Kept as an
+  `html` output and served like a lesson under the research files' no-network sandbox CSP, so the studio's viewer and
+  reader show it rendered (a sandboxed iframe), never as text. The prompt tells it to make one when the user asks for a
+  presentation, slides, a visual or "a little animation explaining the data" (the 30 Oct live miss: a quick researcher
+  read the table, stalled and wrote "the animation itself has not been created").
+- **Charts and animations of saved data** (`research_worker/measurement_charts.py`; Part 2.5): from quick up a researcher
+  has `make_chart` and `animate_measurements` (budget `CHART_TOOLS`), offered only when it can read the session's index
+  and never for a follow-up answer, a new version or a description. It names a table the session kept (an entry's id,
+  and the `page.revision` its read gave, or none for as it is now), the rows (a JSON pointer under `/detail/`, a
+  measurements table's `/detail/members`) and the number in each row (`/extras/areaPx`), with an optional label, group,
+  order and kind (one bar per row, or a histogram). The worker reads the whole entry itself, page by page off the model's
+  rounds, checks it against the revision, and copies the values: a row with no number is left out and counted, never
+  imputed; `only` (a pointer to a true/false in each row, motion tracks' `/moving`) keeps the rows where it is true.
+  Several runs of one operation are one chart (Will, 30 Oct: "run a motion model 4 times ... make diagram of average
+  speed"): make_chart kind "means" names `tables` (one to eight entries, each read whole at its revision, the same rows
+  and value in each; motion: `/detail/values/tracks`, `/net`) and draws one bar per table at its mean, a whisker of one
+  standard deviation and every value a dot, n under it; its reply and `content` carry each table's n, mean, SD, SEM,
+  median and range and the mean of the means, and every table is among what it was made from (`derived.sources`).
+  The chart is drawn on this Mac by the app (Pillow; no model, provider or money); the animation builds that
+  chart row by row in the chosen order and ends on the whole chart, an animated PNG every browser plays as a picture.
+  Each is kept as one of its outputs with `derived` (its exact source id, revision, kind) and its values in `content`:
+  media `derived`, said "Drawn by the app from a saved table" or "An animation ... not a video of the specimen", in Data
+  as "Researcher N's chart/animation" whose picture reopens, and its table is among what it was made from. When the
+  animation can't be drawn here, the chart is made instead and that is said. A generated video stays its own deliverable
+  (`make_video`, `research_worker/video.py`: Gemini Omni 1.1 Flash through the Interactions API since Google retired Veo
+  3.1 Fast on 22 Oct 2026, recorded in `catalog/models/maintenance.toml`), made only when it is asked for by name; one
+  that fails says the model, why in a person's words and what to do (`api_usage.refusal`: retired, out of credit, no key,
+  rate limited...), with the provider's own status as its detail, on the researcher's card ("The video model (Gemini Omni
+  1.1 Flash) couldn't be used: your Google account is out of credit; add credit to your Google account, or choose another
+  model; no video was made"). The run keeps it as a fact its result carries (`unavailable`: model, reason, said, todo,
+  status), whatever the write-up says, so the voice says the reason when the researcher lands; its model is told it can
+  animate a table instead. `tests/test_researcher_outputs.py` reproduces the 2026-10-28 request and Will's try-out of 29 Oct.
 - Out of time or money after making something, a researcher keeps its work: status "partial",
   a result described from its outputs, restored and shown like "done". A URL that failed is
   not fetched again by the same researcher.
@@ -167,7 +265,7 @@ other files.
   - `list` by kind or query;
   - `read` an entry in full by id;
   - `picture`.
-  - **How it reads:** the app's own `GET /api/resources…` on this machine, at `ResearchManager.resources_url`, which `server.main` sets once it knows its port, to the researchers' view (`/for-researchers/api/resources…`; ticket 66): the entries as they were before Data's fields, and a researcher's sources, tables, charts and other work only when it lists that kind, so nothing new reaches its listing by default (`docs/architecture/session-index.md`). It never goes through the web path, and is scoped to the researcher's day.
+  - **How it reads:** the app's own `GET /api/resources…` on this machine, at `ResearchManager.resources_url`, which `server.main` sets once it knows its port, to the researchers' view (`/for-researchers/api/resources…`; ticket 66): the entries as they were before Data's fields, and a researcher's sources, tables, charts and other work only when it lists that kind, so nothing new reaches its listing by default (`docs/architecture/session-index.md`). It never goes through the web path, and is scoped to the researcher's day. Its `summary` also carries `project`, the first page of the Project's one view (`project_state.py`: its stage, its data with exact references and makers, its researchers, its Studies), only for a session a researcher of this app is working in (`ResearchManager.working`), else `{unavailable}`; a view that cannot be read never fails the summary.
   - **What the model gets:** the results are data inside `<session source="app" untrusted="true">`.
   - **Pictures:** fetched only on `picture`, as JPEG.
   - **The stall rule:** an entry read in full counts as progress.
@@ -263,11 +361,19 @@ other files.
   `research/policy.py`; "report" is no longer offered and reads as research). "quote", the default: the
   model judges it and quotes the user's words (`asked_with` on start_researcher, revise_work and a
   continue; never filled from a paraphrase). Refused for want of their words, the request becomes a
-  proposal (`p1`) the user can say yes to (start_researcher `confirms`), which starts exactly it. The app checks
+  proposal (`p1`) the user can say yes to (start_researcher `confirms`), which starts exactly it. The one-use proposal pins the Project,
+  conversation, brief, deliverable, effort, outline and dependencies for 180 seconds.
+  A changed version of an input requires a new review. The app checks
   the quote is in what the user said in the last 30 s (`quoted`; by voice, what they were heard saying or
   typed in that half minute, never a hand-off's own text: `Conversation.heard`); the same quote marks research the
-  user asked for, whose result is spoken. "keywords": the EXPLICIT word lists, as before 2026-10-06
-  (they refused "show me step by step how it works"). `admit` runs
+  user asked for, whose result is spoken. No word list decides which deliverable a request wants or admits one: the
+  "keywords" option (the EXPLICIT word lists, as before 2026-10-06) is gone (2026-10-29; it refused "show me step by step
+  how it works", and its `animat\w*` matched "create an animation" of a measurements table to a Veo video, live
+  2026-10-28). The model picks the deliverable from the ones and the tools it is shown: `image` is a made illustration
+  or diagram of a kind of thing, labelled or not, needing nothing outlined; `annotated_image` draws labels on a photo
+  of the user's own outlined thing, and with nothing outlined it is refused to the model as its call to correct
+  (`argument`), never told to the user (live 2026-10-29, "a small labeled graphic of a stoma"); a record retained under
+  "keywords" is checked by the quote. `admit` runs
   inside `ResearchManager.start` and `followup`, so "continue" and a new version of a video are
   held to it too and no path skips it; the tool refuses otherwise, and the answer says so.
   Which researcher a request means is `research/desk.py`; a follow-up answer or a new version
@@ -370,3 +476,181 @@ with Details, the raw text in Activity). After one, an automatic presentation is
 each later researcher does not end in a failure (live 2026-10-25). One the user asks for still asks it, and an answer
 clears the hold. Researching's own model is no automatic fallback: a provider becomes automatic only through the
 retained-input campaign (`docs/testing/research-lifecycle-acceptance.md`).
+
+Researcher `run(operation="workflow", params=...)` uses the original dispatched research attempt and Project, without a camera input. It can discover, create, validate and start capability workflows, retaining an invocation receipt. It cannot accept scientific reviews or launch nested paid researcher nodes. Workflow execution outlives the research worker and keeps its own authoritative attempts.
+
+### Studies with local workflows and connected agents
+
+`studies.py` is the common scientific-intent boundary. A Study retains its exact input revisions,
+claims, challenges and evidence reads, and references the canonical WorkflowService runs through
+door operation IDs. It never creates another workflow attempt ledger. `door/studies.py` supplies
+authenticated transport; local Studio and researcher Hands use the same service. Caller identity
+comes from the connection or dispatched local attempt, never request-body author fields.
+
+`study_researchers.py` starts the existing local researcher manager within the Study's allowance.
+It captures the Project and original worker run before dispatch. `study_local_results.py` reads
+that exact run's retained findings and usage; later work or presentation revisions are not a
+substitute. Delayed usage updates may revise accounting, not scientific results. Findings are
+unreviewed until a person makes a scientific judgment. Unknown termination retains the allowance.
+Local-only Projects cannot launch a model researcher. Provider keys stay in the ordinary key system.
+
+A Study researcher must use `study-run` for workflow execution. Direct workflow start/capability
+execution and work in another Study are refused at Hands, so Pause/Stop and the Study's evidence
+cover its child workflows. Disconnecting a client or closing a view never cancels admitted work.
+Repeated request identities return the original receipt; missing admissions and lost drivers are
+reported as uncertain, never silently replayed. Stop requests all children, retains per-child
+failures, and stays pending until termination is observed. Managed execution remains an optional
+operator extension; these local paths do not depend on a cloud project or a named agent family.
+
+Study conversations (`study_questions.py`) retain questions and attributed answers in the
+Study's versioned document. Each question pins an immutable Study revision; subsequent
+changes do not rewrite its context. Exact answer evidence must resolve in the same Project.
+Request retries do not duplicate questions, and different answers cannot overwrite the first.
+The current UI keeps this conversation inline, separately from reviewed findings. The
+connector recipient operates externally: no subprocess launcher, provider billing or new
+workflow attempt ledger is implied by saving a question.
+
+### A researcher auditing an experiment
+
+An experiment (`orchestrator/experiments.py`, Part 2.5 W5) the user approved with an audit runs a second frozen
+workflow whose one step is a researcher through this app's researchers (`workflow_research`, provider
+`local-researcher`; `docs/architecture/scientific-workflows.md` "Experiments"). Its input is the run's record (a JSON
+file: the plan, each frame with each model's run and counts, the matched cells, the comparison step's areas, and the
+Data ids to read); its brief is the question and criteria the user approved, the records to read with its session tool
+(the comparison table, each model's cells per frame) and how to judge them (check the table's counts against each
+model's cells, cite the records each point rests on, say what the run cannot settle, agreement is not accuracy). It is
+started `confirmed` (the plan the user said yes to admits it, at its effort's cap), with origin `experiment` and
+`asked` false: no camera snapshot, no beside-the-view opening of its own, and its finish is the experiment's step, said
+once in the experiment's outcome. Its finding becomes the step's `research-findings` output, not reviewed by anyone.
+
+### One saved workflow from every entrance
+
+`tests/test_workflow_entrances.py` qualifies the integrated WorkflowService across the entrances (Part 2.5): one saved
+definition on one retained input, run from the brain's `workflow` tool, the studio's `POST /api/workflows/command`, a
+researcher's hands (`run` operation `workflow`) and the door (`operations` tool `workflow`, through its Study), is the
+same frozen definition (id, revision, digest), the same exact input and the same result by the same real steps, every
+run in the one history the studio lists, each attributed to its actor. The brain, the studio and a researcher name a
+run by the caller's request identity, so the same request from any of them is the same run; the door's runs are its
+own (scoped to its Study and actor; its retry is the same run). Not shared yet: a workflow saved in the studio or by the
+Assistant is not listed or runnable from the door, which reaches only the workflows created or duplicated through the
+door for that Project (`door/projects.py` `require_workflow`; duplicating needs that association too).
+
+Study listings expose `createdAt` from revision 1 and `updatedAt` from the current retained revision. These are saved-document timestamps, not inferred execution start/end times. Legacy missing initiators remain unknown. Reads never add a revision or start work.
+
+With optional Project locations, `research/storage.py` resolves retained researcher
+records and files under their captured Project. Previous metadata is preserved by
+content hash; failed publication leaves a durable pending marker and readers refuse
+uncertain current state. Root replacement/closure and same-ID foreign work refuse.
+Historical interrupted jobs are projected without automatic dispatch or rewriting
+read-only folders. Provider starts/follow-ups/presentations in portable Projects are
+explicitly unavailable pending host billing and lifecycle qualification; ordinary
+legacy Projects retain their existing execution behavior. Shared acquisitions and
+global description caches are not yet collected by this adapter.
+
+Study evidence reads its original workflow receipts from one bounded Project inventory scan per request. The same workflow status derivation and observed driver ownership serve individual and batch reads; no persistent status cache or dispatch is added. Missing runs remain interrupted admissions, and unreadable records prevent a false completion claim.
+# Portable copy verification
+
+Folder sealing verifies current and archived researcher metadata against their
+Project/date/researcher identity, content-addressed archive names and retained
+finding payload digests. Pending publication refuses. Verification starts no
+manager or provider and does not qualify complete external dependency collection.
+
+Material questions retain explicit exact attachments alongside the pinned Study basis. Changed attachments cannot reuse a request identity. Reading the question context returns those references for the authorized contributor to inspect; it does not launch an agent. Studio single-capability experiments may use Study admission, which keeps the same authoritative workflow execution and original operation identity.
+
+Study operation observation resolves its captured Project owner off the event loop,
+including a cold non-active Project journal. It continues to project the original
+WorkflowService run without replaying work or changing the admission receipt.
+
+## Retained initiation and collaboration
+
+### Experiment designs, their Study plans and their runs
+
+"Help me design an experiment on whether light opens these stomata" (Lane C of the "Hooke drives everything" plan,
+3 Nov). `orchestrator/experiment_design.py` (the service), `orchestrator/plan_runs.py` (the run) and
+`brain/toolbox/experiment_design.py` (the brain's verbs, in reach of the voice's think: `voice/partner_tools.py`
+THINK_TOOLS, `tests/test_partner_reach.py`); `tests/test_experiment_design.py` is the journey.
+
+- **Designs** (`propose_experiments`): the brain's own model drafts two or three from the user's question, the Project
+  as every reader sees it (`project_state.brief`), what Hooke can run here (the capability rows with their availability,
+  the schedules a mission can run, the saved workflows) and, named in `build_on`, a finished researcher's literature
+  pass (its kept words, untrusted). The model judges the experiment; code checks every fact a step names
+  (`check_design`: a schedule's period, clip and window within a mission's limits, an operation and a workflow that
+  exist, a researcher's effort) and marks a measure whose capability cannot run here, never dropping it. Problems go
+  back to the model once; fewer than two runnable designs is a refusal with the reasons. Each proposal is a
+  Project-store document (`hooke-experiment-designs`), its designs numbered across the Project (d1, d2...), its plan cards
+  one document in Data (Write-ups) opened in a Tab of its own, until the live-partner canvas `draw` replaces it. The
+  model also says which design it would start with and why; the cards lead with that pick, then one card per design (a
+  key and value table read at a glance: question, what changed, material, conditions, controls, replicates, measures,
+  duration, what Hooke captures and analyses, what the user does, cost, why, limits). The brain talks them through in
+  two sentences, as a colleague: what each does and how they differ, its pick and why, then one question.
+- **A spoken edit** (`revise_design`, "three replicates, add a dark control"): the user's words and the design go to the
+  model; its revision is checked again and becomes the design's next version, the old one kept in its history. No
+  keyword decides what the edit means. Its cards update in the Tab that shows them (the reader command's `replaces`),
+  never a second Tab.
+- **A Study plan** (`study_plan` do=save): a Study of its own for the design (allowance: its researchers' caps), its plan
+  saved as a draft through `Coordination.save_plan`, attributed to the brain's channel (`agent:chat`, `agent:voice`).
+  Saving again after a revision saves the plan's next version. do=assign proposes an assignment
+  (`Coordination.propose`) for a connected contributor to claim through the door.
+- **The owner's review is the user's yes** (`Coordination.review_plan(owner_yes=...)`): `study_plan` do=approve with
+  their words quoted (`research.policy.quoted`), or the yes to the plan's run. A yes reviews only within the limits the
+  owner already approved (`ownerPlanLimits`); raising them stays the owner's, in the Study (actor `studio`). The door
+  and the studio's coordination API cannot pass a yes: their fields are fixed.
+- **The run** (`experiment` do=plan design=..., experiments.py kind "steps"): the card shows the plan's steps, time and
+  cost and runs nothing; do=run on the card's Run it or the user's quoted yes reviews the plan, then runs the steps in
+  order, each waited for and never replayed (`Experiment.ran`): a step the user does by hand waits for their word that
+  it is done (do=continue, quoted; the card's `continue`), a researcher step is a Study researcher
+  (`study_researchers.start`, reserved against the Study's allowance), a capture or watch step is a mission of the
+  plan's own Study researcher, and a workflow step holds the view now as a retained frame and admits the saved workflow
+  through `Studies.start_workflow` under an assignment the run proposes, claims (renewed while it runs) and completes.
+  A step that fails stops the run with its reason; Stop cancels its researchers and so their missions.
+- **Its card while it runs** (apps/studio/src/experiment-card.ts, the wire's `stepStates`, `waiting`, `canContinue`):
+  each step marked done, now or next, the user's own step it waits on ("Your step: ..."), Done (the card's
+  `continue`, as their spoken "done") and Stop, so how it is going can be read by looking.
+
+`coordination.py` stores reviewed plans and collaborative assignments in the existing Study revision/task store. Plans pin exact material and instruction content. Claims are atomic, five-minute renewable leases; expiry requires reconciliation by the original actor and never starts replacement work. Completion retains an attributed report and waits for linked WorkflowService executions to settle. Assignment reports are not human findings. Study workflow admission enforces a reviewed plan's experiment count and reuses identical scientific specifications across contributors. Token/time limits are declared here, but need separately qualified external harness enforcement. Reads and reconnection never dispatch. `coordination_api.py` is shared by Studio and the authorized door.
+
+Study material selection uses the shared material projection, excludes organization and workflow receipts, and preserves exact historical inputs. Generated artifacts remain selectable without changing their origin.
+
+Capability proposals are bounded retained Study records with exact package references, licensing, dependencies, permissions, resources and proof expectations. Proposing never prepares an environment, installs or activates code; the catalog owner workflow remains authoritative.
+
+Scientific admission first reserves the assignment in the same revision boundary as completion. A pending admission blocks completion; a lost host keeps it for explicit reconciliation rather than replay. Linked reused operations remain dependencies of every requesting assignment without rewriting execution authorship. Explicit repeats carry an identity and scientific reason, count against the experiment allowance, and remain idempotent on request retry.
+
+Assignment recovery and owner-reviewed plan amendments follow `docs/architecture/research-navigation.md`: reconcile original receipts before releasing ownership; never replay uncertain admissions. Collaboration counts are separate from scientific/provider execution and charges.
+
+A two-method Study pins two distinct local workflow revisions and identical material references in its reviewed research plan. Each candidate is one ordinary Study workflow admission. The challenger requires an assignment citing an output of the completed baseline. Connected-agent handoff creates a shared assignment without launching a model session.
+
+### Local Study launch recovery
+
+A fresh refusal before a reservation, or a policy refusal before any registration
+with its reservation released, returns `dispatched: false`. The cancelled receipt
+stays in the ledger. A lost reply with a possible original execution keeps its hold.
+Retry the same request and specification to reconcile that original. A new id is
+appropriate only for a deliberate new launch. Study creation and plan review spend
+nothing. Readiness and ledger I/O during launch run off the event loop.
+
+## Recovery after process loss
+
+Loading a Project never re-dispatches interrupted work. For eligible research,
+the user may keep it stopped or approve a new bounded attempt on the same
+researcher. The recovery endpoint checks the active Project, prior run and cap.
+A repeated Resume returns the receipt for that run. Study resumes reserve a new
+allowance against the original Study. A possibly dispatched charge stays unknown.
+Use the saved brief, retained findings and original input files. Ignore obsolete
+scene IDs, inherited file paths and model lists. Never substitute today's camera
+frame for a missing original. Mission recovery remains a separate workflow.
+
+## Voice requests and page reads
+
+The one-brief quick shortcut still requires the original words. For separate
+requests in one turn give each a full brief and quote and mark the additional
+ones distinct_from. Repeats of an existing brief join it even when the quote
+contains several requests. The live tool accepts at most three distinct starts
+per turn. Preserve each job ID across Activity, corrections, cancellation,
+findings and reopening. Use the saved day with the ID for historical reads.
+The simulated worker can script the computation after normal admission for
+restart tests. Sessions explicitly stored with engine fake stay excluded.
+
+A topic lookup may try up to three ranked results within the same deadline
+after a transient or unreadable first result. An explicit URL and a safety
+refusal end the attempt. Keep web text untrusted and use only the actual
+window output to verify display.

@@ -1,0 +1,212 @@
+"""Browser integration test on the sim stack. Replace provider output only, with no audio or network keys.
+
+Run from services after the Studio build with .venv/bin/python -m bench.voice_journeys.offline
+--video /path/to/qualified.mp4 --out /tmp/... . The sim supplies an isolated home and device.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import os
+import signal
+from contextlib import AsyncExitStack, suppress
+from pathlib import Path
+from types import SimpleNamespace
+
+
+def browser_worker(connection):
+    """Run the real worker with a named offline provider for this isolated journey."""
+    from research_worker import worker
+    from research_worker.engines import FakeEngine
+
+    class OfflineEngine(FakeEngine):
+        model = "scripted-browser"
+
+        async def run(self, researcher):
+            researcher.spec["fake"] = {"seconds": 90 if researcher.spec["n"] == 1 else 24,
+                                       "finding": researcher.spec["brief"]}
+            await super().run(researcher)
+
+    worker.make_engine = lambda name: OfflineEngine()
+    worker.serve(connection)
+
+
+def serve():
+    from orchestrator import server
+    from orchestrator.agent import Agent
+    from orchestrator.commands import COMMANDS
+    from orchestrator.voice.partner import Partner
+
+    if (os.environ.get("MICROMIND_KEYCHAIN") != "off"
+            or not os.environ.get("MICROMIND_KEYS_FILE", "").endswith("/no-provider-keys")
+            or not Path(os.environ["MICROMIND_HOME"]).name.startswith("micromind-sim-")):
+        raise RuntimeError("Only the offline simulator may run this fixture")
+
+    # One scripted typed instruction. The real chat prompt, planner, admission,
+    # workspace routing, execution, and completion checks are left intact.
+    class Script:
+        async def ask(self, images, prompt, **kwargs):
+            actions = []
+            if "only your notes" in prompt and "Make a Results tab" in prompt and "Original request and completed receipts:" not in prompt:
+                actions = [{"tool": "tabs", "args": {"action": "create", "title": "Results"}}]
+            return SimpleNamespace(data={"intent": "request", "needs_look": False, "actions": actions,
+                "answer": "Opening Results." if actions else "Checked the tabs.", "observation_scope": "none",
+                "input_refs": []}, latency_ms=1)
+
+    Agent.vision = lambda self, option_id: Script()
+    from orchestrator.app import App
+    real_capabilities = App.capabilities_wire
+
+    def scripted_capabilities(app, *args, **kwargs):
+        wire = real_capabilities(app, *args, **kwargs)
+        for role in wire["roles"]:
+            if role["id"] in ("vision", "fast"):
+                for option in role["options"]:
+                    if option["id"] == role["current"]:
+                        option.update(available=True, label="Scripted offline model")
+        return wire
+
+    App.capabilities_wire = scripted_capabilities
+    # Script only the computation requested from the worker. The manager admits
+    # and persists normal jobs. Its built-in fake sessions intentionally disappear
+    # on reload and therefore cannot exercise project recovery.
+    from orchestrator.research.ipc import ProcessChannel
+    ProcessChannel.runs_a_model = False
+    partners = {}
+    # A ranked page search stays in flight until the browser observes a resize.
+    # No URL in this journey leaves the process.
+    from research_worker import retrieval, safe_fetch
+    waiting, finish = asyncio.Event(), asyncio.Event()
+    pages = ["https://example.org/missing", "https://example.org/second"]
+    fetched = []
+
+    async def lookup(query, **kwargs):
+        return [{"title": "Offline specimen", "page": url} for url in pages]
+
+    async def fetch(url):
+        fetched.append(url)
+        if url == pages[0]:
+            waiting.set()
+            await asyncio.wait_for(finish.wait(), 15)
+            raise safe_fetch.FetchRefused("No article", unreadable=True)
+        return "The second specimen page was readable."
+
+    retrieval.lookup, safe_fetch.fetch_text = lookup, fetch
+    windows = {}
+
+    async def spoken(app, client, msg):
+        # Stand in at the provider tool-call boundary. No microphone or provider transport.
+        partner = partners.get(client)
+        if partner is None:
+            partner = partners[client] = Partner(app.hub, app.brain, client=client)
+        partner._heard[0] = "Make another Results tab."
+        tools = {spec.name: spec for spec in partner.tools.specs()}
+        if msg.get("start") in (1, 2):
+            manager = app.brain.services.research
+            manager._worker_target = browser_worker
+            channel = await manager._ensure_worker()
+            if channel.target is not browser_worker:
+                raise RuntimeError("The offline worker is required")
+            partner._heard[0] = "Start two quick researchers. First describe the image. Second explain how to count the cells."
+            args = {"brief": "Describe the image" if msg["start"] == 1 else "Explain how to count the cells",
+                    "effort": "quick", "asked_with": partner._heard[0], "_call_id": f"job-{msg['start']}"}
+            if msg["start"] == 2:
+                args["distinct_from"] = "Describe the image"
+            answer = await tools["start_researcher"].handler(args)
+        elif msg.get("picture"):
+            from tests.test_workspace_actions_app import address, jpeg
+            index = app.hub.resources
+            record = index.results.add("compare", {}, "Test slide", picture_bytes=[jpeg(width=640, height=400)])
+            picture = index.get(record["id"], index.session())
+            if not picture:
+                raise RuntimeError("The test slide was not indexed in its Project")
+            partner._heard[0] = "Open the saved picture."
+            answer = await tools["present"].handler({"do": "open", "source": address(picture), "_call_id": "open"})
+            windows[client] = answer.get("instance")
+        elif msg.get("search"):
+            partner._heard[0] = "Look up a specimen."
+            answer = await tools["retrieve_page"].handler({"query": "specimen", "_call_id": "page"})
+            await asyncio.wait_for(waiting.wait(), 5)
+            answer["ok"] = bool(answer.get("started"))
+        elif msg.get("resize"):
+            partner._heard[0] = "Make the picture one quarter narrower."
+            answer = await tools["present"].handler({"do": "resize", "instance": windows[client],
+                                                    "relative": {"width": .75}, "_call_id": "resize"})
+        elif msg.get("finish"):
+            if fetched != pages[:1]:
+                raise RuntimeError("The fixture must still be waiting for the first page")
+            answer = {"ok": False}
+            finish.set()
+            for _ in range(100):
+                result = await tools["retrieve_page"].handler({"query": "specimen", "_call_id": "page"})
+                if not result.get("started"):
+                    answer.update(result)
+                    break
+                await asyncio.sleep(.05)
+            answer["fetched"] = list(fetched)
+        elif msg.get("status"):
+            answer = await tools["camera_status"].handler({})
+        elif msg.get("note"):
+            partner._heard[0] = "Ask the second researcher to keep the report short."
+            answer = await tools["update_job"].handler({"id": msg["note"], "words": "Keep the report short.", "_call_id": "note"})
+        elif msg.get("cancel"):
+            partner._heard[0] = "Stop only the first researcher."
+            answer = await tools["cancel_job"].handler({"id": msg["cancel"], "_call_id": "cancel"})
+        elif msg.get("jobs"):
+            answer = await tools["jobs"].handler({})
+        else:
+            answer = await tools["tabs"].handler({"action": "create", "title": "Results", "_call_id": "repeat"})
+        return {k: v for k, v in answer.items() if not k.startswith("_")}
+
+    COMMANDS["scripted-provider"] = spoken
+    server.main()
+
+
+async def check():
+    from sim.harness import Stack
+    from .run import browser
+
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--video", type=Path, required=True)
+    cli.add_argument("--out", type=Path, required=True)
+    cli.add_argument("--port", type=int, default=29770)
+    cli.add_argument("--bridge-port", type=int, default=29765)
+    args = cli.parse_args()
+    if not args.video.is_file():
+        cli.error("the simulation video must be available locally")
+    playwright, chrome = browser()
+    args.out.mkdir(exist_ok=True, parents=True)
+    stack = Stack(args.video.resolve(), args.bridge_port, args.port, 2650, False)
+    stack.server_module = "bench.voice_journeys.offline"
+    stack.log_dir = args.out
+    # The bridge or the orchestrator may already be running if startup times out.
+    # Register cleanup first so the next attempt can reuse the same ports.
+    async with AsyncExitStack() as cleanup:
+        cleanup.push_async_exit(stack)
+        await stack.__aenter__()
+        for mode in ("start", "reopen"):
+            if mode == "reopen":
+                await stack.restart_orchestrator()
+            driver = await asyncio.create_subprocess_exec("node", str(Path(__file__).with_suffix(".mjs")),
+                playwright, chrome, stack.orch_url, str(args.out), mode, stack.bridge_url, start_new_session=True)
+            try:
+                code = await asyncio.wait_for(driver.wait(), 150)
+            finally:
+                if driver.returncode is None:
+                    # Only this test driver's private process group, never the user's browser.
+                    for stop in (signal.SIGTERM, signal.SIGKILL):
+                        with suppress(ProcessLookupError):
+                            os.killpg(driver.pid, stop)
+                        with suppress(TimeoutError):
+                            await asyncio.wait_for(driver.wait(), 4)
+                            break
+            if code:
+                raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    import sys
+    if "--bridge-url" in sys.argv:
+        serve()
+    else:
+        asyncio.run(check())

@@ -31,10 +31,12 @@ class NativeOutput(FileIntake):
     """Atomic independent native output via existing intake/publication transaction."""
     def __init__(self, store, saved, request, labels, descriptor, producer):
         self.base = saved
-        self.producer = frozen(producer)
+        record = frozen(producer)
         self.descriptor = copy.deepcopy(descriptor)
-        body = _json(self.producer)
+        body = _json(record)
         super().__init__(store, saved.session, request, name='execution.json', size=len(body), max_bytes=32 << 10)
+        # After FileIntake's own constructor, which sets its importer `producer` (None here): this is the run's record.
+        self.producer = record
         try:
             self.write(body)
             seed = self.private.read(self.target, saved.session)
@@ -100,7 +102,7 @@ async def run_native(host, *, reference, session, capability, generation, enviro
                      params, request, environ=os.environ, check=lambda: None):
     """One execution intent is owned by the caller; reopening only reads its result."""
     from .operations import Prompt
-    store = host.resources.projects
+    store = await asyncio.to_thread(host.resources.projects.for_session, session, write=True)
     source, descriptor, exact = native_picture_inputs.layout(store, reference, session)
     saved = store.read(reference['id'], session, revision=reference['revision'])
     kind, values = await asyncio.to_thread(_admit, capability, params, environ)

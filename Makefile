@@ -25,12 +25,15 @@ IS_CV_SERVICE = curl -s -m 2 "$(CV_URL)/api/health" 2>/dev/null | grep -q '"serv
 SIM_VIDEO ?=
 # Optional absolute path to private test metadata, kept outside the distributed source.
 SIM_MANIFEST ?=
+# Optional overrides for isolated checks beside another checkout.
+SIM_BRIDGE_PORT ?=
+SIM_ORCH_PORT ?=
 # CAMERA_SOURCE=srt://0.0.0.0:9710?mode=listener starts on Blackmagic with that listener; empty: the camera's last
 # choice (camera-source.json in the assets store), else No camera (a first run: pictures and videos only).
 CAMERA_SOURCE ?=
 STUDIO := CAMERA_PORT=$(CAMERA_PORT) CAMERA_TARGET="$(CAMERA_TARGET)" $(if $(CAMERA_SOURCE),MICROMIND_CAMERA_SOURCE="$(CAMERA_SOURCE)") ./scripts/studio.sh
 
-.PHONY: release app-build doctor catalog-install catalog-update channel-add catalog-ci fiji-inventory model-add catalog-check catalog-pr catalog-download catalog-adopt catalog-pin catalog-proof capability-check capability-check-cloud object-tracking-bench tracking-bench demo-start demo-stop demo-status licences export-corrections bundle replay-bench finetune-cells naming-fetch naming-bench acting-bench corpus corpus-tours assets assets-fetch assets-add assets-adopt assets-set assets-backup assets-migrate dataset-import dataset-check saves saves-move logs-prune voice-report day-report help setup start dev stop status save-logs new-session clear-session test test-timing check sim-test keys-check sam3-setup trackastra-setup arena-report \
+.PHONY: release app-build doctor catalog-install catalog-update channel-add catalog-ci fiji-inventory model-add catalog-check catalog-pr catalog-download catalog-adopt catalog-pin catalog-proof capability-check capability-check-cloud object-tracking-bench tracking-bench demo-start demo-stop demo-status licences export-corrections bundle replay-bench finetune-cells naming-fetch naming-bench acting-bench corpus corpus-tours assets assets-fetch assets-add assets-adopt assets-set assets-backup assets-migrate dataset-import dataset-check saves saves-move logs-prune voice-report day-report tab-speed help setup start dev stop status save-logs new-session clear-session test test-timing check sim-test keys-check sam3-setup trackastra-setup arena-report \
 	camera camera-page camera-sim camera-open camera-stop camera-health camera-preflight camera-reconnect camera-source \
 	camera-controls camera-record-start camera-record-status camera-record-stop \
 	cv-setup cv cv-open cv-stop cv-health cv-smoke camera-cv camera-cv-stop
@@ -54,6 +57,7 @@ help:
 	@echo "                     (JOBS=8 for 8 workers, SERIAL=1 for one process)"
 	@echo "  make test-timing   The tests' wall-clock bounds (\"returns at once\"), one test at a time; not in the gate"
 	@echo "  make check-public  Contributor check with generated inputs; no private assets, keys or models"
+	@echo "  make test-interactions  Voice, Ask, background research and Study launch checks (offline)"
 	@echo "  make check         make test + all simulations: frozen integration/release gate"
 	@echo "  make release       Show explicit dev/Beta and accepted main/Stable release instructions"
 	@echo "  make app-build VERSION=0.1.3  Build the Mac app only (RELEASE_CHANNEL=beta: HookeUI Beta); publishes nothing"
@@ -184,6 +188,10 @@ voice-report:
 day-report:
 	cd services && .venv/bin/python -m bench.day_report
 
+# How fast Tab actions are, shown and prepared quietly, from the `tab-action` lines Hooke logs (bench/tab_speed.py).
+tab-speed:
+	cd services && .venv/bin/python -m bench.tab_speed $(if $(LOG),--log "$(LOG)") $(if $(SINCE),--since "$(SINCE)")
+
 # Iteration checks require explicit test paths; an omitted selector must never start the full suite.
 .PHONY: test-python test-studio typecheck
 test-python:
@@ -197,14 +205,25 @@ test-studio:
 typecheck:
 	cd apps/studio && npx tsc --noEmit -p .
 
+# Exercise both sides of a request without opening a device or invoking a paid provider.
+.PHONY: test-interactions
+test-interactions:
+	$(MAKE) --no-print-directory test-python PY_TESTS="tests/test_live_experience.py tests/test_hands.py tests/test_voice_partner.py tests/test_voice_live_recovery.py tests/test_voice_think.py \
+		tests/test_specimen.py tests/test_requested_voice_notifications.py tests/test_research.py \
+		tests/test_research_continuation.py tests/test_research_engine_key.py tests/test_study_local_researcher.py"
+	$(MAKE) --no-print-directory test-studio STUDIO_TESTS="src/assistant-readiness.test.ts src/live-voice.test.ts src/voice.test.ts src/ask-feedback.test.ts \
+		src/project-research-home.test.ts src/researcher-draft.test.ts src/researcher-request.test.ts \
+		src/workspace-research-tabs.test.ts src/study-initiation.test.ts src/study-local-researcher.test.ts"
+
 # The Python tests run on every core (pytest-xdist): JOBS=8 sets how many workers, SERIAL=1 runs them in one process.
 # What a loaded Mac breaks rather than the code is left out (tests/conftest.py: the `wall_clock` fixture's bounds and the
-# tests marked `timing`): make test-timing runs those, one test at a time.
+# tests marked `timing`): make test-timing runs those, one test at a time. A test still running after 15 minutes prints
+# every thread's stack and ends its worker, so a hang fails naming the test rather than running into CI's hour.
 test:
 	cd services && if [ "$(SERIAL)" = 1 ]; then jobs="-p no:xdist"; \
 		elif .venv/bin/python -c "import xdist" 2>/dev/null; then jobs="-n $(or $(JOBS),auto)"; \
 		else echo "pytest-xdist is not in services/.venv (make setup adds it): the tests run in one process"; jobs=""; fi; \
-		.venv/bin/python -m pytest -q -m "not timing" $$jobs
+		.venv/bin/python -m pytest -q -m "not timing" -o faulthandler_timeout=900 -o faulthandler_exit_on_timeout=true $$jobs
 	cd apps/studio && npx tsc --noEmit -p . && npx vitest run
 	@if [ "$$(uname)" = Darwin ] && command -v swiftc >/dev/null 2>&1; then $(MAKE) --no-print-directory native-test; \
 		else echo "native checks skipped: they need macOS and swiftc"; fi
@@ -220,9 +239,15 @@ native-test:
 	@out="$$(mktemp -d)/setup-words" && \
 		swiftc -swift-version 5 packaging/macos/HookeUI/SetupWords.swift packaging/macos/HookeUI/SetupView.swift \
 			packaging/macos/tests/setup-words/main.swift -o "$$out" && "$$out"
+	@out="$$(mktemp -d)/agent-links" && \
+		swiftc -swift-version 5 packaging/macos/HookeUI/AgentShared.swift packaging/macos/tests/agent-links/main.swift \
+			-o "$$out" && "$$out"
+	@out="$$(mktemp -d)/hooke" && \
+		swiftc -swift-version 5 packaging/macos/hooke/main.swift packaging/macos/HookeUI/AgentShared.swift -o "$$out" && \
+		"$$out" version
 	@out="$$(mktemp -d)/termination" && \
 		swiftc -swift-version 5 packaging/macos/HookeUI/Termination.swift packaging/macos/tests/termination/main.swift \
-			-o "$$out" && "$$out" nested && "$$out" deferred && "$$out" event && \
+			-o "$$out" && "$$out" nested && "$$out" deferred && "$$out" event && "$$out" close && \
 		{ "$$out" old; test $$? -eq 3; } && echo "ok: the 4695 answer still hangs here, so these checks can fail"
 
 test-timing:
@@ -241,7 +266,19 @@ check: test
 	$(MAKE) --no-print-directory sim-test SIM_ONLY=
 
 sim-test:
-	cd services && .venv/bin/python -m sim.harness $(if $(SIM_MANIFEST),--asset-manifest "$(SIM_MANIFEST)") $(if $(SIM_VIDEO),--video "../$(SIM_VIDEO)") $(if $(SIM_ONLY),--only "$(SIM_ONLY)")
+	cd services && .venv/bin/python -m sim.harness $(if $(SIM_MANIFEST),--asset-manifest "$(SIM_MANIFEST)") $(if $(SIM_VIDEO),--video "../$(SIM_VIDEO)") $(if $(SIM_ONLY),--only "$(SIM_ONLY)") \
+		$(if $(SIM_BRIDGE_PORT),--bridge-port "$(SIM_BRIDGE_PORT)") $(if $(SIM_ORCH_PORT),--orch-port "$(SIM_ORCH_PORT)")
+
+# The scope bridge's own environment (services/scope_bridge/AGENTS.md): pymmcore-plus, Micro-Manager's test adapters (the
+# demo configuration) and Pillow, pinned in requirements.txt, beside the services' and never in the app's runtime.
+.PHONY: scope-setup scope-fuzz
+scope-setup:
+	cd services/scope_bridge && uv venv --python 3.13 --allow-existing -q .venv && uv pip install --python .venv/bin/python -q -r requirements.txt
+	@echo "Scope bridge environment ready: make start SCOPE_BACKEND=mm-demo (or openflexure SCOPE_SERVER=http://...)"
+
+# Random commands at the scope bridge on Micro-Manager's demo configuration: zero limit breaches or it fails.
+scope-fuzz:
+	cd services && scope_bridge/.venv/bin/python -m scope_bridge.fuzz --backend mm-demo --n $(or $(N),2000)
 
 # Every model in the catalog (catalog/models): ready here, or what it needs and how (orchestrator/readiness.py). It reads
 # files and the keys file only: it loads no model, downloads nothing and calls no provider.

@@ -8,16 +8,36 @@ import type { AssetMeta } from './protocol';
 import type { StudyResource } from './workspace-study-model';
 import { kindWords, matchesSearch } from './workspace-data-card';
 import { daysAgo, monthDay } from './sessions';
+import {isRetainedMaterial} from './material-identity';
 
-export type DataRole = 'acquired' | 'analysis' | 'writeup' | 'source' | 'other';
+export type DataRole = 'acquired' | 'analysis' | 'writeup' | 'source' | 'other' | 'files' | 'model' | 'study' | 'history';
+export interface MatrixPreview {
+  integerEncoding?:'unsafe-as-decimal-string';selection:'first-observations-and-variables'; observations:string[]; variables:string[]; values:(number|string)[][];
+  observationAnnotations:{name:string;values:(string|number|boolean|null)[]}[];
+  variableAnnotations:{name:string;values:(string|number|boolean|null)[]}[];
+}
+export interface MatrixInspectionFacts {
+  shape?:number[];
+  report:{id:string;session:string;revision:number;digest:string}; dtype?:string;rawCounts?:boolean;sparse?:boolean;
+  observationColumns?:string[];variableColumns?:string[];preview?:MatrixPreview;
+}
+export interface ProjectMaterial {
+  kind: string; origin: 'imported' | 'generated' | 'authored' | 'unknown'; input: boolean;
+  section: DataRole; category: string; record: boolean; run?: string;
+  uses?: {study?: string; studyTitle?:string; membership?: string; revision: number; digest: string; title: string; available: boolean; material?: ProjectMaterial}[];
+  organization?: {role: string; input: boolean; by: string; revision: number};
+  inspection?: {facts?:MatrixInspectionFacts[];status: 'reported' | 'conflicting'; reports: {id: string; session: string; revision: number; digest: string}[]; total: number};
+  format?: string; bytes?: number; shape?: number[]; dependencies: unknown[];
+}
 /** Who made it (S2): you, the Assistant or a researcher (its id when the record says it). */
-export interface DataMaker { kind: 'you' | 'assistant' | 'researcher'; id?: string; name: string }
+export interface DataMaker { kind: 'you' | 'assistant' | 'researcher' | 'agent' | 'system'; id?: string; name: string }
 /** A write-up's form, newest first (S4): its presentation ("Presentation") and each findings version ("Findings v2"). */
 export interface DataForm { label: string; version?: number; outputId?: string; at?: number; state?: 'writing' | 'ready' }
 /** A source's facts (S4), all of them its researcher's or the web's words. */
 export interface SourceValues { url?: string; site?: string; title?: string; authors?: string; licence?: string; credit?: string; picture?: string }
 /** An index entry with Data's fields (the wire contract of ticket 66); every one is optional, so an older index reads. */
 export interface DataEntry extends StudyResource {
+  material?: ProjectMaterial;
   role?: DataRole | null;
   maker?: DataMaker | null;
   run?: string | null;
@@ -29,12 +49,12 @@ export interface DataEntry extends StudyResource {
 
 /** Data's sections, in order (the words Data shows). */
 export const ROLE_SECTIONS: readonly (readonly [DataRole, string])[] = [
-  ['acquired', 'Pictures and recordings'], ['analysis', 'Analyses'], ['writeup', 'Write-ups'], ['source', 'Sources'], ['other', 'Other'],
+  ['acquired', 'Pictures and recordings'], ['files', 'Files and folders'], ['model', 'Models'], ['analysis', 'Analyses'], ['study', 'Studies'], ['writeup', 'Write-ups'], ['source', 'Sources'], ['history', 'Research history'], ['other', 'Files'],
 ];
 
 /** A section's heading as Data shows it ("Write-ups"): Help and every message that points into Data say it this way. */
 export function sectionWords(role: DataRole): string {
-  return ROLE_SECTIONS.find(([r]) => r === role)?.[1] ?? 'Other';
+  return ROLE_SECTIONS.find(([r]) => r === role)?.[1] ?? 'Files';
 }
 
 /** The section an entry is listed in: the server's role (S1), or null for a kind Data does not list. An index from before
@@ -66,6 +86,7 @@ export interface DataRow {
 /** Which of a run's entries its row opens: its outlines before its table, a table before an answer. */
 const OPENS_FIRST = ['population', 'named-outline', 'individual', 'tracks', 'dataset-table', 'analysis', 'graph', 'finding-table', 'finding-chart'];
 function opensFirst(entry: DataEntry): number {
+  if (entry.material?.kind === 'workflow' && !entry.material.run) return -1;
   const at = OPENS_FIRST.indexOf(entry.kind);
   if (at >= 0) return at;
   return entry.kind === 'result' && entry.table === true ? OPENS_FIRST.length : OPENS_FIRST.length + 1;
@@ -82,12 +103,14 @@ export function dataRows(entries: readonly DataEntry[], sources: readonly AssetM
   const listed = entries.filter((entry) => roleOf(entry) !== null && !unwritten(entry));
   const assets = new Map(listed.filter((entry) => entry.kind === 'asset').map((entry) => [entry.id, entry]));
   const inputs: DataRow[] = sources.map((asset) => {
-    const entry = assets.get(asset.id) ?? null;
+    const entry = asset.retained ? listed.find(entry=>isRetainedMaterial(entry,asset)) ?? null : assets.get(asset.id) ?? null;
     return { key: asset.id, role: 'acquired', entry, parts: entry ? [entry] : [], asset, maker: entry?.maker ?? null, at: entry?.at ?? asset.capturedAt ?? 0 };
   });
-  const joined = new Set(sources.map((asset) => asset.id));
+  const joined = new Set(sources.filter(asset=>!asset.retained).map((asset) => asset.id));
+  const retained = new Set(inputs.flatMap(row=>row.entry?[row.entry]:[]));
   const rows: DataRow[] = [], runs = new Map<string, DataRow>();
   for (const entry of listed) {
+    if (retained.has(entry)) continue;
     if (entry.kind === 'asset' && joined.has(entry.id)) continue;
     const role = roleOf(entry)!;
     // Folded within its section only: a run's parts are one thing, and a thing is in one section.
@@ -123,7 +146,7 @@ export function titleParts(title: string): { head: string; rest: string[]; time:
  * words; an input by its title's first part ("Human cells", its credit going to the quiet line). */
 export function rowTitle(row: DataRow): string {
   const entry = row.entry;
-  if (!entry || entry.kind === 'asset') return (row.asset?.title ?? entry?.title ?? '').split(' · ')[0].trim();
+  if (row.asset || !entry || entry.kind === 'asset') return (row.asset?.title ?? entry?.title ?? '').split(' · ')[0].trim();
   // Your note by its own title ("Your note · Field A looks denser" is "Field A looks denser"; its line says Note).
   if (entry.kind === 'annotation') return entry.title.replace(/^Your note · /, '') || entry.title;
   if (entry.untrusted || row.role === 'writeup' || row.role === 'source') return entry.title;
@@ -240,12 +263,13 @@ export function rowFrom(row: DataRow, asset: string): boolean {
 
 // --- Made by ----------------------------------------------------------------------------------------------------
 
-/** A maker as a filter: "you", "assistant", or a researcher by its name ("r:Researcher 3"). A Project's researchers are
+/** A maker as a filter: "you", "assistant", an outside agent by its label ("a:Claude Code"; ADR 0026), or a researcher by
+ * its name ("r:Researcher 3"). A Project's researchers are
  * named once each (Researcher N), and a record that knows only the name ("for Researcher 1") says no more than that. */
 export type MakerKey = string;
 export function makerKey(maker: DataMaker | null | undefined): MakerKey | null {
   if (!maker) return null;
-  return maker.kind === 'researcher' ? `r:${maker.name}` : maker.kind;
+  return maker.kind === 'researcher' ? `r:${maker.name}` : maker.kind === 'agent' ? `a:${maker.name}` : maker.kind;
 }
 export const researcherKey = (name: string): MakerKey => `r:${name}`;
 export function rowMaker(row: DataRow): MakerKey | null { return makerKey(row.maker); }
@@ -256,9 +280,10 @@ export interface MakerChoice { key: MakerKey; name: string; /** A researcher's i
  * made something. An older record that cannot tell names no maker, so offering "You" with nothing under it would say you
  * made nothing when the record only does not know (ADR 0006). */
 export function makerChoices(rows: readonly DataRow[]): MakerChoice[] {
-  const researchers = new Map<MakerKey, MakerChoice>(), others = new Set<string>();
+  const researchers = new Map<MakerKey, MakerChoice>(), agents = new Map<MakerKey, MakerChoice>(), others = new Set<string>();
   for (const row of rows) for (const part of row.parts) {
     const maker = part.maker;
+    if (maker?.kind === 'agent') { const key = makerKey(maker)!; if (!agents.has(key)) agents.set(key, { key, name: maker.name }); continue; }
     if (maker && maker.kind !== 'researcher') others.add(maker.kind);
     if (maker?.kind !== 'researcher') continue;
     const key = makerKey(maker)!, known = researchers.get(key);
@@ -267,12 +292,13 @@ export function makerChoices(rows: readonly DataRow[]): MakerChoice[] {
   }
   const byNumber = (a: MakerChoice, b: MakerChoice) => a.name.localeCompare(b.name, undefined, { numeric: true });
   return [...(others.has('you') ? [{ key: 'you', name: 'You' }] : []), ...(others.has('assistant') ? [{ key: 'assistant', name: 'The Assistant' }] : []),
-    ...[...researchers.values()].sort(byNumber)];
+    ...(others.has('system') ? [{ key: 'system', name: 'Hooke system' }] : []),
+    ...[...agents.values()].sort(byNumber), ...[...researchers.values()].sort(byNumber)];
 }
 
 /** The chosen maker's name, for its chip ("Researcher 3", "You", "The Assistant"). */
 export function makerName(key: MakerKey): string {
-  return key === 'you' ? 'You' : key === 'assistant' ? 'The Assistant' : key.replace(/^r:/, '');
+  return key === 'you' ? 'You' : key === 'assistant' ? 'The Assistant' : key === 'system' ? 'Hooke system' : key.replace(/^[ra]:/, '');
 }
 
 // --- New since you last looked ----------------------------------------------------------------------------------
@@ -283,7 +309,7 @@ export const seenKey = (entry: { id: string; version?: number | null }) => `${en
 /** The keys a row is seen by: each of its parts. An input and a source are never marked New, nor counted on Data's
  * badge (a researcher reads many sources; the inputs are yours). */
 export function rowSeenKeys(row: DataRow): string[] {
-  if (row.role === 'source' || !row.entry || row.entry.kind === 'asset') return [];
+  if (row.role === 'history' || row.entry?.material?.origin === 'imported' || row.role === 'source' || !row.entry || row.entry.kind === 'asset') return [];
   return row.parts.map(seenKey);
 }
 export function rowIsNew(row: DataRow, seen: ReadonlySet<string>): boolean {

@@ -17,7 +17,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from tests.standin_workers import build_app
-from tests.waiting import HANG_S
+from tests.waiting import HANG_S, until_async
 
 LEAF = None  # the generated frame's bytes, made once
 FAST_QUESTION = re.compile(r'User: "(.*?)"\n', re.S)
@@ -113,6 +113,31 @@ class Rig:
         one stoma where it is, an answer, a fit."""
         if "<answer-facts" in prompt or "Original request and completed receipts" in prompt:
             return {"answer": "Done what the receipts say.", "actions": [], "observation_scope": "none", "input_refs": []}
+        if prompt.startswith("You write a short document for a scientist"):  # write_document: one record cited
+            cited = re.findall(r"^\[([^\]]+)\]", prompt, re.M)[:1]
+            return {"title": "Findings", "sections": [{"heading": "What was found", "paragraphs": [
+                {"text": "What the newest record says.", "cites": cited}]}]}
+        if prompt.startswith(("You help a scientist design experiments", "You revise one experiment design")):
+            # experiment_design.py: designs a scientist can run here (a step by hand, then a researcher's analysis)
+            def design(title, conditions, replicates):
+                return {"title": title, "question": "Does light open these stomata?", "hypothesis": "Light opens them",
+                        "material": "this leaf", "conditions": [{"name": c, "what": ""} for c in conditions],
+                        "controls": [{"name": "Dark", "what": ""}], "replicates": replicates,
+                        "measures": [{"what": "stomatal aperture", "how": "outlined guard cells", "capability": ""}],
+                        "duration": "about 1 h", "steps": [
+                            {"kind": "manual", "says": "Put the slide under the lamp"},
+                            {"kind": "researcher", "says": "Measure the apertures", "brief": "Measure apertures",
+                             "effort": "quick", "purpose": "analysis"}],
+                        "rationale": "Light is the variable", "limitations": "One leaf"}
+            if prompt.startswith("You revise"):
+                return design("Light against dark", ["Lamp on"], 3)
+            return {"designs": [design("Light against dark", ["Lamp on"], 2),
+                                design("Intensity series", ["Low light", "High light"], 2)]}
+        tiles = re.search(r"contact sheet of \d+ numbered tiles.*?\(tiles (\d+) to (\d+)\)", prompt, re.S)
+        if tiles:  # classify (classify.py): each numbered tile named, the first as one class, the rest as the other
+            first, last = int(tiles.group(1)), int(tiles.group(2))
+            return {"tiles": [{"n": n, "class": "guard cell" if n == first else "pavement cell", "sure": True}
+                              for n in range(first, last + 1)]}
         plan = PLAN.get()
         if plan is not None and FAST_QUESTION.search(prompt) and "First, what are" in prompt:
             return {"intent": "request", "needs_look": False, "answer": "On it.", "actions": plan,
@@ -315,6 +340,18 @@ class Rig:
                 except Exception:
                     pass
 
+        # Chat acknowledges admission before the worker and its tool inventory
+        # are ready. Judge the actual spawn of this attempt, never another
+        # request or the eventual completion of the research itself.
+        for session in list(self.app.research.sessions.values()):
+            attempt = session._attempt
+            if session.status == "starting" and attempt is not None:
+                await until_async(
+                    lambda: attempt.completion.done() or any(
+                        job.get("run_id") == attempt.id for job in self.research.spawned
+                    ),
+                    what=f"research worker dispatch for {session.rid} / {attempt.id}",
+                )
 
     # --- what a row found ---------------------------------------------------------------------------------------------
     def judge(self, runs, row, plan, since: dict, world: dict, why: str = "", declared: str = "") -> str:

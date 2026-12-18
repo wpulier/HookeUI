@@ -102,17 +102,23 @@ async def apply(hub, write: Callable[["Placement | None"], Any], *, scope: str, 
         placement = await place()
     elif destination == CAPTURED and capture is None:
         return Applied(False, "there is no captured view to show it on")
-    why = blocked(hub, ticket, scope, target)
-    if why:
-        return Applied(False, why, placement=placement)
-    if destination == EVIDENCE:
-        return Applied(True, "recorded", value=None, placement=placement)
-    if destination == LIVE and placement is not None:
-        # The placement worker awaited with a frozen view. Revalidate its certificate against the
-        # view now, synchronously with the write: a new frame may have expired it during that await.
-        placement = [current_placement(hub, p) for p in placement] if isinstance(placement, list) \
-            else current_placement(hub, placement)
-    return Applied(True, "", value=write(placement), placement=placement)
+    from .brain.effects import visible_write
+    from contextlib import nullcontext
+
+    async with (nullcontext() if destination == EVIDENCE else visible_write()) as stale:
+        if stale:
+            return Applied(False, stale, placement=placement)
+        why = blocked(hub, ticket, scope, target)
+        if why:
+            return Applied(False, why, placement=placement)
+        if destination == EVIDENCE:
+            return Applied(True, "recorded", value=None, placement=placement)
+        if destination == LIVE and placement is not None:
+            # The placement worker awaited with a frozen view. Revalidate its certificate against the
+            # view now, synchronously with the write: a new frame may have expired it during that await.
+            placement = [current_placement(hub, p) for p in placement] if isinstance(placement, list) \
+                else current_placement(hub, placement)
+        return Applied(True, "", value=write(placement), placement=placement)
 
 
 # --- placement of an outline (contract 3, for outlines) ----------------------------------------

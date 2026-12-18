@@ -18,6 +18,7 @@ export interface SessionMenuOptions {
   fetcher?: typeof fetch;
   /** Opens All sessions, the full page (sessions-page.ts); without it the menu has no link to it. */
   openAll?: () => void;
+  newProject?: () => boolean;
 }
 
 /** Whether a row matches the search: its name (the user's or the automatic one) or anything seen in it. */
@@ -26,6 +27,11 @@ export function matchesSearch(row: SessionRow, query: string, now: number): bool
   if (!words.length) return true;
   const text = [sessionName(row, now), row.label ?? '', ...(row.specimens ?? [])].join(' ').toLowerCase();
   return words.every((word) => text.includes(word));
+}
+
+/** Whether a row is listed: it matches the search, and an archived Project only when searched for or open now. */
+export function listedRow(row: SessionRow, query: string, current: string, now: number): boolean {
+  return matchesSearch(row, query, now) && (!row.archived || row.id === current || query.trim() !== '');
 }
 
 export class SessionMenu implements Panel {
@@ -45,6 +51,7 @@ export class SessionMenu implements Panel {
   readonly search = document.createElement('input');
   private readonly body = document.createElement('div');
   private renaming: HTMLInputElement | null = null;
+  private readonly newProject: () => boolean;
   private readonly openAll: (() => void) | undefined;
   private chipStamp = '';
   private panelStamp = '';
@@ -54,6 +61,7 @@ export class SessionMenu implements Panel {
     this.chip = chip;
     this.panel = panel;
     this.openAll = options.openAll;
+    this.newProject = options.newProject ?? (() => model.create());
     this.fetcher = options.fetcher;
     this.name.className = 'session-chip-name';
     this.chevron.className = 'session-chip-chevron';
@@ -71,7 +79,7 @@ export class SessionMenu implements Panel {
     this.createButton.type = 'button';
     this.createButton.className = 'session-new mm-primary';
     this.createButton.title = 'A fresh project: its own conversations and work. This one is kept, to come back to.';
-    this.createButton.addEventListener('click', () => { if (this.model.create()) this.close(); });
+    this.createButton.addEventListener('click', () => { if (this.newProject()) this.close(); });
     this.search.type = 'search';
     this.search.className = 'session-search';
     this.search.placeholder = 'Search projects';
@@ -237,7 +245,7 @@ export class SessionMenu implements Panel {
       const actions = document.createElement('div');
       actions.className = 'session-suggest-actions';
       const fresh = Object.assign(document.createElement('button'), { type: 'button', className: 'primary', textContent: 'New project' });
-      fresh.addEventListener('click', () => { if (model.create()) this.close(); });
+      fresh.addEventListener('click', () => { if (this.newProject()) this.close(); });
       const keep = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Keep here' });
       keep.addEventListener('click', () => model.keep());
       actions.append(fresh, keep);
@@ -255,7 +263,7 @@ export class SessionMenu implements Panel {
     const list = document.createElement('ol');
     list.className = 'session-rows';
     list.setAttribute('aria-label', 'Projects, newest first');
-    const shown = rows.filter((row) => matchesSearch(row, query, now));
+    const shown = rows.filter((row) => listedRow(row, query, current ?? '', now));
     const open = (id: string) => this.switchTo(id);
     const rename = (id: string) => this.renameRow(id);
     for (const group of groupByDay(shown, now, 'started')) {

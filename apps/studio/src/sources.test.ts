@@ -392,7 +392,7 @@ describe('the empty stage', () => {
     }, { fetcher: recent(0), clock: () => NOW * 1000 });
     const form = root.querySelector('.home-research') as SessionNode, box = root.querySelector('.home-research-question') as SessionNode & { value: string };
     const start = root.querySelector('.home-research-start') as SessionNode & { disabled: boolean };
-    expect(form.hidden).toBeFalsy();expect(root.textContent).toContain('New researcher · start with a question');
+    expect(form.hidden).toBeFalsy();expect(root.textContent).toContain('Background research');expect(start.textContent).toBe('Review question');
     expect(start.disabled).toBe(true);
     box.value = '  Which training data transfers to new cell lines?  ';fire(box, 'input');expect(start.disabled).toBe(false);
     fire(form, 'submit');

@@ -6,6 +6,7 @@ import type { WorkspaceViewport } from './workspace-runtime';
 import type { MotionTracksWire, TracksLayerWire } from './motiontracks';
 import type { ResearchCapture } from './research-captures';
 import type { AgentConnectionsMessage } from './agent-connections';
+import type { AgentsMessage } from './agents-panel';
 // Wire protocol shared with services/orchestrator (hub.py, scene.py, server.py), both ways:
 // ServerMessage is what the server sends, ClientCommand what the studio sends
 // (services/orchestrator/commands.py has one handler per kind).
@@ -116,6 +117,13 @@ export interface Health {
 export interface ModelsHealth {
   fallbacks: { role: string; default: string; used: string; times: number; why: string; agoS: number }[];
   providers: Record<string, Partial<Record<'ok' | 'cut-off' | 'rate-limit' | 'auth' | 'server' | 'connection' | 'failed', number>>>;
+  inUse?: ModelInUse[]; // who's doing each job now (orchestrator/models_in_use.py), the same rows the agent's models_in_use reads
+}
+
+/** One job and the model doing it now: where it runs, its calls' typical time lately, and where to change it. */
+export interface ModelInUse {
+  role: string; title: string; model: string; runs: string; where: string; setting: string | null; how?: string; note?: string;
+  speed: { p50Ms: number; calls: number } | null; speedWords: string; change: string;
 }
 
 /** How the computer is doing (orchestrator/machine.py), sampled every 5 s; any field may be
@@ -161,6 +169,7 @@ export interface TopProgram {
  * (sources: the recordings and pictures it opened; made: Made in this session's products, its analyses; researchers;
  * conversations). */
 export interface SessionCounts {
+  sourcesIncomplete?: boolean; // known inputs only; part of the inventory could not be read
   sources?: number; // opened in it and not removed (ADR 0022), never the live camera; an older server sends none
   made: number;
   researchers: number;
@@ -201,6 +210,7 @@ export interface SessionCleared {
  * the app's. `from` says where it came from: a real microscope recording, a file added here, a Record video, a snapshot
  * or a clearer picture. */
 export interface AssetMeta {
+  retained?: import('./project-media-reference').ProjectMediaReference;
   id: string; // a7: the library's own id
   kind: 'recording' | 'still';
   title: string;
@@ -229,12 +239,15 @@ export interface SourcesMessage {
   type: 'sources';
   session: string;
   onStage: string | null;
+  onStageRetained?: AssetMeta['retained'];
+  onStageAsset?: AssetMeta;
   sources: (AssetMeta & { opened: number | null; joined: boolean; position: number | null; alsoIn?: { id: string; label: string }[] })[];
   removed: string[];
 }
 
 /** One session as the sessions list shows it (the header chip's menu and the sessions rail). */
 export interface SessionRow {
+  launcherBootstrap?: boolean; // implicit host session with only startup events
   id: string; // the sid, opaque
   name: string; // "" until named
   named: boolean;
@@ -246,6 +259,7 @@ export interface SessionRow {
   specimens: string[];
   working: number; // researchers working in it now
   thumb?: string; // a picture of it (an image URL), optional
+  archived?: boolean; // put away (by asking Hooke: archive_project): listed only when searched for or open
 }
 
 /** Every session, newest first by `lastActive`: sent on connect, after every session change or rename, and when its
@@ -317,6 +331,44 @@ export interface ChatLine {
   totalMs?: number;
   model?: string;
   labels?: string[];
+}
+
+/** The voice handed a request to Hooke's brain (`do_in_hooke`; services/orchestrator/voice/handoffs.py): one row in the
+ * chat under the voice line that started it (handoffs.ts), filed with its conversation under `lineId`, so a later state
+ * replaces the earlier one. Working until the brain's turn returns (`long` once past the voice's wait: still working),
+ * then done from its answer with no step that failed, or failed with its reason; `settling`: answered while a step still
+ * runs, settled from that step's own receipt (a `chat-action` by occurrence); started: what it did was start a
+ * researcher (its work goes on, on its card); uncertain: a change sent that Hooke could not confirm on screen (it may not
+ * have happened, never "did not work"); unknown: no result was recorded. */
+export interface HandoffLine {
+  type: 'handoff';
+  id: string;
+  lineId?: string;
+  state: 'working' | 'done' | 'started' | 'uncertain' | 'failed' | 'unknown';
+  /** Its title: the voice's few plain words for it ("Reference photo of a stoma"), else the request's own. */
+  label: string;
+  /** The request as handed over, in the user's words. */
+  request?: string;
+  /** When it was handed over and when it ended (epoch seconds, the server's clock). */
+  startedAt: number;
+  endedAt?: number;
+  long?: boolean;
+  settling?: boolean;
+  /** The brain's answer, and why it did not work. */
+  answer?: string;
+  reason?: string;
+  /** The steps the brain took (its ToolRuns: their words, models and time, and identity for a late receipt). */
+  steps?: ToolRun[];
+  /** The brain's turn: its Activity entry. */
+  turnId?: number;
+  /** A step the user asked for after the work this starts (services/orchestrator/voice/followups.py): kept with the
+   * researcher it started (`rid`, `after`: its name) and done by Hooke when that one lands, or right after this. */
+  then?: { words: string; state: 'planned' | 'waiting' | 'running' | 'done' | 'failed' | 'dropped'; after?: string; rid?: string; reason?: string };
+  /** This hand-off is such a step: done after that work finished ("Researcher 2"). */
+  after?: string;
+  at?: number;
+  thread?: string | null;
+  day?: string | null;
 }
 
 /** A tool of an earlier answer finished: that answer's action line updates in place. */
@@ -727,8 +779,17 @@ export type ServerMessage =
   | { type: 'presentation-admitted'; requestId: string; executionRequestId: string; client: WorkspaceReady['client']; appRunId: string }
   | { type: 'workspace-tabs'; id:string; session:string; action:Record<string,unknown>; workspacePin:{client:Record<string,unknown>;id:string;rootId:string;kind:string;lifetimeGeneration:string|number;sourceGeneration:number} }
   | { type: 'open-page'; id: string; page: string } // the agent opens a page (open_models): answered by page-opened
+  // The Assistant's measurements table in the window Open in Measurements opens, on the Tab named (agent-table.ts;
+  // orchestrator/table_window.py): answered by table-window-result, done once the screen report shows it.
+  | import('./agent-table').TableWindowRequest
+  // A web page or video from the web in a sandboxed window on the Tab named (web-window.ts; orchestrator/web_window.py):
+  // answered by web-window-result, done once the screen report shows it, its frame loaded.
+  | import('./web-window').WebWindowRequest
   // Outside agents waiting to connect and those connected (ADR 0026; agent-connections.ts draws the confirm and the list).
   | AgentConnectionsMessage
+  | AgentsMessage
+  // The walkthrough's state changed outside this window (an agent ran the example through the door): reread it.
+  | { type: 'onboarding-changed' }
   // The Assistant opens a Data item in the reader on the Tab you are on, or closes it there (ticket 66, D6;
   // orchestrator/data_reader.py): done once the screen report shows it. `entry` is the item as Data lists it.
   | ReaderRequestMessage
@@ -758,7 +819,12 @@ export type ServerMessage =
   | CapabilitiesWire
   | ScaleState
   | CoachState
-  | { type: 'thinking'; on: boolean; phase?: 'answering' } // answering: its steps have run, its answer is being written
+  | GuideState
+  // answering: its steps have run, its answer is being written. A voice hand-off's working signal (channel "voice",
+  // claude/p25-w1) carries its hand-off's id, job, label and, when off, its state; its row and the voice's state show it,
+  // never the typed slot.
+  | { type: 'thinking'; on: boolean; phase?: 'answering'; id?: string; channel?: 'chat' | 'voice'; job?: string; label?: string;
+      state?: 'done' | 'failed' | 'uncertain' | 'running' | 'cancelled' | 'cancelling' }
   | SessionState
   | SessionsList
   | SessionCleared // actual App reset: a new session, or a switch to another one
@@ -767,6 +833,7 @@ export type ServerMessage =
   | ThreadReplay
   | ChatAction
   | ChatAnswerStatus
+  | HandoffLine // a request the voice handed to Hooke's brain, as it goes (handoffs.ts)
   | AppNotice
   | ActivityEvent // a line of Activity (activity.ts): a request's record, a click, a studio action, a setting, a load
   | { type: 'hint'; text: string; tone?: 'error' | '' } // a passing status line under the view, not a chat post
@@ -781,6 +848,12 @@ export type ServerMessage =
   | { type: 'notes'; full?: Record<string, NoteEntry>; upsert?: Record<string, NoteEntry> }
   | { type: 'research'; session: ResearchSession; spentToday: number; estimatedToday?: number }
   | { type: 'research-list'; sessions: ResearchSession[]; spentToday: number; estimatedToday?: number }
+  // An experiment's card, as its server record says it (experiments.py), and the open Project's experiments.
+  | { type: 'experiment'; experiment: import('./experiment-card').ExperimentWire }
+  | { type: 'experiments'; session: string; experiments: import('./experiment-card').ExperimentWire[] }
+  // A Project card (project-card.ts; brain/toolbox/projects.py): a tidy proposed, or the Projects a request may mean.
+  | { type: 'project-card'; card: import('./project-card').ProjectCardWire }
+  | { type: 'project-cards'; session: string; cards: import('./project-card').ProjectCardWire[] }
   | PresentMessage // a change of something on screen, done once a screen report shows it (screen.ts)
   | { type: 'screen-look'; id: string; schema?: never } // legacy approximate composition only
   | WorkspaceCaptureRequest
@@ -798,7 +871,7 @@ export interface Capability {
   title: string;
   what: string;
   how: { tool?: string; args?: Record<string, unknown>; command?: string; also?: string[]; control?: string;
-    process?: string; deliverable?: string; say?: string; gesture?: string; key?: string };
+    process?: string; deliverable?: string; say?: string; gesture?: string; key?: string; href?: string };
   roles?: string[];
   fallbacks?: Fallback[];
   viaFallback?: string; // available only through a fallback, and why its own model cannot run
@@ -881,7 +954,8 @@ export interface ModelFact {
 export interface ModelUse { role: string; title: string; option: string; options: string[]; current: boolean; fixed: boolean }
 /** One catalog entry as the Models page shows it (catalog_view.rows). */
 export interface ToolAbility { id: string; title: string; what: string; actor: string; say: string; preview?: string; role: string; option: string; current: boolean }
-export interface ToolFace { state: string; says: string; action: ({ kind: string; says: string; model?: string; key?: string } & Partial<ReadinessStep>) | null; also: { kind: string; says: string; model?: string; key?: string }[] }
+/** A card's face (catalog_view.face): `by: 'use'` when what shows it working is its real use here, not Hooke's own check. */
+export interface ToolFace { state: string; says: string; by?: 'use'; action: ({ kind: string; says: string; model?: string; key?: string } & Partial<ReadinessStep>) | null; also: { kind: string; says: string; model?: string; key?: string }[] }
 export interface ToolSetup { ready?: boolean; recipe?: string; current?: string; role: string; title: string; option: string; plan: NonNullable<import('./capabilityshelf').ShelfCard['turnOn']> | null; recheck: boolean; canTry: boolean; check?: ModelCheck | null }
 export interface ToolTrial { role: string; option: string; title: string; try: { command: string; job?: string; option?: string; model?: string } }
 export interface ModelRow extends Readiness {
@@ -1151,6 +1225,7 @@ export interface WorkingRecord {
 
 /** One researcher (orchestrator/research/manager.py Session.wire). */
 export interface ResearchSession {
+  recovery?: {runId:string;unknown:boolean;study?:string|null};
   day?: string;
   presentationJobs?: PresentationJob[];
   findingRevisions?: { version: number; digest: string; at: number; complete: boolean }[];
@@ -1346,6 +1421,20 @@ export interface CoachState {
   advice: string | null;
 }
 
+/** Guiding the user's hands (orchestrator/guide.py): the line said now and what it is about, drawn on the live view
+ * (view.ts drawGuide: the target ringed, an arrow to the centre, the line) until the guidance ends. */
+export interface GuideState {
+  type: 'guide';
+  id: string;
+  active: boolean;
+  event: string; // line, done, stopped, gave-up, replaced, failed
+  target: string; // the outline guided to
+  say: string;
+  slide: { x?: 'right' | 'left'; y?: 'away' | 'toward'; amount?: string } | null;
+  focus: 'up' | 'down' | null;
+  state: string;
+}
+
 /** How big things are (orchestrator/scale.py): the objective in use and microns per camera pixel. */
 export interface ScaleState {
   type: 'scale';
@@ -1358,7 +1447,7 @@ export interface ScaleState {
 }
 
 // Every option group the server has (orchestrator/options.py GROUPS; services/tests/test_readiness.py keeps them in step).
-export type OptionGroup = 'vision' | 'pointing' | 'outline' | 'voice' | 'brain' | 'dissect' | 'research' | 'presentation' | 'image' | 'sight' | 'fast' | 'cells' | 'quality' | 'speculate' | 'reflex' | 'early_look_typed' | 'answer_check' | 'completion' | 'sampling' | 'style' | 'menu' | 'outline_check' | 'track' | 'voicelink' | 'admit' | 'taught' | 'lesson_check' | 'research_pacing' | 'claim_check' | 'reference_search' | 'outline_repair' | 'seen' | 'coach' | 'closeup' | 'dust' | 'embed' | 'zeroshot' | 'outcome_lines' | 'session_context' | 'row_provenance' | 'orb_every' | 'naming' | 'library_looks';
+export type OptionGroup = 'vision' | 'pointing' | 'outline' | 'voice' | 'brain' | 'dissect' | 'research' | 'presentation' | 'image' | 'sight' | 'fast' | 'cells' | 'quality' | 'speculate' | 'reflex' | 'early_look_typed' | 'answer_check' | 'completion' | 'sampling' | 'style' | 'menu' | 'outline_check' | 'track' | 'voicelink' | 'admit' | 'taught' | 'lesson_check' | 'research_pacing' | 'claim_check' | 'reference_search' | 'outline_repair' | 'seen' | 'coach' | 'closeup' | 'dust' | 'embed' | 'zeroshot' | 'outcome_lines' | 'session_context' | 'row_provenance' | 'orb_every' | 'naming' | 'naming_model' | 'library_looks' | 'talk' | 'talk_key' | 'heard_cue' | 'partner_acts' | 'partner_speaks' | 'handoff_acts' | 'look_after' | 'think' | 'look_hard' | 'watch' | 'guide';
 
 export interface ModelOption {
   id: string;
@@ -1392,6 +1481,17 @@ export interface Settings {
   outline_check?: string;
   track?: string;
   voicelink?: string;
+  talk?: string; // how the one-brain voice hears you: "hold" (hold to talk) | "open" (open mic, headphones) (options.py TALK)
+  talk_key?: string; // the key held to talk: "control-option" | "right-option" (options.py TALK_KEY; talk.ts)
+  heard_cue?: string; // the sign it heard you: "tone" (ring and a soft tone) | "ring" (options.py HEARD_CUE)
+  partner_acts?: string; // how the live partner gets things done in Hooke: "brain" | "direct" (options.py PARTNER_ACTS)
+  partner_speaks?: string; // when the live partner speaks in a turn: "as-it-decides" | "acknowledges" | "after-deciding" (options.py PARTNER_SPEAKS)
+  handoff_acts?: string; // how work the voice hands over acts: "hands" | "brain" (options.py HANDOFF_ACTS)
+  look_after?: string; // the picture after work handed over changed the screen: "unverified" | "always" (options.py LOOK_AFTER)
+  think?: string; // the frontier mind behind the one-brain voice: "claude-opus-5-5" | "gpt-6.1-sol" (options.py THINK)
+  look_hard?: string; // the live partner's close look: "gemini-4-argon" | "claude-opus-5-5" (options.py LOOK_HARD)
+  naming_model?: string; // which model names an outline: "close-look" | "quick-look" (options.py NAMING_MODEL)
+  watch?: string; // what the watcher says unasked: "quiet" | "chatty" | "off" (options.py WATCH; view_watch.py)
   taught?: string; // matching the labels the user teaches: "on" | "off"
   lesson_check?: string; // lessons' steps checked for needing the picture (research_worker/lesson_check.py)
   seen?: string; // telling naming the outline named earlier today most like it (orchestrator/seen.py): "on" | "off"
@@ -1399,7 +1499,7 @@ export interface Settings {
   closeup?: string; // close-ups when naming a click: "single" | "naming" | "naming+answers" (orchestrator/agent.py)
   dust?: string; // telling the models where dust on the optics is: "tell" | "filter" | "off" (orchestrator/dust.py)
   embed?: string; // the picture model of your labels and "seen before today": "dinov2-small" | "bioclip-2" (gpu_worker/embed.py)
-  admit?: string; // how an explicit request for big research is recognised: "quote" | "keywords" (research/policy.py)
+  admit?: string; // how an explicit request for big research is recognised: "quote" (research/policy.py)
   zeroshot?: string; // MedSigLIP's zero-shot names told to naming a click: "off" | "medsiglip-subject" | "medsiglip-always" (orchestrator/zeroshot.py)
   outcome_lines?: string; // how each model has done here, pushed into the brain's prompt: "off" (looked up) | "on" (orchestrator/outcomes.py, K3)
   session_context?: string; // the index entries the conversation names, pushed capped: "off" (pulled) | "on" (brain/context.py, K3)
@@ -1416,6 +1516,65 @@ export interface Frame {
   header: FrameHeader;
   bitmap: ImageBitmap;
 }
+
+// The one-brain voice's own messages on /ws/voice (voice.ts), beside its {type:"voice"} events (the partner contract,
+// services/orchestrator/voice/openai_realtime.py). Server -> studio:
+/** Act, then look: the window as it is now, answered within 1.5 s or the server goes on without it. */
+export interface SnapshotRequest { type: 'snapshot-request'; id: string; maxSide?: number }
+/** A camera frame the model saw: its id and the eyepiece crop of it (source px) its normalised frame marks are in. */
+export interface MarkFrameRef { id: number; crop: [number, number, number, number] }
+/** One thing to point at, by Hooke's own id (marks.ts parseTarget), or a place in the camera frame the model saw
+ * (`target: "frame"` with `region` [x, y, w, h] or `polygon` [[x, y], ...], normalised 0-1). */
+export interface MarkSpec { target: string; style?: 'box' | 'point' | 'underline'; label?: string;
+  region?: [number, number, number, number]; polygon?: [number, number][] }
+/** Point while speaking: kept while the voice speaks and cleared about 1.5 s after (`speech-end`), or after `until` ms. */
+export interface MarksMessage { type: 'marks'; id: string; marks: MarkSpec[]; until?: 'speech-end' | number; frame?: MarkFrameRef }
+export interface MarksClear { type: 'marks-clear'; id?: string }
+/** The call ended (its 60-minute limit, a provider error): answer with a fresh offer on the same socket. */
+export interface Reoffer { type: 'reoffer'; id: string; why?: string }
+/** Hands (the live-partner spec 4.2): who has control, and the control version every intent is bound to. While the
+ * partner has it, the user's input takes it back (drive.ts Takeover). */
+export interface ControlMessage { type: 'control'; version: number; owner: 'partner' | 'user'; ack?: boolean; at?: number }
+/** The partner cursor's cue before an intent runs: its target by the marks' ids (or control:<element id>) and a caption. */
+export interface DriveIntent { kind: 'open' | 'close' | 'focus' | 'highlight' | 'select' | 'zoom' | 'outline' | 'present' | string;
+  target: string; caption?: string; style?: 'cursor' | 'ring'; region?: [number, number, number, number]; polygon?: [number, number][] }
+export interface DriveMessage { type: 'drive'; id: string; version: number; intent: DriveIntent; frame?: MarkFrameRef }
+export type DriveOutcome = 'verified' | 'failed' | 'uncertain' | 'running';
+export interface DriveEnd { type: 'drive-end'; id: string; outcome?: DriveOutcome }
+/** A sign it heard you (the live-partner spec, decision 1): sent as released turn `n` begins (voice/partner.py
+ * Partner.heard); the hold ring settles and, with HEARD_CUE "tone", a soft tone plays (heard.ts). Never a word. */
+export interface HeardMessage { type: 'heard'; n: number }
+/** The voice's state, the server's truth of it (voice/presence.py; voice-presence.ts shows it): the key held
+ * (listening), the released turn taken (heard), an answer being made with nothing playing (thinking), its words audible
+ * (speaking), Hooke's own work in flight and nothing else (working, `n` of it: each one's key is the in-progress strip's,
+ * `handoff:<id>` or `job:<id>`), live and ready (idle), Talk ended (off). Sent at each change; `seq` rises. */
+export interface VoiceStateMessage {
+  type: 'voice-state';
+  state: 'listening' | 'heard' | 'thinking' | 'speaking' | 'working' | 'idle' | 'off';
+  n: number;
+  working: { key: string; label: string; since: number }[];
+  seq: number;
+  /** When it changed (epoch seconds, the server's clock), and the turn it is in. */
+  at: number;
+  turn?: number;
+}
+export type PartnerMessage = SnapshotRequest | MarksMessage | MarksClear | Reoffer | ControlMessage | DriveMessage | DriveEnd | HeardMessage
+  | VoiceStateMessage;
+export const PARTNER_MESSAGES: readonly PartnerMessage['type'][] = ['snapshot-request', 'marks', 'marks-clear', 'reoffer', 'control', 'drive', 'drive-end', 'heard',
+  'voice-state'];
+/** Which marks the studio drew (and why not the others), so the `mark` tool says what is on screen. */
+export interface MarkResolution { target: string; ok: boolean; rect?: [number, number, number, number]; why?: string }
+// Studio -> server.
+export type PartnerCommand =
+  | { type: 'talk'; down: boolean; n: number } // the talk key or button pressed (true) or released (false)
+  | { type: 'talk'; cancel: true; n: number } // Escape (or a tap, or a chord) while held: no answer
+  | { type: 'snapshot'; id: string; jpeg: string; w: number; h: number; at: number; how: 'tab-share' | 'composed' }
+  | { type: 'snapshot'; id: string; error: string }
+  | { type: 'marks-shown'; id: string; resolved: MarkResolution[] }
+  | { type: 'offer'; sdp: string; id: string } // a server's reoffer id, or the studio's own rc-<n> after a dropped connection
+  | { type: 'voice-phase'; phase: 'speaking' | 'listening'; at: number } // the voice's measured output, as it changes
+  | { type: 'drive-shown'; id: string; ok: boolean; rect?: [number, number, number, number]; why?: string } // the cue reached its target
+  | { type: 'takeover'; version: number; why: 'mouse' | 'escape' | 'talk'; at: number }; // the user took control back
 
 const MAGIC = 'MMF1';
 
@@ -1455,6 +1614,8 @@ export type ClientCommand =
   | { type: 'model-download'; model: string } // a model's pinned files into the models folder (downloads.py)
   | { type: 'model-reveal'; model: string } // its folder in the Finder (the Models page); '' the models folder itself
   | { type:'workspace-tabs-result';id:string;session:string;workspacePin:Record<string,unknown>;result:Record<string,unknown> }
+  | { type:'table-window-result';id:string;session:string;workspacePin:Record<string,unknown>;result:import('./agent-table').TableWindowResult }
+  | { type:'web-window-result';id:string;session:string;workspacePin:Record<string,unknown>;result:import('./web-window').WebWindowResult }
   | { type: 'page-opened'; id: string; page: string; shown: boolean; visible: boolean } // the answer to open-page
   | { type: 'model-turn-on'; model: string; trial?: string } // one entry's Turn it on (an added link, a new one); trial: Set up for comparison's picture
   | { type: 'model-publish-prepare'; model: string; destination?: 'review' | 'community' }
@@ -1534,14 +1695,15 @@ export type ClientCommand =
   | { type: 'slidemap'; open: boolean } // the slide map panel (the brain's show_map)
   // sessions (the project: header chip, its menu, the sessions rail): start one, go back to one, name one, or keep
   // working here when the app suggests a new one
-  | { type: 'session'; action: 'new' | 'switch' | 'rename' | 'keep'; id?: string; name?: string }
+  | { type: 'session'; action: 'new' | 'switch' | 'rename' | 'keep'; id?: string; name?: string; researchStarter?: import('./research-starter').ResearchStarter; starterRequestId?: string }
   // a new session's home covers the stage (session-home.ts): while held, the running look makes no looks and the subject
   // tracker ignores them, so nothing is written into a session before the user chose what it looks at
   | { type: 'view'; held: boolean; live?: boolean }
   // A session's sources (ADR 0022): put one on stage (`switch` false: the studio switched the feed to its test
   // footage itself, which stands for the live camera; `session`: a landing's, refused once another session is open),
   // take one out, put it back, or set an asset's own fields.
-  | { type: 'source'; open: string; at?: number; paused?: boolean; switch?: boolean; session?: string }
+  | { type: 'source'; open: string; at?: number; paused?: boolean; switch?: boolean; session?: string; retained?: AssetMeta['retained'] }
+  | { type: 'source-retain'; asset: string; session: string }
   | { type: 'source-remove'; asset: string }
   | { type: 'source-restore'; asset: string }
   | { type: 'asset-meta'; asset: string; set: Record<string, string | number | null> }
@@ -1567,6 +1729,33 @@ export type ClientCommand =
   | { type: 'dataset-rename'; id: string; name: string }
   | { type: 'dataset-reveal'; id: string }
   | { type: 'sessions-reveal' } // Show in Finder: the folder every Project is saved in
+  | { type: 'project-open-folder'; session: string; path: string; useLocation?: boolean }
+  | { type: 'project-storage'; session: string }
+  | { type: 'project-reveal'; session: string }
+  | { type: 'project-export-prepare'; session: string }
+  | { type: 'project-publish-prepare'; session: string; includeTranscripts?: boolean; licence?: string; cleanMetadata?: boolean }
+  | { type: 'project-publish'; session: string; staging: string; reviewDigest: string; signoff: import('./project-publish').Signoff; destination: import('./project-publish').Destination }
+  | { type: 'project-start-from'; source: string | {kind: 'folder'; path: string}; name?: string }
+  | { type: 'project-update-from'; session: string }
+  | { type: 'project-remote-status'; session: string }
+  | { type: 'project-publish-review'; session: string; staging: string }
+  | { type: 'project-backup'; session: string; destination: import('./project-backup').BackupDestination }
+  | { type: 'project-backup-delete'; session: string; destination: import('./project-backup').BackupDestination }
+  | { type: 'project-backup-keep'; session: string; destination: import('./project-backup').BackupDestination }
+  | { type: 'project-restore'; source: {kind: 'folder'; path: string} | {kind: 'github'; repo: string}; replaceMissing?: boolean }
+  | { type: 'project-export'; session: string; requestKey: string; acknowledgeIncomplete: true }
+  | { type: 'project-export-status'; session: string; operation: string }
+  | { type: 'project-export-stop'; session: string; operation: string }
+  | { type: 'project-export-reveal'; session: string; operation: string }
+  | { type: 'project-copy-prepare'; session: string; operation: string }
+  | { type: 'project-copy-restore'; session: string; operation: string; requestKey: string; acknowledgeIncomplete: true }
+  | { type: 'project-copy-status'; session: string; operation: string }
+  | { type: 'project-copy-stop'; session: string; operation: string }
+  | { type: 'project-copy-reveal'; session: string; operation: string }
+  | { type: 'project-record-review'; session: string; dataset: string }
+  | { type: 'project-record-include'; session: string; dataset: string; reviewDigest: string; requestKey: string; includeWholeDataset: true }
+  | { type: 'project-record-status'; session: string; operation: string }
+  | { type: 'project-record-stop'; session: string; operation: string }
   | { type: 'dataset-trash'; id: string } // after the user confirmed: moved to datasets/.trash/
   | { type: 'rig'; field: string; value: string | number | null } // a fact about the microscope
   // researchers
@@ -1577,6 +1766,10 @@ export type ClientCommand =
   | { type: 'research-note'; rid: string; text: string; requestId?: string;
       expectedBase?: number | null; selection?: ResearchTarget }
   | { type: 'research-cancel'; rid: string }
+  // An experiment's card (experiment-card.ts; experiments.py): Run it (exactly the plan's version shown), Stop, Open results.
+  | { type: 'experiment'; action: 'run' | 'stop' | 'open' | 'continue'; id: string; version?: number }
+  // A Project card's button (project-card.ts): Do it, Not now, Undo.
+  | { type: 'project-card'; action: string; id: string }
   | { type: 'research-evidence'; rid: string; day: string; questionId: string; run: number; choice: 'hold' | 'decline'; requestId: string }
   | { type: 'research-presentation'; action: 'produce'; rid: string; requestId: string; findingVersion: number;
       findingDigest: string; expectedBase: string | null; model?: string; change?: string; contentKind?: 'report' | 'lesson' }
@@ -1624,6 +1817,7 @@ interface Replies {
   // A session's sources (commands.py): what is on stage now; a removal says whether it was on stage, and then what goes
   // there next (the newest other source, else "live").
   source: { onStage: string; previous: string | null; title: string };
+  'source-retain': { storage: 'legacy' | 'project'; asset: string; session: string; retained?: AssetMeta['retained']; title?: string };
   'source-remove': { removed: string; wasOnStage: boolean; next: string; title: string };
   'source-restore': { restored: string; title: string };
   'asset-trash': { trashed: string; wasOnStage: boolean; title: string };
@@ -1633,6 +1827,33 @@ interface Replies {
   'model-install': { install: InstallRow };
   'model-prepare': { install: InstallRow };
   'model-reveal': { path: string };
+  'project-storage': { storage: import('./project-folder').ProjectStorage };
+  'project-open-folder': { project: import('./project-open').OpenedProject; current: boolean };
+  'project-reveal': { path: string; error?: string };
+  'project-export-prepare': {export: import('./project-export').ExportPlan};
+  'project-publish-prepare': {review: import('./project-publish').PublicationReview};
+  'project-publish-review': {review: import('./project-publish').PublicationReview};
+  'project-publish': {published: import('./project-publish').Published; location: string};
+  'project-start-from': {project: import('./project-open').OpenedProject; startedFrom: unknown};
+  'project-update-from': {update: import('./project-publish').UpdateResult};
+  'project-remote-status': import('./project-publish').RemoteStatus & {backups?: import('./project-backup').BackupEntry[]};
+  'project-backup': {backup: import('./project-backup').BackedUp; location: string};
+  'project-backup-delete': {purgeAfter: number};
+  'project-backup-keep': Record<string, never>;
+  'project-restore': {project?: import('./project-open').OpenedProject; restored?: unknown; missing?: boolean};
+  'project-export': {operation: import('./project-export').ExportOperation};
+  'project-export-status': {operation: import('./project-export').ExportOperation};
+  'project-export-stop': {operation: import('./project-export').ExportOperation};
+  'project-export-reveal': {path: string; error?: string};
+  'project-copy-prepare': {copy: import('./project-export').ExportPlan};
+  'project-copy-restore': {operation: import('./project-export').WorkingCopyOperation};
+  'project-copy-status': {operation: import('./project-export').WorkingCopyOperation};
+  'project-copy-stop': {operation: import('./project-export').WorkingCopyOperation};
+  'project-copy-reveal': {path: string; error?: string};
+  'project-record-review': {review: import('./project-record-inclusion').RecordReview};
+  'project-record-include': {operation: import('./project-record-inclusion').RecordOperation};
+  'project-record-status': {operation: import('./project-record-inclusion').RecordOperation};
+  'project-record-stop': {operation: import('./project-record-inclusion').RecordOperation};
   'onboarding-models': { offer: import('./starter-models').StarterAnswer };
   'model-add': { model: string; kind: string; says: string };
   'volume-add': { says: string }; // what was added, in words (registrations.py words)
@@ -1778,7 +1999,7 @@ export class Connection extends Link {
         if (this.socket !== null) return; // the status consumer opened a newer socket
       }
     }
-    const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
+    const url = studioSocketURL('/ws');
     const socket = new WebSocket(url); this.socket = socket;
     let ended = false;
     const owns = () => this.socket === socket;
@@ -1848,7 +2069,7 @@ export class Connection extends Link {
 
   send(command: ClientCommand & { requestId?: string }): boolean {
     if (this.socket?.readyState === WebSocket.OPEN) { this.socket.send(JSON.stringify(command)); return true; }
-    else if (command.requestId !== undefined) throw new Error('Connection is not open for this request');
+    else if (command.requestId !== undefined) throw new Error('Hooke’s workspace connection is unavailable. This action was not sent. Wait for the workspace to reconnect, then try again.');
     return false;
   }
 }
@@ -1860,4 +2081,16 @@ export interface BundleReview {
     inputs?: Record<string, unknown>; referenceSha256?: string;
     saved?: Record<string, unknown>; reopened?: Record<string, unknown>;
     artifacts: Record<'input' | 'actual' | 'reference', { kind: 'image' | 'json'; sha256: string; bytes: number; preview?: string; truncated?: boolean }> }[];
+}
+
+
+/** A WebSocket address for the studio (ADR 0026): in the Mac app it carries the studio token the app gave this window
+ *  (main.swift injects `hookeStudioToken`), which the server never serves, so a script copying an Origin can't pass as
+ *  the studio. A browser on a source checkout has none, and its loopback Origin is what marks it as the studio. */
+export function studioSocketURL(path: string, query = ''): string {
+  const token = (globalThis as { hookeStudioToken?: unknown }).hookeStudioToken;
+  const params = new URLSearchParams(query.replace(/^\?/, ''));
+  if (typeof token === 'string' && token) params.set('studio', token);
+  const rest = params.size ? `?${params}` : '';
+  return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${path}${rest}`;
 }

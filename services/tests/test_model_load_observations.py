@@ -38,6 +38,9 @@ def test_failed_model_load_retains_each_existing_phase_sample_without_extra_poll
 
     monkeypatch.setattr(harness, 'busy_process', Process)
 
+    from orchestrator.loads import model_name
+    switched_at = []
+
     class Stack:
         orch_url = 'http://unused'
 
@@ -47,11 +50,13 @@ def test_failed_model_load_retains_each_existing_phase_sample_without_extra_poll
             self.http = self
 
         async def wait(self, *_):
-            return True, {}
+            return True, 0.0
 
         async def orch_health(self):
             result = {'latestFrameId': len(self.health), 'skipped': len(self.health) * 2,
                       'connectCount': 3, 'lastError': 'scripted reconnect', 'follow': {'steps': len(self.health)}}
+            if switched_at and 0 <= clock[0] - switched_at[-1] < .3:
+                result["machine"] = {"ours": [{"name": "outline", "loading": model_name("sam2.1-tiny")}]}
             self.health.append(result)
             return result
 
@@ -76,6 +81,8 @@ def test_failed_model_load_retains_each_existing_phase_sample_without_extra_poll
             return {'ok': True}
 
         async def send(self, command):
+            if command.get("settings", {}).get("outline") == "sam2.1-tiny":
+                switched_at.append(clock[0])
             self.commands.append(command)
             self.results.append({'requestId': command.get('requestId'), 'ok': True})
 
@@ -91,7 +98,7 @@ def test_failed_model_load_retains_each_existing_phase_sample_without_extra_poll
     stack, viewer = Stack(), Viewer()
     out = asyncio.run(harness._model_load(stack, viewer, [{'x': 1, 'y': 2}, {'x': 3, 'y': 4}]))
     assert not out.passed  # The slow synthetic frames must still fail the existing gate.
-    saved = json.loads(json.dumps(out.observations))
+    saved = json.loads(json.dumps([row for row in out.observations if row.get("kind") != "timing-preparation"]))
     assert [phase['phase'] for phase in saved] == ['baseline', 'outside load', 'test load',
                                                  'sam2.1-tiny loading', 'all at once']
     observed_health = []
@@ -101,6 +108,10 @@ def test_failed_model_load_retains_each_existing_phase_sample_without_extra_poll
         assert phase['healthAfter']['skipped'] > phase['healthBefore']['skipped']
         assert phase['healthAfter']['lastError'] == 'scripted reconnect'
         assert len(phase['clickMs']) == 12
+        if phase['phase'] == 'sam2.1-tiny loading':
+            observed_health.append(phase['healthDuringSwitch'])
+            assert 'machine' in phase['healthDuringSwitch']
+            assert any(c.ok and c.what == 'sam2.1-tiny cold: the meter names it loading' for c in out.checks)
         observed_health.extend([phase['healthBefore'], *phase['healthSamples'], phase['healthAfter']])
     assert observed_health == stack.health[:-1]  # Final preload check is the only other health request.
     assert len(stack.bridge) == 10  # Same before/after requests, no observation-only polling.

@@ -116,20 +116,22 @@ def test_a_fallback_is_named_as_what_ran_and_the_same_models_output_is_never_an_
     assert shown[-1][1] == "Compared on the same view: EdgeTAM → SAM 3.1 (cloud), its fallback | SAM 3.1 (cloud)"
 
 
-def test_three_models_are_compared_in_every_pair_and_a_fourth_is_said_to_be_left_out(monkeypatch):
+def test_every_model_that_can_run_is_compared_in_every_pair_up_to_six(monkeypatch):
     # This refusal oracle intentionally exercises the separate commercial edition.
     monkeypatch.setenv("MICROMIND_EDITION", "commercial")
     world, registry, obj, _, _ = with_fal(monkeypatch)
     said = compare(world, registry, {"implementations": ["EdgeTAM", "SAM 2.1 tiny", "EdgeTAM", "SAM 3.1 (fal cloud)",
                                                          "EdgeTAM, then SAM 3.1 (fal)", "no such model", "micro-sam"],
                                      "object": obj.id})
-    assert said.count("overlap") == 3 and "SAM 2.1 tiny and SAM 3.1 (cloud) overlap" in said
+    # Four can run here, and all four are compared (Part 2.5 W5: up to six at once), in every pair.
+    assert said.count("overlap") == 6 and "SAM 2.1 tiny and SAM 3.1 (cloud) overlap" in said
     # The same model named twice counts once; an unknown name is said, never fatal; one that can't run here is said
-    # with why; the cap is three of those that can run, and the rest are said to be left out (M2.2 re-check notes).
+    # with why (M2.2 re-check notes).
     assert "not known here: no such model" in said and "micro-sam (light microscopy) can't run here" in said
-    assert said.endswith("left out (three at once at most): EdgeTAM then SAM 3.1 (cloud)")
+    assert "left out" not in said
 
 
+@pytest.mark.usefixtures("microsam_ready")
 def test_comparing_cells_reuses_the_cells_shown_records_it_and_keeps_its_populations_apart(monkeypatch):
     """Review of M2.2, B2 and B3: the kept population's use is recorded as a reuse; the comparison's own
     population is titled so and never stands in for "the cells"."""
@@ -177,6 +179,7 @@ def test_a_pair_is_named_by_what_ran_and_said_once(monkeypatch):
     assert said.count("SAM 3.1 (cloud) and SAM 2.1 tiny overlap") == 1 and "EdgeTAM and SAM 2.1 tiny overlap" not in said
 
 
+@pytest.mark.usefixtures("microsam_ready")
 def test_a_comparisons_cells_are_reached_by_at_n_when_shown_and_said_when_only_they_exist(monkeypatch):
     """M2.2 re-check, SF1-SF4."""
     from orchestrator.brain.registry import step_output
@@ -231,6 +234,7 @@ def cells_world(monkeypatch):
     return world, registry
 
 
+@pytest.mark.usefixtures("microsam_ready")
 def test_a_named_population_that_does_not_exist_is_said_to_not_exist(monkeypatch):
     """M2.2 re-check SF1 (ADR 0006): "e99" was refused as "a view that is gone"; "every cell" is no name (SF4)."""
     world, registry = cells_world(monkeypatch)
@@ -252,6 +256,7 @@ def test_a_caption_is_never_cut_off():
     assert caption_strip("EdgeTAM · 5,184 px²", 160, (255, 255, 255)).shape[0] == 28
 
 
+@pytest.mark.usefixtures("microsam_ready")
 def test_nothing_here_is_what_every_tool_says_when_only_comparison_cells_exist(monkeypatch):
     """M2.2 re-check SF3, pinned on each caller."""
     from orchestrator.brain.toolbox.population import add_population_tools
@@ -312,6 +317,7 @@ def test_a_keep_names_one_of_the_compared_models_or_is_told_which_there_are():
     assert said.startswith("kept EdgeTAM's outline") and obj.id in world.scene.objects  # the user's click stays beside it
 
 
+@pytest.mark.usefixtures("microsam_ready")
 def test_a_cells_comparison_with_no_eyepiece_circle_is_framed_on_the_whole_view_and_an_arm_kept_is_shown(monkeypatch):
     """choosing.py's cells comparison said "not shown: this view has no eyepiece circle" and showed nothing: it is
     framed on the whole view now; keeping a cells arm shows its population."""
@@ -336,6 +342,7 @@ def test_a_cells_comparison_with_no_eyepiece_circle_is_framed_on_the_whole_view_
     assert acted[-1]["do"] == "show" and kept.startswith(f"kept micro-sam (light microscopy)'s cells ({population})")
 
 
+@pytest.mark.usefixtures("microsam_ready")
 def test_a_cells_comparison_run_from_the_workspaces_tools_is_drawn_there_once(monkeypatch):
     """Will, 2026-10-20: each compared model's marks are drawn on the Stage in its own colour, by the workspace. A cells
     comparison the user ran by hand there gets no second, side-by-side picture; the agent's comparisons keep theirs."""

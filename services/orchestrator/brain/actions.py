@@ -99,12 +99,24 @@ class ActionRunner:
         sight = self.sight()
         return sight.view if sight is not None else None
 
+    async def _current_report(self, ctx: ToolContext) -> None:
+        """The requesting studio's report is current before its steps run: one older than REPORT_FRESH_S (a studio
+        that stopped reporting for a while, or whose reports were not taken) is asked for again, never failed as
+        stale by each tool in turn. The one way in every actor's request takes (screen.fresh_report)."""
+        from ..screen import fresh_report
+
+        client = getattr(ctx, "client", None)
+        if client is not None:
+            await fresh_report(self.hub, client)
+
     async def run(self, actions: list[tuple[str, dict]], ctx: ToolContext, numbers: list[int] | None = None) -> list[ToolRun]:
         """Run one answer's steps in order. `numbers`: the number the model gave each step, when the
         answer's steps are run in more than one call (the brain runs a look's clearing steps before
         its outlines and the rest after them); without it these steps are a new answer, numbered 1..."""
         if ctx.board is None:
             ctx.board = self.board
+        if actions:
+            await self._current_report(ctx)
         # In the order the model gave them (its judgment; a clear it lists after a highlight
         # runs after it).
         runs = [ToolRun(name, dict(args) if isinstance(args, dict) else {}) for name, args in actions]
@@ -150,8 +162,28 @@ class ActionRunner:
             bind_occurrence(run, ctx)
         made: dict[str, str | None] = {}
 
+        def alongside(k: int) -> bool:
+            """Whether step k may start with the next one still to come: both the same tool that runs alongside its
+            own kind, and the next one waiting on no step (Tool.alongside)."""
+            if k + 1 >= len(runs):
+                return False
+            following = runs[k + 1]
+            # An explicit empty dependency list is the planner's independence declaration.
+            # Only reads may be in flight when the next operation starts. Contexts with
+            # output references or implicit targeting stay ordered.
+            if getattr(actions[k + 1], "after_steps", None) == []:
+                from .effects import alongside_read
+
+                if alongside_read(runs[k].tool, runs[k].args, following.tool, following.args):
+                    return True
+            if following.tool != runs[k].tool or dependent(actions[k + 1]):
+                return False
+            tool = self.registry.tools.get(runs[k].tool)
+            return bool(getattr(tool, "alongside", False))
+
         async def in_order() -> None:
-            for n, run, action in zip(numbers, runs, actions):
+            together: list = []  # steps started alongside one another, waited for as one
+            for k, (n, run, action) in enumerate(zip(numbers, runs, actions)):
                 dependencies = getattr(action, "after_steps", None)
                 reason = None
                 if dependent(action):
@@ -173,6 +205,9 @@ class ActionRunner:
                                 await asyncio.wait([prerequisite.sequence])
                             if prerequisite.task is not None and not prerequisite.task.done():
                                 await asyncio.wait([prerequisite.task])
+                            acted = getattr(prerequisite, "acting", None)
+                            if acted is not None and not acted.done():
+                                await asyncio.wait([acted])  # its receipt, not only its run (brain/acting.py)
                             if prerequisite.ok is not True:
                                 reason = f"step {n} skipped: dependency {number} did not succeed"
                                 break
@@ -184,11 +219,41 @@ class ActionRunner:
                     continue
                 args = await self._seen_as_outlines(run.tool, run.args, ctx, made, run)
                 ctx.step = n  # what this step produces is filed under n ("@n" to the steps after it)
-                self.registry.start(run.tool, args, ctx, run=run)
-                if run.task is not None:
-                    await asyncio.wait([run.task])
+                if acting is not None and acting.intent(run.tool, args) is not None:
+                    # A hand-off's acting step: carried out under the voice's Hands (its cursor, lease and receipt), and
+                    # the next step waits for that receipt, so "make a Tab, then rename it" renames the Tab confirmed.
+                    def start(tool=run.tool, args=args, run=run) -> None:
+                        self.registry.start(tool, args, ctx, run=run)
+                        if holder is not None and run.task is not None:
+                            holder.started(run.task)
 
+                    def skip(reason: str, run=run) -> None:
+                        self.registry.skip(run, ctx, reason)
+
+                    run.acting = asyncio.ensure_future(acting.step(run, args, ctx, start, skip))
+                    if holder is not None:
+                        holder.started(run.acting)
+                    together.append(run.acting)
+                else:
+                    self.registry.start(run.tool, args, ctx, run=run)
+                    if holder is not None:
+                        holder.started(run.task)  # a stop of the whole request (stop_work) cancels it
+                    if run.task is not None:
+                        together.append(run.task)
+                if together and (len(together) >= 3 or not alongside(k)):
+                    await asyncio.wait(together)
+                    together = []
+            if together:
+                await asyncio.wait(together)
+
+        from .. import user_stop
+        from .acting import current as current_acting
+
+        holder = user_stop.current()  # the request's stop holder (a voice hand-off's), when it has one
+        acting = current_acting()  # a voice hand-off's Hands, when this request is one (brain/acting.py)
         steps = asyncio.ensure_future(in_order())
+        if holder is not None:
+            holder.started(steps)
         for run in runs:
             run.sequence = steps
         from ..ticket import current

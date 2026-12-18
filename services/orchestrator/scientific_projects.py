@@ -41,6 +41,13 @@ class _OtherSession(InvalidProject):
     pass
 
 
+class Inherited(InvalidProject):
+    """A document this Project holds from the Project it was started from (ADR 0028): read here, never saved over."""
+
+
+INHERITED = 'This came from the project this one was started from, so it is read-only here; save a copy to change it'
+
+
 def _json(value) -> bytes:
     pending, count, characters = [(value, 0)], 0, 0
     while pending:
@@ -115,6 +122,7 @@ class ProjectRevision:
     at: float
     _document: bytes
     transaction: str | None = None
+    owner: str | None = None  # the session that accepted it, when that is an inherited owner, not `session`
 
     @property
     def document(self) -> dict:
@@ -132,6 +140,15 @@ class ProjectStore:
                 self.register_runtime()
             except (Retained, OSError) as error:
                 self.runtime_problem = str(error)  # Reading saved work stays available; publication retries registration.
+
+    @property
+    def workflow_library_root(self):
+        return self.root.parent / 'workflow-library'
+
+    def for_session(self, session, *, write=False):
+        """Capture the owner before a service uses storage paths or starts work."""
+        _identity(session, 'session')
+        return self
 
     def register_runtime(self):
         if self.runtime_root is not None:
@@ -167,7 +184,33 @@ class ProjectStore:
         with reading(self.root):
             return self._read_head(folder, session)
 
-    def _read_head(self, folder, session):
+    def _owned_head(self, folder: Path, session: str) -> tuple[str, list[str]]:
+        """For reading: the accepted owner and history, where the owner may be one this Project inherited."""
+        from .scientific_import_transaction import reading
+        with reading(self.root):
+            return self._read_head(folder, session, inherited=True)
+
+    def inherited_owners(self, session: str) -> frozenset:
+        """The owners whose accepted documents a Project folder holds read-only for its own `session`: those a start
+        or update brought in (project_inherited.owners). None outside a Project folder, or for any other session."""
+        layout = self.root.parent.parent
+        if self.root.name != 'records' or self.root.parent.name != 'artifacts':
+            return frozenset()
+        try:
+            info = (layout / 'project.json').stat()
+            key = (info.st_mtime_ns, info.st_ino, info.st_size)
+            cached = self.__dict__.get('_handle')
+            if cached is None or cached[0] != key:
+                cached = (key, json.loads(self._read(layout / 'project.json', MAX_HEAD)).get('session'))
+                self.__dict__['_handle'] = cached
+            if cached[1] != session:
+                return frozenset()
+        except (OSError, ValueError, RecursionError, AttributeError, InvalidProject):
+            return frozenset()
+        from .project_inherited import owners
+        return frozenset(owners(layout, session))
+
+    def _read_head(self, folder, session, *, inherited=False):
         from .scientific_import_transaction import require_visible
         require_visible(self.root)
         try:
@@ -176,14 +219,18 @@ class ProjectStore:
             raise InvalidProject('Project history is unreadable') from exc
         if not isinstance(head, dict) or head.get('format') != 1:
             raise InvalidProject('Project has an unsupported format')
-        if head.get('session') != session:
-            raise _OtherSession('Project belongs to another session')
+        owner = head.get('session')
+        if owner != session:
+            if not isinstance(owner, str) or owner not in self.inherited_owners(session):
+                raise _OtherSession('Project belongs to another session')
+            if not inherited:
+                raise Inherited(INHERITED)
         history = head.get('revisions')
         if (not isinstance(history, list) or not 0 < len(history) <= MAX_REVISIONS
                 or any(not isinstance(item, str) or DIGEST.fullmatch(item) is None for item in history)
                 or len(set(history)) != len(history)):
             raise InvalidProject('Invalid project revision history')
-        return history
+        return (owner, history) if inherited else history
 
     @contextmanager
     def _locked(self, folder):
@@ -328,7 +375,7 @@ class ProjectStore:
     def _read_revision(self, project, session, *, revision):
         _identity(session, 'session')
         folder = self._folder(project)
-        history = self._head(folder, session)
+        owner, history = self._owned_head(folder, session)
         revision = len(history) if revision is None else revision
         if type(revision) is not int or not 1 <= revision <= len(history):
             raise InvalidProject('That accepted project revision does not exist')
@@ -344,7 +391,7 @@ class ProjectStore:
             raise InvalidProject('Project revision is unreadable') from exc
         parent = history[revision - 2] if revision > 1 else None
         if (not isinstance(record, dict) or record.get('format') != 1 or record.get('id') != project
-                or record.get('session') != session or record.get('revision') != revision or record.get('parent') != parent):
+                or record.get('session') != owner or record.get('revision') != revision or record.get('parent') != parent):
             raise InvalidProject('Project revision identity does not match its history')
         import math
         at = record.get('at')
@@ -353,7 +400,8 @@ class ProjectStore:
         transaction = record.get('transaction')
         if transaction is not None and (type(transaction) is not str or DIGEST.fullmatch(transaction) is None):
             raise InvalidProject('Invalid edit transaction identity')
-        return ProjectRevision(project, session, revision, digest, parent, at, _document(record.get('document')), transaction)
+        return ProjectRevision(project, session, revision, digest, parent, at, _document(record.get('document')), transaction,
+                               owner if owner != session else None)
 
     def copy_candidate(self, saved, prepared):
         from .scientific_copies import ProjectCopy
@@ -385,6 +433,32 @@ class ProjectStore:
 
     def list(self, session: str) -> list[ProjectRevision]:
         return self.scan(session)[0]
+
+    def owner_sessions(self):
+        """Host accounting scope, independent of today's admission allowlist.
+
+        This is not an access grant. Unreadable ownership refuses accounting;
+        silently dropping a Project could forget an outstanding reservation.
+        """
+        from .scientific_import_transaction import reading
+        owners = set()
+        with reading(self.root):
+            if not self.root.is_dir():
+                return owners
+            for count, path in enumerate(self.root.iterdir(), 1):
+                if count > 100_000:
+                    raise InvalidProject('Reservation inspection exceeds its directory allowance')
+                if PROJECT_ID.fullmatch(path.name) is None:
+                    continue
+                try:
+                    head = json.loads(self._read(path / 'head.json', MAX_HEAD))
+                    owner = head.get('session') if type(head) is dict else None
+                    _identity(owner, 'session')
+                    self._owned_head(self._folder(path.name), owner)
+                except (OSError, ValueError, RecursionError) as error:
+                    raise InvalidProject('Recover unreadable Project ownership before admitting external work') from error
+                owners.add(owner)
+        return owners
 
     INPUT_KINDS = ('source-file', 'source-directory')
 
@@ -421,6 +495,83 @@ class ProjectStore:
             except (OSError, ValueError, RecursionError, AttributeError, InvalidProject):
                 continue
         return out
+
+    def head_references(self, session, *, max_documents, max_revisions, check=lambda: None):
+        """Bounded accepted-head identities without loading document bodies.
+
+        Discovery checks cancellation between directory entries and keeps only
+        exact references. Other owners are excluded by the existing head reader.
+        A later consumer still verifies each immutable revision's actual content.
+        """
+        from .scientific_import_transaction import reading
+        _identity(session, 'session')
+        check()
+        result, revisions, entries = [], 0, 0
+        with reading(self.root):
+            if not self.root.is_dir():
+                return result
+            with os.scandir(self.root) as paths:
+                for path in paths:
+                    check()
+                    entries += 1
+                    if entries > 100_000:
+                        raise InvalidProject('Project head inspection exceeds its directory allowance')
+                    if not PROJECT_ID.fullmatch(path.name):
+                        continue
+                    try:
+                        _, history = self._owned_head(self._folder(path.name), session)
+                    except _OtherSession:
+                        continue
+                    except (OSError, InvalidProject):
+                        raise InvalidProject('Retained ownership is unreadable; recover records before dependency inspection') from None
+                    revisions += len(history)
+                    if len(result) >= max_documents or revisions > max_revisions:
+                        raise InvalidProject('Project dependency inspection exceeds its history allowance')
+                    result.append({'id': path.name, 'session': session,
+                                   'revision': len(history), 'digest': history[-1]})
+            check()
+        return sorted(result, key=lambda item: item['id'])
+
+    def scan_sessions(self, sessions):
+        """Owner catalogue projection: one head scan, grouped by requested Project.
+
+        This grants no access and is not an agent endpoint. Unattributable damaged
+        heads mark every requested group incomplete rather than disappearing.
+        """
+        sessions = tuple(dict.fromkeys(sessions))
+        for session in sessions:
+            _identity(session, 'session')
+        try:
+            return self._scan_sessions(sessions)
+        except (OSError, ValueError) as error:
+            return {session: ([], [{'id': session, 'reason': str(error)}]) for session in sessions}
+
+    def _scan_sessions(self, sessions):
+        from .scientific_import_transaction import reading
+        result = {session: ([], []) for session in sessions}
+        with reading(self.root):
+            if not self.root.is_dir():
+                return result
+            for path in self.root.iterdir():
+                if PROJECT_ID.fullmatch(path.name) is None:
+                    continue
+                session = None
+                try:
+                    head = json.loads(self._read(path / 'head.json', MAX_HEAD))
+                    session = head.get('session') if type(head) is dict else None
+                    if not isinstance(session, str):
+                        raise InvalidProject('Project head has no readable owner')
+                    if session in result:
+                        result[session][0].append(self.read(path.name, session))
+                    else:
+                        host = next((s for s in result if session in self.inherited_owners(s)), None)
+                        if host is not None:
+                            result[host][0].append(self.read(path.name, host))
+                except (OSError, ValueError, RecursionError) as error:
+                    problem = {'id': path.name, 'reason': str(error) if isinstance(error, InvalidProject) else 'Project is unreadable'}
+                    for owner in ([session] if session in result else result):
+                        result[owner][1].append(problem)
+        return result
 
     def scan(self, session: str) -> tuple[list[ProjectRevision], list[dict]]:
         """Healthy projects and explicit unreadable records; another session is simply outside the query."""

@@ -1,4 +1,67 @@
+A first-open Project without a saved arrangement opens Project overview, including connector-created Projects. Existing layouts and explicit Specimen stage navigation stay preserved; this navigation preference grants no execution authority.
+
+Open Project keeps moved-folder recovery in a disclosure. “Use this location” is opt-in and sent to the same owner command; errors preserve the path and choice. It does not grant access or bypass normal unsaved-work navigation.
+
+Open Project offers the native folder chooser when the shell supports it, with path entry available in browsers or older shells. Selection alone registers nothing; Open uses the owner service. Closing during selection cancels that panel and ignores late replies.
+
+Open Project folder in the Project menu accepts a local folder path. Registration and navigation are separate: the ordinary Project switch checks unsaved work, and closing/changing workspace during verification prevents late navigation. Failed registration preserves the typed path. Native picker and read-only/copy choices remain separate qualification gates.
+
+Restored retained-file readers accept later inventory classification and inspection links for the same exact revision in place. Ordinary refresh preserves the open preview and inspection disclosure; it never substitutes a newer revision.
+
+The folder export review shows the server's inspected historical revision counts,
+unresolved declared relationships and historical media inclusion needs. Details are
+paged and literal. Zero reported issues is not complete dependency collection;
+shared recordings and unassessed external dependencies remain explicitly unverified.
+
+The Project menu's **Project folder** inspector uses the same `project-storage`
+projection as the connector. It captures the Project opening, discards late reads
+after navigation and reveals only the host-resolved saved location. Existing host
+storage and portable folder layouts are distinguished; neither availability nor
+Reveal claims complete collection. It does not migrate or move records. Private backup appears before export and public publication. Back up to GitHub opens the existing owner sign-in and new-private-repository flow; opening it sends nothing. Later changes require Back up again; this is not automatic sync.
+
+A Project with retained Studies uses its empty stage as a return point to those Studies:
+question, recorded experiment/input/report counts and Open Study. Counts are history,
+not running-status or scientific acceptance. Existing Data and Inputs remain the ways
+to inspect material or choose a camera. Opening starts nothing. Project switches clear
+old summaries immediately; late reads and stale buttons cannot act on another Project.
+The Assistant retains its same connected-agent entry and current-Project setup prompt, now in its header's ⋯ ("Connect your own agent…").
+Inputs reads the shared index's material metadata as well as library media. Imported files and authoritative Study assignments appear here; generated artifacts retain their origin. Search filters this inventory without guessing scientific meaning from names. Data groups workflow attempts under their original run and retains exact records in the row menu.
+Data's maker filter keeps Hooke system work distinct from connected agents and researchers. Legacy researcher records without an individual identity show that limitation and offer no invented researcher-tab link.
+Retained files offer an explicit plain-text preview, one bounded 64 KiB page at a time,
+at the captured Project/document revision. Markup is literal text; previewing neither
+runs a reader nor qualifies scientific interpretation. Failed pages preserve the
+previous text and retry the same range. The original-byte download remains available.
+
+The Agents drawer (`agents-panel.ts`, rail item Agents below Researchers; ADR 0029) lists every worker in the Project:
+the outside agents Hooke started on this Mac (Codex, Claude Code, Grok Build) and Hooke's own researchers (a click opens
+its Tab), grouped Needs you, Working, Done in the drawer's one row anatomy, with the lit cell (failed: the red outline;
+stopped: the dim one). An outside agent's quiet line is "Codex · what it is doing", with "about $0.31 by its own count"
+only when it reports dollars. Its ask sits in its row with what it would do (the command, the paths) and Allow, Allow for
+this session (only when the program offers a session rule) and Decline: the only place an ask is answered, and nothing
+answers it on its own; the buttons say Sending your answer… until the list says it was answered. The same ask shows as
+Hooke's approval card over the composer (`asksRoot`: up to three, then "N more in Agents"), with the same buttons and
+"Or say “allow it” or “no”.", hidden while nothing waits. A working row counts its time ("Working 1:12"); a finished
+one whose report the Study has offers "Review its report and claim ›", which opens its Study. A click opens a peek
+at its transcript (whose words each line is: Hooke's relays are "Hooke", never "You"; what it ran; its answer; what it
+is writing now) with a reply box sent as Hooke's note; ⋯ holds Interrupt, Stop (it ends and its connection is revoked;
+what it kept stays) and Show transcript. Start an agent: which program (one not installed is listed, not choosable, with
+how to install it) and what it should do. A refusal says "Not sent: …" with its next step; nothing is queued. The rail
+item carries a blue count of agents asking you something, else the lit cell while any works. Every route carries
+`X-MicroscopeMind: agents` and, in the Mac app, the window's studio token. Its test: `agents-panel.test.ts`.
+
+The Assistant offers a compact connected-agent entry inside each Project, including the local-only example: the
+header's ⋯ item "Connect your own agent…" opens it as a small popover (`AgentConnections.openEntry`; it was a card always
+in the chat column, moved out on Will's ask, W3), and a small green dot before that ⋯ shows while an agent is connected,
+naming it in its tooltip (`mountDot`).
+It names confirmed, non-revoked Hooke connections without claiming current activity or Project access;
+Settings owns connection and Project grants. Copy setup prompt uses the channel's returned playbook,
+adds the current Project locator at click time and sends nothing. Clipboard failure shows selectable text;
+unreadable setup never guesses a channel. Example Assistant remains off and opens the Project chooser,
+rather than offering an implicit new Project. This is client-neutral; named providers are not compatibility proof.
+
 # The studio
+
+All retained-reader entrances, including an already-visible Inputs/Data panel, leave the covering research page through the existing unsaved-form guard before selecting, creating or replacing a reader tab. A refused departure changes neither the layout nor its selected evidence. Opening retained assignment evidence or a proposed package is navigation, not a pending mutation: its button must not block its own departure check. Unsaved drafts and genuinely pending writes still guard navigation.
 
 A Study's home is laid out as a researcher's Tab (workspace-feel step 7, the mock's `studyHome()`; `study-view.ts`
 `renderStudy`, root `.study-home`): on the left, Experiments by phase (Needs you, In progress, Done, each a row with its
@@ -13,9 +76,8 @@ were made ("Started / Planned / Starting / Asked to start <its name>", its state
 cell of its phase or a tick once accepted, never coloured dots or words; its problems, recovery and actions such as
 Check for results and Review beneath), then Your move (each decision in words with its one action), then New
 experiment and the composer card (researcher tiles, brief, what it works from with the copy and tool steps, both
-amounts, Start naming its hold). A Study takes no messages of its own, so its composer (the shared one, no + or model
-chip, "Ask the Assistant about this study") opens the Stage bar's Assistant over the write-up and sends the words
-through the Assistant's composer (`actions.ask(text)`). On the right the write-up on a
+amounts, Start naming its hold). A Study retains its questions and replies inline, with its shared composer selecting an authorized connected contributor.
+The Stage bar still opens the ordinary Assistant separately; saving a Study question never opens that side panel. On the right the write-up on a
 paper page (the question as its title, Judged by as its byline, What we know with each finding's experiments, and Add a
 finding), under a status pill with the Study's state. The allowance is said once, in its Tab's
 Stage bar (`studyAllowanceWords`: "$0.32 · $0.25 held of $1.00", spent, held and left in its tooltip); spent and held
@@ -263,9 +325,9 @@ only once that Tab is in view. Camera, Record (with its Data light) and Assistan
 row is Projects only, the Tab row Tabs only); the camera menu opens under its control, and the Assistant control is
 pressed while the Assistant is open and closes it. An opened tool says what is on the Stage in
 the header's words, a fact, never what the tool reads. A Library field says Saving…, Saved, or Not
-saved with the reason and Try again. The Assistant's starters are its three jobs (look at the
-specimen, run a model, start a researcher), shown until the conversation itself begins (Activity's
-own lines do not end them); its specimen is one chip that shows it (or opens Inputs to add one); in
+saved with the reason and Try again. The Assistant offers specimen actions only with a specimen or saved input.
+Background research and Plan a Study open drafts, also available from the composer's + after the
+conversation begins. The live composer keeps its own words. Its specimen is one chip that shows it (or opens Inputs to add one); in
 the example Project, where it is off, one card says so instead of starters; the walkthrough card
 stays on the Stage. A conversation is renamed in place, never through a blocking prompt. Activity's Problems only hides, never removes, entries and gives way when an
 answer's ⓘ asks for its request. Its empty message says only that no failures are recorded, never
@@ -347,7 +409,7 @@ The studio is the workspace and the library (`docs/design/2026-10-12-workspace-a
   task's role) is no second row: it is a model of that task, its own settings showing when it is chosen there. An
   entry contract/actions.json `ownTasks` lists is a task row of its own by that name: Bright objects is **Find bright
   regions** in Common ("Bright objects · built in"), never a cell finder's row (a threshold finds regions, not cells),
-  though it stays a choice in Outline every cell, where its declared output words follow it. By model is the wire's `models` in Models' sections and counts (Needs you, Ready, Not checked, Can be
+  though it stays a choice in Outline every cell, where its declared output words follow it. By model is the wire's `models` in Models' sections and counts (Needs you, Ready, Ready, not checked yet, Can be
   set up, then Not on this Mac folded, then New), five a section until **Show all N**, each row its lit cell, one quiet
   line and its next step; a ready model's row opens its first task with it chosen, another opens its card in Models.
   A task that compares (cells, outline) has **Compare models…** in its page's ⋯: up to three ready models ticked in
@@ -360,7 +422,21 @@ The studio is the workspace and the library (`docs/design/2026-10-12-workspace-a
   the capture's own scale, sortable, medians and middle halves with mean ± SD under them, Download CSV. Every summary
   number (n, median, quartiles, min, max, mean, SD, SEM, the mean's 95% CI) is the server's, from
   `orchestrator/stats.py` (pure, deterministic code; never a model, never recomputed in the studio). From Made (Table),
-  the cells' and tracks' controls (Table), Actions and the agent (`show_measurements`).
+  the cells' and tracks' controls (Table) and Actions. The agent's `show_measurements` opens the window the Data row's
+  Open in Measurements opens (`agent-table.ts`, a `table-window` message, on the Tab it names, fitted), done once the
+  screen report shows it (docs/architecture/on-screen.md "One surface per thing"); a studio without the workspace keeps
+  this page.
+- **What each Tab holds** (`workspace-model.ts`; on-screen.md "The workspace model"): every item on a Tab by kind
+  (table, outlines, tracks, image, reference, document, graph, video, web-page, magnifier, note), from its saved
+  presentation or its window's source (`data-source-kind`/`data-source-media` on a native window, `data-web-window` on
+  a web window). The Assistant's `tabs list` and the screen report's Tab strip (`holds`) read it; `tabs arrange` and
+  `tabs only` are the Tab's own Arrange and its windows' own × (`WorkspaceViews.only`: the specimen hidden, Main's
+  floated small).
+- **A web page or video** (`web-window.ts`; on-screen.md "Web pages and videos"): the Assistant's `show_web` opens it
+  as a document window on the Tab named (a `web-window` message), its frame sandboxed (`WEB_SANDBOX`: no top
+  navigation, popups or forms) and only for `WEB_HOSTS` (YouTube's privacy-enhanced embed, Vimeo's player, Wikipedia
+  and Commons), with "Video from youtube.com · Open on the web ↗" under it; closing it stops it. Reported as a document
+  surface (representation `web-page` or `video`), done once the report shows its frame loaded.
 - **The empty stage** (`session-home.ts`) is one box under the session's name, "What will you look at?": side by side,
   Open a picture or video (dropped anywhere on the stage, or chosen: it joins your assets and this session) and the live
   camera (its state, Use live camera for a new session, Connect a camera and Reconnect when it has no picture); under
@@ -386,8 +462,11 @@ is loading: the live view is slowed"; live 2026-10-11 it blamed WindowServer), a
 logged whenever a reading crosses one of the contract's lines. Timing results (fps, click p95, the sim's
 timing checks) mean little while it is red for the computer's sake.
 
-Its panel also says which models really ran in the last ten minutes ("Models", `/api/health` `models`), so a
-slower run is never taken for a regression of a model that did not run (live 2026-10-11):
+Its panel lists who is doing each job now ("Doing each job now", `perf.ts` `inUseRows`, `/api/health` `models.inUse`
+from `orchestrator/models_in_use.py`, the rows the agent's `models_in_use` reads): the job, its model, cloud or this Mac and
+its calls' typical time lately; hovering a row says where to change it. It also says which models really ran in the last
+ten minutes ("Models", `/api/health` `models`), so a slower run is never taken for a regression of a model that did not
+run (live 2026-10-11):
 - **Defaults:** "The default models ran", or each exception with how often and why (`orchestrator/fallbacks.py`).
   Each is noted where it is decided: the operation runner, when an implementation's fallback produced the result,
   and the fast pass, when the full look answered instead.
@@ -417,7 +496,10 @@ Try/input/comparison paths; when the entry serves a task in the workspace its pr
 <specimen>"), which closes the sheet and opens that task's run page with it chosen (opened by a run page's step, the
 task of that page, which `doStep` hands over through `openModels(…, { task })` and `ModelsPage.openedFrom` just before
 it navigates, when the model serves it; otherwise its first task), unless the job's current choice can't run, when
-Use <name> (choose it for the job) stays the primary (step 8 below). Escape closes the sheet alone (its default
+Use <name> (choose it for the job) stays the primary (step 8 below). An entry turned on from its own card is on, not
+chosen: when a job it serves can't run its own choice, the first such job is offered it ("Look-alikes uses DINOv3 small,
+which can't run here. Use BioCLIP 2 for Look-alikes now?", `useForJob`; `capability-select`), and otherwise the jobs keep
+their models (contract/AGENTS.md "On is not chosen"). Escape closes the sheet alone (its default
 prevented, so the Models dialog's cancel never follows) and focus goes back to the press that opened it.
 
 Actions and card Try share workspace admission and owned execution. Their origins bind the initiating Project,
@@ -528,6 +610,8 @@ anything automatically. A corrected retry keeps the initiating saved input.
 Startup notices distinguish initial connection, connected-but-waiting status and observed
 interruption. A missing first health message does not establish that Hooke is stopped.
 Automatic reconnect keeps drafts; uncertain work must be checked in Activity before retry.
+A request refused before socket send names the workspace connection, says the action was not sent,
+and asks the person to retry after reconnection. It is never queued for automatic replay.
 
 Accepted scientific array revisions expose **How these changes were made**: the exact original
 revision and producing scientific history, opened as saved Data without executing code. History
@@ -621,6 +705,9 @@ settles. Restoration never reopens a locally dismissed window. Explicit accepted
 native restore raises its shell; stale callbacks cannot move a newer Project.
 The specimen shell has its own stack group because it is a sibling of the fixed
 artifacts stacking context; its order must never be reindexed with child windows.
+The details card (`#description`) goes with the specimen it describes: while the specimen was pressed last, which is
+how the card opens, it is in front of the artifacts' windows and a floated specimen; after a press on another window,
+level with the specimen and later in the stage, so never behind it (`workspace-views.css`).
 
 Unrun Python drafts use browser-local recovery, scoped to the Project, exact
 scientific resource revision and placement, with separate writer identities.
@@ -947,7 +1034,28 @@ does not run work. The composer gives context (its chip line), typing (the field
 Talk, Send) separate rows, so a long Project/input label cannot collapse the input.
 
 Talk resumes both audio contexts within the user gesture and connects the capture
-worklet through a silent output. Listening requires a captured microphone chunk
+worklet through a silent output. Its microphone (`mic-choice.ts`; Will, 3 Nov: the Mac's own, never the iPhone unless
+picked, with a remembered picker):
+- **The choice:** `chooseMicrophone` takes the saved pick if it is here (by id, else by label), else the system default
+  when it is a real microphone (a headset, AirPods or a USB microphone the Mac switched to), else the Mac's own (also
+  in other languages), else any input that is not a phone, a capture card or a loopback. Never a phone unless it is
+  the pick. A phone is any label with iPhone or iPad (no word break: "iPhoneWild Microphone"), or the bridge's own
+  phone under any name: the camera menu reads the continuity source's device from the bridge's `/api/health`
+  ("iPhoneWild Camera") and its microphone is the same name with Microphone.
+- **Chosen before it is opened:** `openMicrophone` lists the devices first and opens the choice by its id
+  (`deviceId: {exact}`), so the iPhone's microphone is never opened while the phone is the camera. With no labels yet
+  (a first run, before permission), it opens the saved pick's id if there is one, else the default, reads its label,
+  and stops a phone at once before opening the choice. Only a phone left: nothing is opened, and Talk says why
+  (`ONLY_PHONE`). Record's microphone (`recorder.ts`) uses the same `openMicrophone`.
+- **Mid-Talk:** a `devicechange`, a new pick or the track ending chooses again; a different choice is opened and
+  swapped in on the WebRTC sender (`replaceTrack`) and in the capture graph, so the conversation goes on. Nothing usable
+  after the open one ended: "The microphone disconnected".
+- **The picker** (`mic-picker.ts`), as Microphone in the camera menu (`phonepanel.ts`, under Source) and in the
+  microphone card (shown there once the inputs have names): Automatic (named by what Talk would choose), then each
+  input, the bridge's phone as "iPhone (camera)"; a pick that is unplugged stays shown as not connected. The pick is
+  kept in localStorage as `talk-mic` (`{id, label}`, every access tried), and a Talk in progress switches to it.
+
+Listening requires a captured microphone chunk
 and provider acknowledgement; the model-name announcement is not readiness.
 Pending permission, connection timeout, capture stalls and blocked playback have
 actionable states. End releases the session without cancelling delegated work.
@@ -981,6 +1089,126 @@ Only audible output clears the no-response watchdog, and speaking tracks audible
 buffers separately from continuous silence. Researcher cards link to their owning
 Project's Activity and explicitly say No recent update after 30 seconds without a
 reported step; that is an observation, not a claim that work stopped.
+
+### Hold to talk and marks (the one-brain voice, Part 2.5)
+
+The one-brain voice (`gpt-realtime-2.1`, `voice.ts` `PARTNER_VOICE`) hears, sees and acts in one model; GPT-Live keeps
+everything above. It talks over WebRTC only, whatever the saved Voice link. Its own messages share `/ws/voice`
+(`protocol.ts` `PartnerMessage` and `PartnerCommand`; the server is `services/orchestrator/voice/`).
+
+- **Hold to talk** (`talk.ts` `TalkHold`): when the session says `talk: "hold"` (before connecting: the Voice is the one
+  brain and TALK is not `open`), each turn is held. The talk key is a Behaviour setting (`talk_key`): Control+Option
+  (the default; it is VoiceOver's modifier, so with VoiceOver on choose Right Option) or Right Option held alone.
+  Keys are read on the window in the capture phase, so the hold works while a text field has focus. Auto-repeat is
+  ignored. Escape while held drops the turn and closes nothing else. Another key pressed during the hold (a VoiceOver
+  command, Option+e) is a chord and cancels it. A tap shorter than 250 ms cancels too, which stops the voice without
+  asking anything. Losing the window counts as a release. Holding Talk (pointer down to up) does the same as the key.
+  In hold mode a click on Talk only connects, End Talk (`.voice-session-end`) ends the conversation, and Mute is hidden.
+  With Talk off, the key connects it only once held alone for 300 ms (`ARM_MS`; `TalkTurns`), so a VoiceOver command
+  never opens the microphone or a paid call, and a chord or Escape after that drops the connection the key started.
+  The Talk button, an explicit press, connects at once. The turn starts if the key is still held once Talk is live. While a
+  turn is held, Talk has `data-holding` and a listening ring (`.talk-hold-ring`, `marks.css`) shows at the bottom of
+  the window, its halo following the microphone level.
+- **A turn**: pressing sends `{type:"talk",down:true,n}` and the window as it is at that press
+  (`{type:"snapshot",id:"talk-<n>"}`, `partner.ts` `windowSnapshot`; its pictures are copied in the press's task). Releasing sends `down:false`; Escape, a tap or a
+  chord sends `cancel:true`. The microphone track is on only while a turn is held, and for 300 ms after a release
+  (`MIC_TAIL_MS`) so the last word still reaches the model before the server commits.
+- **Barge-in**: every press mutes the voice's audio element at once, in the same task as the key, and clears the
+  marks; the server cancels the reply. The audio comes back at the later of the release and 400 ms after the press
+  (`BARGE_MIN_MS`). Talk has `data-output="muted"` meanwhile. Muted output never counts as Speaking.
+- **The window snapshot** is a granted tab share's newest frame (`WorkspaceSession.shareSnapshot`), else
+  `captureWindow` (`screen.ts`), at most 1280 px. It never holds up the live view. The pictures are copied with
+  `createImageBitmap` in the asking task, the text is read in later tasks of at most `SLICE_MS` (6 ms) each, and the
+  paint and JPEG encode run in `capture-worker.ts` (`window-paint.ts`, the bitmaps moved, not copied). A browser whose
+  workers have no canvas paints here in the same short steps (`paintInSteps`). Measured in Chromium with
+  `capture.fixture.html` (a full-window canvas redrawn every frame, a 200-row table): the worst single task is 3 ms
+  over 10 captures including the first, and frame gaps match idle. Encoding on the main thread had cost 4-7 ms
+  warm and 12-32 ms on a page's first capture. A composed window fills each window and panel with its background,
+  in paint order (z-index, then page order), and draws its pictures inside it. It writes each frame's title (its
+  title bar, else its heading, with its `data-screen-title`), the Tab names, the table rows in view cell by cell
+  (60 rows, 12 cells at most) and headings, as text at their places. Text reading stops after 70 ms of it.
+  `snapshot-request` (act, then look) is answered the same way, as soon as it is encoded. A capture that fails says so
+  (`error`) instead of leaving the server to wait. Images from another origin are drawn as their outline.
+- **A dropped connection** (a Wi-Fi drop: the peer `failed`, or `disconnected` for 3 s) is offered again, not ended:
+  status "Reconnecting…", a new peer on the same microphone track and audio element sends
+  `{type:"offer",sdp,id:"rc-<n>"}`, again every 3.5 s while none answers and connects. The answer is applied only when
+  its `data.id` names the offer waiting (a late answer to an older one never lands on the newer). After 10 s Talk
+  ends with a plain message and a Talk again button (`.voice-session-retry`).
+- **The voice's speaking** goes to the server as it changes: `{type:"voice-phase",phase:"speaking"|"listening",at}`,
+  the studio's own measure of the output (its sideband may not hear the output buffer).
+- **Alive and available** (`voice-presence.ts`, `voice-mark.ts`, `voice-presence.css`; W3, the live-partner spec 4.8
+  horizontal 2; Will, 29 Oct: "it just paused. No indication anywhere the LIVE model was thinking or working"). The
+  voice's state is the server's `voice-state` (`services/orchestrator/voice/presence.py`: listening, heard, thinking,
+  speaking, working with its hand-offs and jobs, idle, off), as chat's `thinking` is; only the user's own key held is
+  shown here first. Hooke's work in flight is counted from one list, the strip over the composer (`FlightStrip`: the
+  hand-off rows, this Project's researchers at work, and the server's own list deduplicated by key, `flightEntries`), so
+  "Working · 2" is what that strip and the Working strip list. It shows beside Talk (the state mark and the status line:
+  "Thinking", "Speaking · 1 working", "Hooke is working · 2", else how to talk), in the Assistant header by its title (a
+  chip: "Thinking", "Working · 2", "Live"), and, while Talk is on and the Assistant is closed, as the presence pill first
+  in the Working strip ("Hooke · thinking"; no ×; a click opens the Assistant). The mark is the accent dot with the heard
+  cue's halo (listening, heard, a ring leaving it while thinking, breathing while speaking), the gold lit cell while Hooke
+  works, a still dot while live. Talk's level dot turns gold while Hooke works. A voice that sends no state (GPT-Live) is
+  shown from its own events (processing, speaking, a tool call to its result), never a timer: the 20 s `data-working`
+  timer is gone. `document.body` carries `data-voice-state` and `data-voice-working` (what is shown, for the journeys'
+  Alive line). A voice session's Activity line (`voice/diagnostics.py`) stays in Activity and is never a loading pill
+  (`isVoiceSession`). `voice-presence.fixture.html?state=thinking|speaking|working|closed|connect` shows them (fixture only).
+- **Talk never holds the user back** (`session-view.ts` `switchBlock`; Will, 2026-10-29: HeyClicky never blocks the
+  user). With either voice on, the user may switch Projects and change the input, and so may the voice.
+  - What still holds a switch back: no connection, a document that must be saved first, a recording.
+  - Both voices follow the open Project. The server injects the new Project's recap into the open voice
+    (`App._session_event`). The one brain also refreshes its brief and clears its marks (`Partner.project_changed`;
+    the studio clears its marks on `session-cleared` too). Each tool takes a fresh pin of this studio's report.
+  - Before this, with Talk on, the user was told "End voice before switching projects / changing the input".
+  - A Project the voice itself opened had its Tab input refused, so its Tabs said "Not opened" and the studio kept
+    reporting the Project left. Every show_measurements, tabs and present-close then failed for the rest of Talk
+    ("the studio that asked is not showing this Project's Tabs"; bench think-broad-1).
+- **Hands: the partner cursor and takeover** (`drive.ts`, `drive.css`; the live-partner spec 4.2 and decision 2; the wire
+  is docs/architecture/on-screen.md "Hands: the partner's drive").
+  - **The cursor.** Before each intent runs, the server sends `drive` (its id, the control `version`, and an intent with
+    a kind, a target in the marks grammar or `control:<element id>`, and a 2–4 word caption). A pointer drawn inside
+    Hooke's window moves there, eased over 320 ms, with the caption beside it. Things on the picture are ringed
+    instead (`defaultStyle`).
+    - It never moves the Mac's pointer and never takes a click: it is one fixed layer moved by transforms.
+    - `drive-shown` answers once it arrives with the target's rect, or at once with `ok:false` and why (marks' values,
+      plus `stale` for a cue planned before the user took control back).
+    - It follows its target each frame.
+    - `drive-end` shows a tick (verified) or a cross (failed) for a moment, then fades; uncertain and running just fade.
+  - **Takeover.** While `control` says the partner has it, the user takes control back in the same task as their
+    input: their own pointer moving at least 3 px over the window, Escape (which then closes nothing else), or the talk
+    key or button. The cursor stops and fades, and `takeover` goes to the server with the version the studio last saw.
+    The server raises the version, drops everything queued and acknowledges with `control` (`ack`).
+    - Measured in Chromium (`drive.fixture.html`, with real pointer, key and click input, and a worker standing in
+      for the server): input to cursor stopped at most 18 ms; input to the server's acknowledgement 3–18 ms.
+  - **The verifier's report.** Within the existing screen check, the report carries what each intent is checked
+    against (`screen.ts` `verifierLegacy`, bounded as `workspace_observation._legacy` checks):
+    - the Project's open Tabs in strip order with the one in front (`workspace.tabs`);
+    - the outlines drawn now with their kind (`drawn`, on the outlines item);
+    - the layer's members and how many are drawn (`members`);
+    - already there: the selection's ids, and the magnifier's outline and zoom level.
+    - Intents bind to the report's `seq`.
+- **Marks** (`marks.ts`): `{type:"marks"}` draws on one full-window SVG (`svg#voice-marks`, `pointer-events: none`, above
+  the workspace) and answers `marks-shown` with each target's rect, or why it was not drawn (`not-found`, `out-of-view`,
+  `ambiguous`, `hidden`, `bad-target`). Targets are Hooke's own ids: `outline:<id>`
+  (`View.objectCanvasBox`, only while `objectInView`), `member:<population>:<member>` (`View.memberCanvasBox`, the
+  shown population's verified members), `window:<presentationId>`, `document:<placementId>`, `tab:<id or exact
+  title>` (two Tabs of that title are ambiguous), `researcher:<number or rid>` (the Researchers board row, else its
+  card, else its chat card; numbers within this Project), and `panel:<name>` (`SCREEN_PANELS`, `live`,
+  `workspace-tabs`). The last is `frame` with a normalised `region` or `polygon` of the eyepiece crop the model saw:
+  the message's `frame: {id, crop}`, else `fovCrop` of the frame now. It is mapped through the same
+  source-to-canvas transform as the outlines and moves with the slide from that frame (`View.frameOffset`,
+  `sourcePointsOnCanvas`). It is not placed after a re-find, or once it leaves the eyepiece.
+  Every target is found again each animation frame, so a mark follows its outline or window, and one that goes out
+  of view is not drawn until it is back. A mark is a dashed, slightly rough rounded box (or the polygon), an arrow
+  coming in from the side with room, or an underline, in `--mm-accent` over a dark casing. It draws in over 320 ms
+  and fades over 220 ms; with reduced motion it simply appears and goes. Its roughness is fixed per mark, so it
+  never wobbles. Each mark is a `<g class="voice-mark">` with `data-mark-id`, `data-target`, `data-style` and
+  `data-rect` (its target's rect now, for the bench). A new set replaces the last. Marks stay while the voice speaks
+  and go 1.5 s after it stops (`until: "speech-end"`), or after `until` ms. A set the voice never speaks over goes
+  after 8 s, and nothing stays past 60 s. `marks-clear`, a press, and the end of Talk clear them too.
+  `marks.fixture.html` shows every style over plain elements (fixture only).
+- **A renewed call** (`{type:"reoffer",id}`, the 60-minute limit or a provider error): a new peer connection on the
+  same microphone track and audio element sends `{type:"offer",sdp,id}`. The old connection is ignored from then and
+  closed once the new answer is applied, so the conversation and Talk's state carry on.
 
 When the selected camera has no picture, the live canvas retires its previous frame.
 Retained result windows remain visible and unchanged. The empty-camera visibility
@@ -1039,14 +1267,15 @@ Project/Tab changes or cancellation during the handoff refuse late opening. Once
 opened, the result owns its own lifetime; closing its comparison does not close it.
 
 Native folder selection v2 keeps its immutable snapshot on the Mac's private disk.
-`scientific-folder-native` reads one bounded chunk only after the previous upload is
-acknowledged, through the shared selected-folder intake; it never accumulates the
+`scientific-folder-native` and individual files over 64 MiB use `scientific-chunk-upload`,
+reading one bounded chunk only after the previous upload is acknowledged through the shared source intake; it never accumulates the
 whole native snapshot in browser arrays. The import sheet shows transferred bytes,
 then verification, and Stop releases its native lease and server staging. An uncertain
 finish resolves the original Project/request acceptance before permitting another
 selection, including drag/drop; failed recovery exposes Check import outcome and
-keeps that identity. Older native v1 selections and ordinary browser file/folder
-imports retain their 64 MiB Blob path. The native storage ceiling is not evidence
+keeps that identity. A browser File uses one 1 MiB slice at a time, up to the 64 GiB
+retained-file ceiling subject to disk space. Older native v1 selections, browser folders,
+stacks, web imports and small-file requests retain their 64 MiB path. The storage ceiling is not evidence
 that a reader supports that size or that large-data runtime qualification passed.
 
 Reader reference review displays exact input identities and expected/actual retained JSON without inventing
@@ -1161,15 +1390,21 @@ New study keeps its Save/Cancel footer outside the scrolling form body.
 The Tab row holds only Tabs (Will, 2026-10-23). Every Tab has one shape: a researcher's or Study's Tab is
 the same height, corner and selected fill as a work Tab, its state its lit cell and its tooltip, its × inside.
 The row's controls are "+", a menu: New Tab (⌘T, through the Tab command, so an open researcher Tab is
-left first), New note (disabled when no work Tab is active), New researcher, New study…; and ⌄, All Tabs (step 2 below). New researcher opens a researcher Tab with an
-empty one-column workspace; the Stage bar above it says New researcher, with the way back. Its Start sends "Start a researcher to …" to the Assistant as the person's own request
-(the server starts researchers only on the user's words), so it also shows in the conversation. The Tab
-follows that request's real outcome through `hooke-ask-sent`/`hooke-ask-settled` (main.ts): a refused or
-failed request is said at once with the words kept, and so is an accepted request whose answer's start_researcher
-was refused (`refused` on `hooke-ask-settled`: a missing key, the cap; its own words); an accepted one waits for the
-new researcher, which takes the Tab over, and says plainly if none has started after 90 seconds. It never claims a researcher
-started. With no Project open, the launcher shows the most recent Project first, up to seven more recent
-ones and New project; thumbnails are 192 px wide, so pictures stay near that size.
+left first), New note (disabled when no work Tab is active), Background research, Plan a Study, and ⌄ for All Tabs.
+Project overview puts Ask or talk, Background research and Plan a Study first. An optional page
+without content sits behind Add a Project page. Opening another research page dismisses the floating
+Assistant. Opening it again is always explicit.
+
+Background research opens one question in a Tab. `researcher-request.ts` owns this window's drafts by
+Project, including a question brought from the empty Stage. Request research uses the Assistant's
+normal Ask admission and returns its client id directly. A blocked model is explained before sending.
+`researcher-draft.ts` joins the matching reply's successful start step to the Project's actual row by
+researcher id, or by the server request id when no output id exists. Either can arrive first. An
+unrelated row cannot replace the draft. Only a person still looking at that draft follows its new Tab.
+Refusal keeps the words. A clarification, disconnect or 90-second timeout offers a way to check the
+conversation or Researchers, without automatic resubmission. A late receipt and matching
+row can still resolve the original brief in this window until it is edited or replaced.
+The shared investigation launcher shows the three most recently used Projects, with up to five more under the disclosure.
 
 The whole-app usability audit (2026-10-23/24, ledger `docs/design/2026-10-23-part1-uiux-pass/audit.md`) settled these:
 - **Tabs.** `WorkspaceResearchTabs` owns every Tab that is a view rather than a saved Tab (`study:<id>`, the
@@ -1278,19 +1513,18 @@ The whole-app usability audit (2026-10-23/24, ledger `docs/design/2026-10-23-par
   The item is Data's own entry when it has that exact revision, else the entry the server sent (Data refreshes
   after); a `close` closes the side reader while it shows that item. Done is the screen report showing it
   (orchestrator/data_reader.py).
-- **First launch.** A fresh profile opens the server's current Project on its empty Stage (`session-home.ts`); `firstRun`
-  (no stored Tabs, no Project with an input or result) shows Welcome to Hooke only while no Project Tab is open. Both
-  carry the **small-models offer** under their ways in (`starter-models.ts`; Will, 2026-10-26), and Models carries it
+- **First launch and New Project.** First launch and New Project share a modal investigation sheet with the Library backdrop. Its header stays visible while its contents scroll. When opened over a Project, closing it returns to that Project. Choosing a file or Library asset starts its Project after selection. Dismissing a picker or preview leaves the prior Project alone. The guided example uses its existing local-only path. Connect your microscope reads the installed scope bridge only after selection, distinguishes demo from hardware, and opens a Project without issuing an instrument action. Remote instrument previews never book time. Research links open an editable, cited brief; the accepted brief belongs to the new Project and reopens in Overview. A launcher conversation can follow the selected Project only after it opens.
+  The launcher and the empty Stage carry the small-models offer (`starter-models.ts`); Models carries it
   as one row at the top until answered: "Add a few small models?", rows in the wire's own words and sizes (Bright
   objects Included; EdgeTAM and DINOv2 small ticked; InstanSeg with its own software and Cellpose-SAM, non-commercial,
   unticked; an entry the edition excludes is left out), the models folder with its free space and Show in Finder, where
   they come from, **Download <size>** (following the ticks) and **Not now**. What is ticked follows one rule read from
   the wire: the default of a role that powers a capability whose actor is `auto`, open licence tier, no install, under
   100 MB. Download keeps the answer and uses `model-download` (or `model-turn-on` for an entry with its own software) in
-  the one queue, the rows then showing measured progress with the lit cell, then "Downloaded · not checked" until
-  Hooke's own check has passed here and Ready after (one meaning of Ready: Models' sections, `run-spec.ts`
-  `runnableWords`, which the offer, Tools, the settings picker, a download's pill and a status in words all say; a run of
-  yours is not that check); Not now collapses to "No models
+  the one queue, the rows then showing measured progress with the lit cell, then "Downloaded · not checked yet" (the
+  green outline: it can run) until Hooke's own check has passed here or a run of it worked here, and Ready after (one
+  meaning of Ready: Models' sections, `run-spec.ts` `runnableWords`, which the offer, Tools, the settings picker, a
+  download's pill and a status in words all say); Not now collapses to "No models
   downloaded. Models has them whenever you want them." The answer is the server's (`onboarding-models`,
   `onboarding/models.json` in the data home), so no place asks again. Choosing the folder is a separate ticket: no
   Change button until a real setting exists. The key note (`setup-note.ts`) waits until something that needs the key was asked
@@ -1359,7 +1593,10 @@ The workspace feel (plan of 2026-10-24, target `design/workspace-feel/`) is buil
   Tab report lists researcher and Study Tabs (`research`), which it can show or close. The Stage bar (`stageSlots`) is
   on every Tab: on a work Tab the specimen's name, its credit quieter and its picture (`specimenLabel`), with Float or
   Fill and Hide (the floating specimen keeps its own bar; the full one has none), or "Specimen hidden" with Show as
-  backdrop; on a researcher's, Study's or draft's page its bar (back to the work Tab, what it works on with its state
+  backdrop (one `setSpecimen` for these, the Assistant's `tabs specimen` too; a new Tab's specimen floats small in the
+  Stage's lower-left corner, `floatingSpecimen`, where Float puts it; `specimenReport` says each Tab's for the screen
+  report, docs/architecture/on-screen.md "A Tab's specimen"); on a researcher's, Study's or draft's page its bar (back
+  to the work Tab, what it works on with its state
   words, Stop while it can be stopped; step 7 below); on the right the camera, Record and the Assistant. The specimen is
   named once: with a picture or recording on the Stage, the camera control says only the camera ("No camera", its
   device, else Camera; `CameraFacts.named`), with its menu and its title naming the specimen. When the bar runs short
@@ -1410,7 +1647,7 @@ The workspace feel (plan of 2026-10-24, target `design/workspace-feel/`) is buil
   count of entries that need you; Tools the lit cell while a run works and a dot while a run page is parked. Rail and
   content always agree (`renderRailCurrent`): the place the drawer or the Data window shows, Tools under a tool page,
   none under an inspector. The drawer and the Data window are one column beside the rail with one 52 px header each
-  (`.mm-dhead`: a 15 px title, at most one action, ×): "+ New" in Researchers (New researcher, New study…), Add model or
+  (`.mm-dhead`: a 15 px title, at most one action, ×): "+ New" in Researchers (Background research, Plan a Study), Add model or
   tool in Tools; Data's header holds its two doors Contents | Activity as quiet tabs and a ⋯ with the imports. The
   column is 340 px at 1200 px and wider and 320 px below (`leftColumnWidth`) until the person drags its edge (320 to
   720 px; a dragged width wins, saved as `panelSizing` 6). It sits beside the Stage while the Stage keeps 320 px beside
@@ -1438,7 +1675,7 @@ The workspace feel (plan of 2026-10-24, target `design/workspace-feel/`) is buil
   ("Made a report, a table and outlines ›", "… and 3 sources"; `madeWords`, one thing per Data row, a presentation only
   once it is made, from Data's index: nothing when it has made nothing yet, nor for one working in another Project),
   which opens Data filtered to it (ticket 66, D4); from eight researchers a search and ticks for Stop selected. With
-  nothing to list: "No researchers yet. Ask the Assistant, or start one." and "+ New researcher". An
+  nothing to list: "No researchers yet. Review a question to get started." and "+ Background research". An
   answer's Not now, an empty place's one action and a card's Show page are the mock's secondary button (a hairline, the
   raised fill, a top highlight), so beside a primary the pair reads as one primary and one secondary. Data's
   rows, the Inputs drawer and Activity's lines use the same anatomy. The rings are gone (`setRing` is
@@ -1485,9 +1722,10 @@ The workspace feel (plan of 2026-10-24, target `design/workspace-feel/`) is buil
   note: EdgeTAM automatic masks is not "Outlines what you click"); **On**, one row per declared data input (the
   Stage's picture with the specimen's thumbnail, a saved input behind its Change, a volume, each typed port, the
   selected outline a task needs, a click task's clicks); **With**, the chosen model as a card with its lit cell, whole
-  name and where it runs (a Not checked model adds "not checked on this Mac yet", and "ran here · its check not run yet"
-  once this page ran it without a failure: Hooke's own check, one run on the public example, is a record a run of yours
-  does not make, contract/AGENTS.md; its tooltip says so), whose Change opens the models in place (Models' sections, Not on this Mac folded; each row a
+  name and where it runs (a model Ready, not checked yet adds "not checked on this Mac yet", and "ran here" once this
+  page ran it without a failure: the server keeps that run as its real use, observed.py "use", so the next Models page
+  says Working here; a click task still leads with Check it here while Hooke's own check has not passed, since a click
+  trial needs it), whose Change opens the models in place (Models' sections, Not on this Mac folded; each row a
   lit cell, the whole name in up to two lines, what it does here, at most one action under the name; a step nobody can
   press here says its reason, "Made from your corrections", and is not picked; a step only the person can take, their
   key or a licence, is the needs cell wherever its section is); a cloud model says where the picture goes ("Sends this
@@ -1587,6 +1825,39 @@ The workspace feel (plan of 2026-10-24, target `design/workspace-feel/`) is buil
   each. While the answer is written the cards sit under the slot; then under the answer ("Sure." then the cards). No
   card for a manual start, another conversation or session, or a quick lookup. "Show it" goes through
   `openStudyResearch` too. A new answer and a card rise in once (`[data-arrived]`, 200 ms; reduced motion none).
+  **An experiment's card** (`experiment-card.ts`, `experiment-card.css`; Part 2.5 W5, `orchestrator/experiments.py`):
+  the server's `experiment` record drawn under the answer of the request that planned it (the request id on its steps;
+  one whose request is not in the log stays under the line it arrived after): its lit cell (needs you while it is a
+  plan, working, ready, attention), "Experiment 1 · Cellpose-SAM vs micro-sam (light microscopy)", its state in the
+  server's words ("Planned · runs on your yes", "Running · Frame 2 of 5: micro-sam (light microscopy) cells; 3 of 10
+  model runs done", "Done · its results are in a Tab of their own", "Didn't finish · <why>"), the plan's steps and cost
+  while it is a plan, and its actions: Run it (the column's primary button; sends the plan's version the card shows,
+  `{type:'experiment', action:'run', id, version}`), Change… (the composer, ready for the user's words), Stop while it
+  runs, Open results once it landed. Nothing on it is the studio's own: a plan changed since it was drawn is refused by
+  the server. `experiments` (the open Project's, on connect and on a Project switch) and `experiment` messages keep it.
+  The Data reader draws its results document with its `byline`, each section's `figure` (one of the entry's pictures)
+  and `table` (data-reader.ts `readerDocument`).
+  A design's Study plan run (`kind` "steps", orchestrator/plan_runs.py) keeps its steps on the card while it runs, each
+  marked done (ticked, quiet), now (the card's own text) or next (`stepStates`), says "step N of M", and while it waits
+  on the user's own step shows it ("Your step: ...") with Done (the `experiment` command's `continue`, a press of the
+  user's own, as their spoken "done") beside Stop.
+  **Work in flight while you keep talking** (`handoffs.ts`, `handoffs.css`; Will, 29 Oct: two things ran and nothing
+  said so). Each request the voice hands to Hooke's brain (`do_in_hooke`; a server `handoff` line, filed with its
+  conversation under one `lineId`, so a later state replaces it and a replay shows its last) is one row under the voice
+  line that started it (the voice's next words start below it): its lit cell, its title (the voice's few plain words,
+  else the request's), then "Hooke is working · 0:07", "Still working" past the voice's 12 s, and it settles into
+  "Done · <the brain's answer>", "Started · <it>" when it started a researcher (whose card sits under it), "Couldn't
+  confirm · <what was asked>, it may not have happened" when its step's own receipt says the change was never seen on
+  screen (never "Didn't work", kept for a real failure and its reason), "Didn't work · <why>", or "Not known" when no
+  result was recorded. A step the brain left running settles the row from that step's own late receipt. A tap opens
+  what was asked, the steps in Activity's words and Open in Activity. A later step the user asked for ("then put it in
+  Stoma Reference") is a line on the row ("Then, after Researcher 2: …", then its outcome); done, it is a row of its own
+  ("After Researcher 2"). The slim strip right over the composer (`FlightStrip`) shows only while something runs: "2
+  working · Reference photo of a stoma · A new Tab", with this Project's researchers at work and a waiting later step
+  after its researcher ("then: …", quieter, not counted); each entry scrolls to its row or card and marks it. States
+  are the server's (ADR 0006). `chat.fixture.html?state=handoffs|handoffs-landed` shows them. The Working strip under the
+  Stage has a pill for each hand-off and think job in flight too (`flightPills`, from the same list; researchers keep the
+  shelf's), and a voice hand-off's `thinking` (channel "voice") is its row's, never the typed slot's.
   **Scrolling that respects reading** (`chat-scroll.ts` `ChatFollow`): your own send follows (`sent()` from `ask`, and
   your words arriving); while following, the end stays in view as lines are drawn and, through the injected
   ResizeObserver, as they grow. A reader who scrolled up stays put: the log has `overflow-anchor: none` and keeps the
@@ -1600,10 +1871,14 @@ The workspace feel (plan of 2026-10-24, target `design/workspace-feel/`) is buil
   lines to eight; Enter sends, Shift+Enter a new line, never while an input method composes; words put there by code,
   such as Help's Ask the Assistant or a researcher draft, go through `composer.set` so Send follows them; your bubble
   keeps the lines you wrote); then + (Choose from Data…,
-  Open a picture or video…: the workspace's own routes, `setComposerAttach`), the Assistant's model chip (Seeing's
-  model, "Gemini 3.8 Flash ▾", opening the Models defaults picker, `SettingsPicker.openFrom`, over everything, 6 px
-  above the chip with its right edge on the composer's; a chosen model without its key adds "needs a key" in the
-  attention colour, from its readiness, so the first question is not how the person finds out), Talk (its microphone and word, every voice state kept; its live status, Mute and Activity at the composer's
+  Open a picture or video…: the workspace's own routes, `setComposerAttach`), the Assistant's model chip (the models
+  that answer a typed question, `assistantChip`: Quick decisions answers first from the workspace notes, so the chip
+  names it with a muted "+1" for Seeing, "Gemini 3.8 Flash +1 ▾", and its tooltip names both in full; Seeing alone when
+  Quick decisions is off, cannot run, or is the same model; the chip once named Seeing only while Quick decisions
+  answered, the 5 Nov 2026 Beta readiness audit. It opens the Models defaults picker, `SettingsPicker.openFrom`, over
+  everything, 6 px above the chip with its right edge on the composer's; a Seeing model without its key is the one
+  named, with "needs a key" in the attention colour, from its readiness, so the first question is not how the person
+  finds out), Talk (its microphone and word, every voice state kept; its live status, Mute and Activity at the composer's
   head) and Send (grey with nothing to send or while the request is answered, blue with words). No stop: no command
   cancels an answer being written. The composer stays in the Assistant panel at every width (the old phone layout's
   fixed composer is gone). `chat.fixture.html` shows the states over synthetic messages (fixture only).
@@ -1690,7 +1965,9 @@ The workspace feel (plan of 2026-10-24, target `design/workspace-feel/`) is buil
   dropped by a capture, so nothing is lost; an old "Go to results" notice of one opens the researcher's own Tab.
 - **Models and Add model or tool (step 8).** Models (`modelspage.ts`, the mock's `modelsSheet()`) is one grid of one card
   shape a section, and its sections are run-spec.ts's `modelSection`, the ones Tools By model and a task's model list
-  use: Needs you, Ready (face on or obtained, the one meaning of Ready), Not checked, Can be set up, then Not on this Mac
+  use: Needs you, Ready (face on or obtained, the one meaning of Ready: Hooke's own check passed, or a real use of it
+  worked here, which the card says as Working here · last ran 14:02), Ready, not checked yet (it can run and nothing of
+  it is recorded: the green outline, never grey; Will 2026-10-29), Can be set up, then Not on this Mac
   folded; so the summary, the side's counts (`workspace-study-surfaces.ts`: a card's `data-section`, never its words;
   where it runs by `data-runs`) and Tools agree exactly, and a section with nothing in it is not listed on the side. The
   sheet: a 60 px header (Models; **Add model or tool**, which opens the three ways in, through `hooke-models-add`; the
@@ -1698,12 +1975,13 @@ The workspace feel (plan of 2026-10-24, target `design/workspace-feel/`) is buil
   where-it-runs chips, the grid (220 px columns, 200 px rows). **The card** (`card`, its look and verb from
   model-status.ts `cardLook`, tested in `model-status.test.ts`): its lit cell and name, what it is and where it runs
   ("Model, on this Mac", "Cloud model, Google", "Built-in method"), what it does in two lines, one facts line ("On this
-  Mac · free", "413 MB · free", "Your Google key", "Your choice for find all like this", "Needs Fiji · free", or a setup's
+  Mac · free", "413 MB · free", "Your Google key", "Working here · last ran 14:02" with the cell's Working here for one a
+  real use showed working, "Your choice for find all like this", "Needs Fiji · free", or a setup's
   own words while it works; the face's words are its tooltip), one action at the bottom; a click anywhere on it opens
   its Details beside the grid (`model-card-hit`, 360 px pane). No step lists, terms or status pills on a card: they are
   in its setup sheet and Details. **One verb per state:** Use it here (ready and serving a task here: `useModel` through
   `hooke-use-model`; a ready entry that serves none, and every data entry, says "Used by the Assistant and researchers"
-  with no button), Check it here (Not checked: its sheet), Download 413 MB (started in place; the card then fills from
+  with no button), Check it here (Ready, not checked yet: its sheet), Download 413 MB (started in place; the card then fills from
   the server's measured bytes, "Downloading · 42%" with its setup cell and Cancel; a stopped download says where it
   stopped and offers Retry and Details), Add key and Accept licence (the person's step, on the button; the cell is its
   section's: blue only in Needs you, the grey outline in Can be set up, as Tools By model draws the same row), Turn on, Set up
@@ -1718,9 +1996,9 @@ The workspace feel (plan of 2026-10-24, target `design/workspace-feel/`) is buil
   Needs you cards is gone (the needs cell says it). **Details** (the mock's `modelDetail()`): its name and a 28 px ×
   ("Close details"), what it is and does, then **Tasks**, one row per task a person runs here (by name, once), each with
   Try it on <specimen> where it can run (`served`, `specimen`: actions-panel.ts `served` and `stageName`, wired in
-  main.ts), which opens that task's run page with it chosen (`useModel(model, task)`), so a Not checked model is one press
-  from use; a Not checked model's Tasks are followed by what that means (`tool-check-note`: Hooke's own check is not
-  recorded on this Mac; trying it on your picture does not record it, Check it here in its setup does); then Size, Licence (its short name) and Pictures. A candidate's Prepare for review stays in view; everything
+  main.ts), which opens that task's run page with it chosen (`useModel(model, task)`), so a model Ready, not checked yet
+  is one press from use; its Tasks are followed by what that means (`tool-check-note`: no run of it here is recorded
+  yet; once one works it shows as working here; Check it here in its setup runs Hooke's own check); then Size, Licence (its short name) and Pictures. A candidate's Prepare for review stays in view; everything
   else (every capability, the Assistant's too, demonstrations, trial and setup controls, alternatives, facts and files,
   versions, updates, Turn off, Remove, Share, Report) is under a closed "More about this model" (How to install opens it).
   Its check line says its time as people read it ("works · Oct 28, 2:46 am · 1700 ms", `readableTime`), never ISO. Its
@@ -1766,3 +2044,239 @@ saved documents can open with Camera unavailable. No observation remains an expl
 opening failure with Retry. The same boundary rechecks Project, recording, voice and
 active-run guards after waiting, and never converts a genuine source-selection refusal
 into camera absence. Retained recording selection does not wait for camera health.
+
+The Workflows page is a lazy React island with a personal library and Project-owned run history. Exact input revisions and pinned settings are frozen on Start. Its catalog capability form uses the same one-step workflow path; missing runtimes remain unavailable. Hidden Project editors retain unsaved drafts. Results open through the existing retained scientific-document surface.
+Reviewed file-capability catalog cards link to `#workflows?capability=<id>` and that capability's exact-file form; they do not offer a live-picture action. Current readiness comes from the workflow descriptor. The Study rail uses the same named-input keys, keeps unchanged retry identities and links to retained runs with explicit interrupted/unstarted execution observations.
+
+Local Study setup reuses the retained Study Tab: `study-local-researcher.ts` admits the existing
+configured researcher with an explicit allowance and a stable request, and `study-workflows.ts`
+selects a frozen workflow and exact named file bindings. Researchers open in their retained
+`#research/<id>?day=…` Tabs; workflow rows link to their canonical run. Claims and challenges show
+attributed statements and exact evidence links in the Study. Local completion means finished,
+not scientifically accepted. Stop failures stay visible; the original runs establish termination.
+
+Study workflow admissions count alongside provider tasks in Researchers; an existing
+workflow is never described as “Not started” or “No experiments yet.” The Study's
+central conversation exposes each workflow's observed state, named ordered attempts
+and exact result revisions; setup stays in the inputs rail. Finished local researcher
+reports remain explicitly unreviewed. Tools lists scientific file capabilities with
+links to the same frozen single-capability workflow form, without offering live-view
+execution. Computed matrix documents show their retained numerical summary, runtime,
+parameters and original input revisions, plus a verified file download; opening them
+never recomputes a model or treats its output as independent validation.
+
+Workflow selectors do not mark the Study prose as an unsaved draft. Built-in native
+workflow results open the retained-array tools without requiring or inventing an
+external viewer runtime. Computed file exports are labelled as results, not original
+sources. External worker output still requires its declared retained runtime.
+
+Connected agents have a Project access control beside Disconnect. It names the
+exact Project and connection, distinguishes read from contribute, preserves the
+creator, and reports failed grants without claiming they saved. The source-Studio
+owner confirmation route is explicit; a packaged instance without qualified native
+grant support shows unavailability rather than offering a nonfunctional grant.
+
+Owner Project access lists the retained canonical Projects, including those created in
+the UI. It supplies the launch Studio token when packaged, never an agent bearer token;
+source development uses its explicit owner mode and same-origin request context.
+Seeing a Project in this owner picker grants nothing. A confirmed grant records the
+person as creator and the connection as reader/contributor without changing the stage.
+
+Retained comparison choices use the resource index's canonical comparison input key, not temporary
+frame numbers. Independently captured runs of an unchanged imported image can share a Compare Tab;
+unknown inputs and unrelated Project/revision/method entries remain excluded. Opening never reruns a model.
+
+Connected-agent settings use compact identity/action rows with a reversible Project-access
+expander. Its form retains the owner confirmation and exact connection/Project scope;
+copying setup remains a separate action. Connection explanations and permission details
+stay available in disclosures, without dominating the list.
+Retained matrix summaries use label/value rows with bounded column widths. Large arrays,
+objects and text expand into a scrollable exact metadata view on demand; opening a result
+never reruns computation. Download and exact input/revision links remain available.
+
+
+
+Study Ask and the main Assistant consult the same selected-model readiness and pending-request state before
+sending. A missing model, disconnected workspace or pending answer keeps the question in place without creating a
+chat bubble or opening another panel. Study readiness is shown beside its field and refreshed without replacing the
+draft; setup is an explicit Models action. Ready sends say where the answer will appear and open the Assistant only
+after the ordinary send succeeds. A generic planner failure never establishes that a key is missing. Connected-agent
+authorization is separate from Assistant model readiness; test both unavailable and real configured-answer journeys.
+
+`study-conversation.ts` provides the retained Study question path. A person chooses a connected
+Project contributor, saves a question against the visible Study revision, and reads the attributed
+answer inline. It uses the same Composer and exact-result opening surface. Connection authorization
+is not liveness: queued questions say waiting and offer a copyable handoff. Polling reads retained
+state only, preserves drafts and focus, and stops when its originating Project/Study is no longer
+current. Lost-reply retries preserve the request identity and captured context. Answers retain
+limitations and evidence and never become reviewed findings automatically. The ordinary Assistant
+remains available separately; no Gemini dependency or subscribed-CLI launch is added to this path.
+
+Study evidence opens in a separate workspace Tab, leaving the retained Study available to return to.
+The conversation owns its unsent draft marker; a saved question no longer triggers a discard-form warning.
+
+The Study discussion uses compact attributed question bubbles, readable agent replies and
+expandable evidence and scope/limitations. Its existing composer keeps the recipient beside
+Send. A pending question exposes a copyable handoff in that question, not a permanent
+page-wide instruction; connection authorization still does not claim a running agent.
+
+Main's research overview aggregates every retained Study in its Project. A Study is an effort, not an actor or an output. Creation dates come from the first retained revision; authorship is grouped by stable identity, never by label. The overview reads existing workflow evidence with bounded fan-out; interrupted, unstarted and failed-refresh states never imply running work. Study lifecycle stays separate from execution. Contributor origins, unanswered questions, reports and dated admissions remain inspectable, and report language is not accepted as a finding. Same-Project refresh preserves disclosures/focus; Project-opening guards still protect stale actions. Existing Hooke researcher records appear separately, with their observed state and model, without inventing external-agent liveness.
+
+Inputs and Data's material menu includes Organize material. A shared sheet records
+an explicit group and input choice against the captured Project/revision. Closing it
+keeps the draft; lost replies retry the same request. Inputs groups/searches these
+server-recorded roles. Generated artifacts retain generated origin; Study dependencies
+remain visible independently of the checkbox for a later revision. This controls
+organization, not scientific reinterpretation or a file conversion.
+
+Inputs keeps Add material and search in a padded toolbar with full-height controls.
+Retained material names stay on one line; the complete title and material facts
+remain in the row tooltip and its full title in the accessible name. Role headings
+use the same inset as the toolbar; grouping never changes accepted content.
+
+Dropping several files chooses separate retained materials, never an inferred
+scientific stack. Stack remains an explicit import mode. Separate files use the
+existing bounded file transactions sequentially, pinned to the sheet's Project;
+each keeps its own request identity and receipt. Stop preserves accepted files,
+retry skips them, and uncertain acceptance must be recovered before replacing
+the selection. The sheet retains progress and opens each exact saved source.
+Folder-drop refusal still directs users to the complete native folder chooser
+so hidden scientific metadata is not silently omitted.
+
+Main uses the same retained Inputs projection even before a Study exists, showing material and a route to inspect it instead of camera onboarding. Project changes clear that projection; failed refreshes qualify retained counts. The Project menu preserves catalogue source counts (including scientific files) when live session updates report only camera/library sources; newer catalogue counts can decrease as well as increase.
+
+Retained file inspection keeps revision/size and download together, then literal
+text preview. Scientific-reader setup and content hashes are secondary disclosures.
+It uses the original exact revision and existing reader admission; the layout does
+not infer a file's scientific meaning or treat plain text as a qualified reader.
+
+A reader Tab retains one exact item. Opening a different Data/Input item or an
+internal source link from it goes to that item's retained Tab (reusing it when
+already open), rather than replacing the visible file under the previous title.
+
+The one exception is a new version of the same thing: the agent's `reader` command with `replaces` (the saved item
+it supersedes; `WorkspaceViews.replaceReaderTab`) shows the new item in the Tab that held the old one, in place and in
+front (a revised experiment design's plan cards update where they are; orchestrator/experiment_design.py). With no
+such Tab open it opens as Open in new Tab does. A document section's two-column table whose first column is unnamed
+is a key and value card (`rd-doc-card`): labels down the left, its words wrapped, no header row.
+
+Main waits for the current Project inventory and Studies before showing empty-project onboarding. A failed initial read offers Retry and Data rather than claiming there is no research. Refreshing a populated Project preserves its saved overview. Data’s rail badge remains the count of unread grouped rows, not all retained records.
+
+Main is the Project's front page (`project-research-home.ts`, styles in `project-navigation.css`): its name and one sentence (`about`), the Project's page (a retained .html file in a sandboxed preview; Open the page uses the reader Tab, which shows a retained .html file as its page), the four columns Now / Just finished / Next in the plan / Your own next step, and How it was made (Studies, oldest first). The sentence, the page and planned steps are the `project-front` record (`services/orchestrator/project_front.py`), changed through `/api/project-front/{about,page,next,done}` by the owner and `project.front` by agents. Your own next step only drafts words into the Assistant's composer. Set a main visual chooses the Project's cover (a retained picture or its page; `visual` on the same record).
+
+Open Project (the New Project sheet's Open Project… and the app menu's Open Project…) is a library of the person's Projects (`project-library.ts`, approved by Will on 5 Nov 2026): a cover for each (main visual, else page, else newest picture, else a tile with initials made distinct among same-named Projects), its one sentence, Updated and Created, and what is in it; filters left (All, Updated this week, With a page, With Studies, Put away, Saved in), search and sort (Last updated, Date created, Name) above. Names, dates and counts come from the sessions list; sentence, cover, Study count and where it is saved from `GET /api/project-library`, whose rows are cached per Project until its store or front page record changes and are warmed one Project at a time 15 s after start-up (`project_front.warm_library`, started by the server's lifespan, stopped at shutdown). Opening a card, the current Project's included, grows its cover to fill the sheet with the Project's name and "Opening", then lands on that Project's front page (reduced motion skips the motion; a refusal shrinks it back and says so); the sheet follows the Projects list while open; Open a folder… keeps the folder dialog (`project-open.ts`) for unlisted or moved Projects. DOM and keyboard order follow the reading order; all counts and status come from retained evidence.
+
+Inputs and retained file readers show matrix dimensions only when a retained matrix-inspect result pins the same Project, document revision, digest and file component/hash. Inspection links open the exact report in its own Tab; disagreement stays visible and never picks the newest answer. Images, recordings and whole Record collections retain their declared kind and use the same saved-file/folder inspector. These facts do not certify scientific correctness or change source bytes.
+
+Copied Library images and recordings preview their exact retained source revision in the Data reader, without resolving global Library IDs or moving the Stage. Browser codec failures retain the original download and an explicit retry. Closing the reader stops playback. Full Stage restoration is a separate qualification.
+
+Explicit Add/Open of a new Library image or recording first retains it in the captured portable Project, before any Tab/Stage navigation. Already-retained sources and restoration use their exact saved binding. A later source choice or changed Project opening suppresses late navigation; failed copying preserves the existing view. Legacy Projects keep their current storage behavior.
+
+Workspace layout schema 7 preserves exact retained media references on input Tabs. Older layout versions stay unchanged; an older server cannot receive a save that strips these references. Selecting two retained revisions of the same historical Library ID opens distinct Tabs. Stage metadata is reported separately from the latest selected Library binding. Pending material-intake request keys survive reconnect and page reload in browser session storage; acknowledged new Add actions get a new key.
+
+Inputs and Data join a Library source alias to its exact retained document, session,
+revision and digest. That single row keeps material organization and authorship,
+source preview and Open in Tab. Separate imports or revisions remain separate even
+when their names or bytes match. Late inventory refresh recomputes the join; source
+rows remain available while retained inventory is unavailable.
+
+Project folder also offers an explicitly partial folder snapshot: preparation shows
+size and unverified dependency scope, then an explicit Export this partial copy
+starts the shared tracked operation. Lost admission replies reuse one request key;
+closing/navigation stops polling without cancelling admitted work. Reopening recovers
+the locally remembered operation ID (a locator, never authority). Progress, Stop and
+Reveal read actual operation receipts. No UI labels this as complete collection.
+
+Project menu input counts use the server's shared material membership, including
+historical selections. `sourcesIncomplete` means the shown count is partial; keep
+that qualification when merging live session counters into the catalogue row.
+
+Matrix inspection links are distinct compact rows. Author and save time come only from an exact same-Project/id/revision/hash match in the existing inventory; missing or mismatched metadata stays absent. Opening still fetches the pinned report into its own Tab, without extra preview requests or execution.
+
+Project folder export completion offers a separate working-copy restoration after space/scope review. Its tracked operation survives closing the panel and keeps its request identity after a lost reply. Completion exposes the location without navigating or replaying work; opening remains the normal owner Project action.
+
+Project folder offers whole recorded-dataset inclusion only for a portable Project. The owner chooses a completed host recording, reviews size, shared scope and capture warnings, then confirms the whole dataset. Progress survives panel closure via the retained operation; retries keep their request identity. Navigation fences stale UI without retargeting admitted work. Inputs/Data use the ordinary retained recorded-dataset artifact.
+
+Project inventory and Study refreshes coalesce while their same-Project read is pending.
+Navigation cancels the old browser read; refresh events do not invalidate an arriving
+answer. A ten-second notice offers Retry, and a thirty-second read timeout keeps
+already loaded material. Retry repeats reads only, never scientific operations.
+
+Material overviews promote exact retained inspection facts and bounded previews above file details. Material questions pin their attachment beside the Study revision; experiment setup uses the same catalog form as Tools and admits through Study/WorkflowService only after Run. A historical selection never silently becomes the latest input. Open analysis windows is the private-window manager, not research activity. The Project-title folder control opens the existing folder inspector.
+
+Plan a Study can reuse a research question. An existing Study draft gets an explicit choice before
+replacing its question. Save Study accepts cents and derives an omitted short name from the question.
+A reviewed local plan shows the same launch form as the Study side panel. It lists the provider and
+available allowance, disables unaffordable choices and marks edits and in-flight launches for navigation
+and refresh guards. After an ambiguous response only the original request can be retried in that form. Creating the Study and reviewing its plan start no scientific work. The plan form keeps an unfinished browser draft by Project/Study and refuses review/refresh over unsaved edits. Reviewed plans show authorized contributors, distinct waiting/claimed assignment states and a copyable handoff; connection alone never implies a listening agent. Assignment reports remain visible without becoming accepted findings.
+
+Research plans and assignment outcomes occupy the Study main view; discussion stays alongside. Capability proposals show exact retained packages and declared scope, with existing Models review as the owner entrance. They grant no installation authority.
+
+Research-plan saving preserves text entered while a request is pending, rebasing that local draft onto the acknowledged revision. Initial Study drafts also retain their exact selected input identities across navigation/restart; unavailable or changed revisions are not silently replaced.
+
+Collaboration assignments that return a report say **Report awaiting review** in
+Researchers and Study summaries. The agent's completed assignment is not owner
+acceptance; managed-session acceptance and accepted findings keep their existing
+review meanings. The interactive research-plan page uses interface colors even
+inside a Study's paper-themed result container.
+Returned assignment reports open their exact retained evidence in ordinary artifact
+tabs. Their copy action offers report context for a follow-up, not a command to
+claim or rerun the already completed assignment.
+Study evidence uses Data's existing named reader Tab, pinned to the selected
+Project/document/revision and reused on repeated opens; it does not create a
+generic workspace Tab containing a second floating file window.
+
+Main explains both research entrances: describe a question in Hooke or copy a Project-scoped brief into an already-connected agent. Copy sends nothing and preserves the current Project locator; it never creates a duplicate or grants access. Main counts admitted scientific executions, excluding collaboration assignments, and distinguishes waiting/claimed assignments from running experiments. Study handoff explains pickup and retained results; plan review does not start a provider.
+
+Local research Studies open on Plan & results, including at widths where the
+write-up is a separate tab. Continue to research plan must not land on the empty
+activity view. The Study tab remains available for operations and discussion.
+
+Completing a Project switch retires any in-flight inventory read together with
+its cached contents and revision. A server `unchanged` response cannot establish
+an inventory when that cache has been cleared; it must produce recoverable retry,
+never an empty successful list. This also applies when the bridge publishes the
+new Project before its switch promise resolves.
+
+Project research navigation and exact-reference page behavior are described in `docs/architecture/research-navigation.md`. Overview is separate from the preserved live stage; background efforts do not create tabs.
+
+The retained-work tray coalesces its resource-list/summary reads, including refresh
+bursts while it is hidden. One pending pair may queue one follow-up; later events
+cannot starve the useful reply or flood browser connections. Project changes abort
+the old pair and exclude late replies; a 30-second deadline preserves readable
+failure and retry. This is read-only refresh, never scientific execution.
+
+Compare two methods in the Study plan selects two saved workflow revisions and their shared inputs. The reviewed plan can prepare a connected-agent handoff; manual baseline admission uses ordinary Study workflows. Keep the unchanged inputs and experiment limit visible during review.
+
+Project overview covers all Studies and results in the selected Project. Specimen stage is the permanent work tab for camera, picture or video; its saved identity remains `main`. Opening a Study shows its saved question while current inputs and readiness load.
+
+## Repository link
+
+The Project front page's `repository.ts` section shows the last reported branch, revision and authorized agents. Up to three recent repository operations offer saved previews or reports and a prompt for the next agent. Setup prompts go straight to a named task. Use the handoff prompt to read history without rerunning work. Disconnect removes the shortcut only. The owner window relays pending reviews to the native `hookeReview` handler. Browser-only pages cannot sign approvals. Project access remains managed separately in Connected agents (ADR 0032).
+
+The signed Mac launcher offers Copy setup prompt directly in New Project. It uses the native app’s channel and does not make a blank Project. The prompt calls `start` once for a named local analysis or the included microscopy field. A web-only launcher has no local app identity.
+
+## Live controls and recovering work
+
+The chevron beside Talk opens one model and microphone picker. Resolve Auto once
+per connection. Keep an explicit model selection and never move a running
+conversation between providers. Hands-free is the initial mode. Hold to talk
+requires a provider with manual turn boundaries. Browser playback uses the
+echo-cancelled input to quiet overlapping replies, without interpreting words
+or granting permission for any action.
+
+Keep unsent briefs and outstanding request identities scoped to their Project
+and Study in research-recovery.ts. An unavailable browser store leaves only the
+current window's copy. A receipt tied to that request can clear the draft.
+Interrupted server work has separate controls for resuming or keeping it stopped.
+
+An unmuted hands-free session shows Listening between turns. A new foreground
+window can reveal the Stage from Project overview. Restored windows, a background
+tab, a Study editor and a researcher page do not trigger this switch. Whole-frame
+zoom starts large and labels the digital factor relative to fit.
+
+The microphone indicator responds locally to sustained input and settles
+after a short pause. Mute and stop clear it. It says nothing about delivery
+to the provider. The stage reports camera, paused, playback or empty so
+camera_status can distinguish a selected input from the visible preview.
+The Blackmagic walkthrough stays on the separate camera page.

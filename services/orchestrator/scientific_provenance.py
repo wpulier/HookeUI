@@ -70,7 +70,10 @@ def guard(previous, document):
     if type(state) is not dict:
         return
     before = {} if previous is None else previous.document['state']
-    for key in (*KEYS, 'methodEvidence', 'methodSummary', 'methodAdmission', 'populationSource', 'sourceReader', 'researchEffort'):
+    reserved = ('scientific-workflow-run', 'scientific-workflow-attempt', 'scientific-workflow-late-result', 'workflow-invocation', 'project-material-membership')
+    if document.get('kind') in reserved or previous is not None and previous.document.get('kind') in reserved:
+        raise InvalidProject('Workflow and material membership records are written only by their owning services')
+    for key in (*KEYS, 'methodEvidence', 'methodSummary', 'methodAdmission', 'populationSource', 'sourceReader', 'sourceImport', 'researchEffort', 'researchFindings', 'matrixOperation', 'workflowRun', 'workflowAttempt', 'workflowLate', 'workflowOutput', 'workflowInvocation'):
         if state.get(key) != before.get(key):
             raise InvalidProject('Producing provenance is written only when Hooke accepts the work; '
                                  'a document save cannot add, change or remove it')
@@ -418,7 +421,7 @@ def _population(store, record, provenance, problems):
             raise InvalidProject('The population association must distinguish original image and labels')
         original = store.file_source(record.id, record.session, record.revision, provenance['original'],
                                      verify_content=False)
-        if source['files']['source.image'] != original.sha256:
+        if source['files']['source.image'] != original.original_sha256:
             raise InvalidProject('The population association does not retain its original source file')
         image, labels = [store.array_source(record.id, record.session, record.revision, inputs[key])
                          for key in ('image', 'labels')]

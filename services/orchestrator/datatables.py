@@ -31,6 +31,8 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+from .retained_input import comparison_input_key
+
 PREFIX = "tb"
 ID = re.compile(r"tb[0-9]+")
 MODES = ("follow", "frozen")
@@ -508,13 +510,16 @@ def copy_record(record: dict) -> dict:
             if k not in ('type', 'at', 'snapshot', 'change', 'thread', 'day')}
 
 
-def publish_snapshot(root: Path, record: dict, snapshot: dict, session: str) -> dict:
+def publish_snapshot(root: Path, record: dict, snapshot: dict, session: str, *, check=lambda: None) -> dict:
     """Bounded immutable publication shared by tables, analyses and graphs; caller runs off-loop."""
     data = snapshot_bytes(snapshot)
     if len(data) > MAX_SNAPSHOT_BYTES:
         raise DataTableRefused('the table exceeds the supported byte budget', next='choose fewer sources or columns')
     relative = f"{session}/{record['id']}/v{record['version']}.json"
     path = root / relative
+    check()
+    if path.resolve() != path.absolute():
+        raise DataTableRefused('the saved table path was replaced; restore its original folder')
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temp = tempfile.mkstemp(prefix='.save-', dir=path.parent)
     published = False
@@ -523,17 +528,20 @@ def publish_snapshot(root: Path, record: dict, snapshot: dict, session: str) -> 
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
+        check()
+        if path.resolve() != path.absolute():
+            raise DataTableRefused('the saved table path changed before publication')
         try:
             os.link(temp, path)  # publish exclusively: never replace an accepted revision
             published = True
         except FileExistsError:
             raise DataTableRefused('the table revision already exists on disk',
                                    next='reload the table; preserve its existing saves', status=409) from None
-        directory = os.open(path.parent, os.O_RDONLY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+        # The payload can be durable while a newly created ancestor is not. Keep
+        # the complete directory chain durable before its journal accepts it.
+        from .scientific_projects import ProjectStore
+        for folder in (path.parent, path.parent.parent, root, root.parent):
+            ProjectStore._sync_directory(folder)
     except BaseException:
         if published:
             path.unlink(missing_ok=True)
@@ -550,6 +558,8 @@ class DataTables:
     def __init__(self, app, root: Path) -> None:
         self.app = app
         self.root = Path(root)
+        from .project_artifact_folder import ArtifactFolder
+        self._storage = ArtifactFolder(self.root, 'tables')
         self._locks: dict[tuple, asyncio.Lock] = {}
         self._timers: dict[tuple, asyncio.TimerHandle] = {}
         self._updating: dict[tuple, asyncio.Task] = {}
@@ -563,6 +573,9 @@ class DataTables:
         if session is not None and session != day.sid:
             raise DataTableRefused('This table belongs to another Project', next='reopen its Project', status=409)
         return TableOwner(day, day.sid, getattr(day, 'generation', 0), getattr(day, 'active_id', None))
+
+    def root_for(self, session: str, *, write=False):
+        return self._storage.root_for(self.day, session, write=write)
 
     # reading the journal
     @property
@@ -622,8 +635,14 @@ class DataTables:
                          updating=key in self._timers or (task is not None and not task.done()))
 
     # reading a version's rows
-    def path_of(self, record: dict) -> Path:
-        return self.root / record["snapshot"]["path"]
+    def path_of(self, record: dict, session=None, *, write=False) -> Path:
+        from .table_reading import snapshot_path
+        session = session or record.get('session') or self.day.sid
+        relative = snapshot_path(record, session, 'dataset-table')
+        path = self.root_for(session, write=write) / relative
+        if path.resolve() != path.absolute():
+            raise DataTableRefused('the saved table path was replaced; restore its original folder')
+        return path
 
     def read(self, tid: str, version: int | None = None, *, owner: TableOwner | None = None) -> dict:
         """A version's rows, read back only when its snapshot still has its SHA-256 (off the loop: callers use
@@ -632,7 +651,7 @@ class DataTables:
         owner.check(self.app)
         record = self.version(tid, version)
         try:
-            with self.path_of(record).open('rb') as stream:
+            with self.path_of(record, owner.session).open('rb') as stream:
                 data = stream.read(MAX_SNAPSHOT_BYTES + 1)
             if len(data) > MAX_SNAPSHOT_BYTES:
                 raise DataTableRefused('the saved table exceeds the supported byte budget', next='restore a supported table')
@@ -689,7 +708,11 @@ class DataTables:
 
     def _write(self, record: dict, snapshot: dict, session: str) -> dict:
         """The snapshot file, written whole before anything names it (off the loop)."""
-        return {**publish_snapshot(self.root, record, snapshot, session),
+        root = self.root_for(session, write=True)
+        def check():
+            if self.root_for(session, write=True) != root:
+                raise DataTableRefused('the table destination changed before publication')
+        return {**publish_snapshot(root, record, snapshot, session, check=check),
                 'rows': snapshot['counts']['rows'], 'excluded': snapshot['counts']['excluded']}
 
     async def _save(self, record: dict, base_columns: list[dict], base_rows: list[dict], lineage: dict, change: str, owner: TableOwner) -> dict:
@@ -709,7 +732,10 @@ class DataTables:
             except Exception:
                 pass
             else:
-                (self.root / pending['path']).unlink(missing_ok=True)
+                try:
+                    self.path_of({**record, 'snapshot': pending}, owner.session, write=True).unlink(missing_ok=True)
+                except (OSError, ValueError):
+                    pass  # Preserve unaccepted bytes if the original location has gone away.
             raise
         record["change"] = "; ".join([change, *notes])[:600]
         try:
@@ -717,8 +743,8 @@ class DataTables:
             return owner.store.record_datatable({**record, 'session': owner.session, 'thread': owner.thread})
         except (OSError, ValueError) as exc:
             try:
-                self.path_of(record).unlink()
-            except OSError:
+                self.path_of(record, owner.session, write=True).unlink()
+            except (OSError, ValueError):
                 pass
             if isinstance(exc, DataTableRefused):
                 raise
@@ -765,13 +791,20 @@ class DataTables:
         """Revalidate actual producer/input identity, never infer matches from model labels or pixels."""
         owner.check(self.app)
         evidence = getattr(self.app.hub, 'evidence', None)
+        expected_input = comparison.get('inputKey')
+        if not expected_input:
+            raise DataTableRefused('this older comparison has no retained input identity for an update',
+                                   next='keep this snapshot and create a new comparison from its original results')
         for arm in comparison['arms']:
             population = evidence.get(arm['id']) if evidence is not None else None
             if (population is None or population.session != owner.session
-                    or population.capture_id != comparison['capture']
                     or population.implementation != arm['implementation']):
                 raise DataTableRefused('a comparison result no longer belongs to the selected input and method',
                                        next='reopen the saved comparison and choose its retained results')
+            actual_input = comparison_input_key(population.capture_id, population.view)
+            if actual_input is None or (expected_input is not None and actual_input != expected_input):
+                raise DataTableRefused('these comparison lanes use different or unknown retained inputs',
+                                       next='compare methods on the same retained input')
 
     async def from_comparison(self, tab, layout_revision, *, owner=None, title='Comparison measurements'):
         """Pool an exact saved A/B/C Tab through the ordinary retained measurements reader."""
@@ -788,7 +821,7 @@ class DataTables:
         if view is None or view.get('kind') != 'compare' or not view.get('compare'):
             raise DataTableRefused('choose a saved A/B/C comparison Tab', next='open the retained results as a comparison Tab')
         items = {i['placementId']: i for i in view['items']}
-        arms, capture = [], None
+        arms, input_key = [], None
         evidence = getattr(self.app.hub, 'evidence', None)
         for lane in view['compare']['lanes']:
             ref = items[lane['placementId']]['resource']
@@ -799,16 +832,17 @@ class DataTables:
                     or population.implementation != lane['impl']):
                 raise DataTableRefused('each lane needs an exact retained population from its declared method',
                                        next='retain the population measurements and reopen their exact revisions')
-            if capture is not None and capture != population.capture_id:
+            actual_input = comparison_input_key(population.capture_id, population.view)
+            if actual_input is None or (input_key is not None and input_key != actual_input):
                 raise DataTableRefused('these comparison lanes use different captured inputs',
                                        next='compare methods on the same retained input')
-            capture = population.capture_id
+            input_key = actual_input
             arms.append({'id': ref['id'], 'revision': ref['version'], 'implementation': population.implementation,
-                         'method': f"{lane['label']} · {lane['impl']}"})
+                         'capture': population.capture_id, 'method': f"{lane['label']} · {lane['impl']}"})
         if len({a['id'] for a in arms}) != len(arms):
             raise DataTableRefused('the same population appears in more than one lane', next='select distinct retained results')
         comparison = {'session': owner.session, 'tab': tab, 'layoutRevision': layout_revision,
-                      'capture': capture, 'arms': arms,
+                      'inputKey': input_key, 'arms': arms,
                       'note': 'Same objects, not independent samples. Method groups do not establish matched object pairs.'}
         tables = await self._read_sources(arms, owner.session)
         self._comparison_sources(comparison, owner)

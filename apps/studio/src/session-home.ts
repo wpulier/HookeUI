@@ -33,7 +33,8 @@ export interface HomeActions {
   library(): void;
   /** All projects: open an existing Project instead of filling this one. */
   projects?(): void;
-  /** Start with a question instead of a specimen: a researcher on it, through the Assistant (its own words, admitted
+  overview?(): void;
+  /** Review a question in Background research before the Assistant receives it (admitted
    * there as any request to start one). Nothing needs to be on the Stage. */
   research?(question: string): boolean | void;
   /** Reconnect the camera: what happened, in words. */
@@ -117,7 +118,9 @@ export class SessionHome {
     root.setAttribute('aria-labelledby', 'session-home-title');
     root.hidden = true;
     this.title.id = 'session-home-title';
-    const lead = node('p', 'home-lead', 'What will you look at?');
+    const lead = node('p', 'home-lead', 'Open a specimen');
+    const back = node('button', 'home-overview', 'View Project overview');
+    back.type = 'button'; back.hidden = !actions.overview; back.onclick = () => actions.overview?.();
     const example = node('section', 'home-example');
     const preview = node('img', 'home-example-image');
     preview.src = '/api/onboarding/example';
@@ -210,10 +213,10 @@ export class SessionHome {
     if (this.actions.research) {
       const question = node('textarea', 'home-research-question');
       question.rows = 2; question.placeholder = 'What do you want to find out?'; question.setAttribute('aria-label', 'Your research question');
-      const start = node('button', 'home-research-start', 'Start'); start.type = 'submit';
+      const start = node('button', 'home-research-start', 'Review question'); start.type = 'submit';
       const head = node('div', 'home-research-head');
-      head.append(icon('researchers', 'home-research-icon'), node('span', 'home-research-title', 'New researcher · start with a question'));
-      research.append(head, node('p', 'home-research-sub', 'A researcher works on it with this Project’s data and models, and keeps going while you do.'), question, start);
+      head.append(icon('researchers', 'home-research-icon'), node('span', 'home-research-title', 'Background research'));
+      research.append(head, node('p', 'home-research-sub', 'Review your question before asking a researcher to work on it.'), question, start);
       const sync = () => { start.disabled = !question.value.trim(); };
       question.addEventListener('input', sync); sync();
       question.addEventListener('keydown', (event) => { if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) research.requestSubmit(); });
@@ -226,7 +229,7 @@ export class SessionHome {
     } else research.hidden = true;
     // Under the ways in, once: a few small models to add, or Not now (starter-models.ts; Will, 2026-10-26). A fresh profile
     // lands here, on its current Project's empty Stage, so this is where a first launch sees it.
-    root.replaceChildren(this.title, lead, pair, research, example, starterOffer('stage'), this.recent, more, this.fileInput);
+    root.replaceChildren(this.title, lead, back, pair, research, example, starterOffer('stage'), this.recent, more, this.fileInput);
   }
 
   isOpen(): boolean {
@@ -296,13 +299,13 @@ export class SessionHome {
     this.cameraHelp.hidden = !help;
     this.camera.title = problem?.detail ? `The camera said: ${problem.detail}` : '';
     // A new session goes live by choosing it; a camera with no picture is connected or reconnected.
-    this.liveButton.hidden = this.mode !== 'choose' || none;
+    this.liveButton.hidden = this.mode !== 'choose' || none || !live;
     this.liveButton.disabled = this.busy !== null;
     this.chooseCamera.hidden = !none;
     this.connect.hidden = live || none;
     this.connect.href = this.actions.cameraPage();
-    this.connect.className = this.mode === 'choose' ? 'home-connect' : 'mm-primary home-connect';
-    this.reconnectButton.hidden = live || none;
+    this.connect.className = 'mm-primary home-connect';
+    this.reconnectButton.hidden = live || none || this.mode === 'choose';
     // The camera has no picture: the way out is offered, quietly, beside the ways to fix it.
     this.filesOnly.hidden = live || none || this.mode !== 'camera';
     this.add.disabled = this.busy !== null;

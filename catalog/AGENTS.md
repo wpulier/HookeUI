@@ -56,6 +56,16 @@ said, measured and kept within memory" in `services/gpu_worker/AGENTS.md`.
   requirement kind has a source (`observed.SOURCES`), and no ✗ on a card is without evidence (both tested).
   The local-only Example project asks no one (`api_usage.require_provider`), so a licence not yet asked says so there
   (`observed.NOT_ASKED_STEP`: open another project to finish setting it up), never "asked in a moment" (F-L8-4).
+  **Real use** is kept the same way (kind "use", `observed.used`), in the app's own home beside its checks
+  (`uses.json`, opened by server.py's lifespan only, so tests and the sim keep their own): each
+  run of an entry `operations.Runner` records (`operations._used`, by `IMPL_MODEL`), each cloud call through
+  `api_usage.attempt` (its `outcome` hook, by the entry's API version) and each voice session that opened, as its latest
+  outcome with when; the app's own cut-offs, runs that never reached the model, blind trials before their vote and the
+  app's own check (`observed.not_use`) are not use. The card (`catalog_view.face`) is on with `by: "use"`, "Working here
+  · last ran 14:02", when the newest evidence is a run that worked (`readiness.newest_use`: the later of it and a passed
+  check counts), Broken with its words when it is one that failed (`readiness.failed_in_use`), and otherwise as before:
+  ready to run with neither is "unchecked", said Ready · not checked yet (Will, 2026-10-29: Claude Opus 5.5 answered him
+  all session while its card said "Not checked", grey). Its Check it here stays, in `also`.
 - **One readiness for contributed choices:** a contributed or AI-made capability becomes a choice only once its own
   functional proof passed (`kinds.py`). The app has no check of its own for it (`model_checks.find` is None), so that
   proof is its role option's check, and checking it again reruns the proof (`catalog_view.own_proof`): the Models
@@ -66,8 +76,9 @@ said, measured and kept within memory" in `services/gpu_worker/AGENTS.md`.
   readiness, current settings, keys, checks and queues are still resolved for each response. Explicit catalog changes
   request a coalesced revisioned refresh; unconditional polling also sees missing interpreters, off markers and lockfiles.
   Shutdown owns the outstanding read. Display scopes expire before inherited tasks can reuse them; exact-generation
-  execution and selection bypass them. This is bounded to environment facts: unrelated catalog, channels, own-trial,
-  Fiji and model-file reads, and synchronous registration, are not claimed to be off-loop.
+  execution and selection bypass them. Model-card comparison status is also observed off-loop for the exact manifest and catalog;
+  unread observations say Checking. This display snapshot never replaces live own-trial approval checks.
+  Unrelated catalog, channels, Fiji and model-file reads, and synchronous registration, are not claimed to be off-loop.
 - **Environments the app makes** (`orchestrator/envs.py`; `catalog/README.md` "Environments the app makes"): a model
   whose code needs a Python of its own names it (`env`: version, a hashed lockfile, its proof's imports); its card's
   **Install** (command `model-install`, the agent on the user's yes) builds it in place at
@@ -234,6 +245,18 @@ said, measured and kept within memory" in `services/gpu_worker/AGENTS.md`.
 - **The agent relays it** (`brain/toolbox/catalog.py`; `catalog/README.md` "Asking the agent"):
   - **`models` (query):** the page in words: what your choices need, a model, a job or a key ("what does my Google
     key turn on?"). A download it can take next is offered with an id (`p1`, kept 180 s).
+  - **What Hooke has and could add for some work** (`models` `does`; live 2026-10-29, "what segmentation models do we
+    have, and what others could we add?" was asked of the Outlining job alone and the rest guessed): the model names the
+    kinds of work the request means (the catalog's operations, each with its title and what it gives, in the tool's
+    parameters); each row's `does` is read from its manifest (`catalog_view.operations_of`), New for you's too. The answer
+    (`catalog_view.work_words`) is every entry that does them, installed or not, models apart from tools (the manifest's
+    kind: a tool is an algorithm or a Fiji function; will-workspace 30 Oct had Analyze Particles answered as a model), each
+    by where it stands (working here, installed but not run yet, can be added with where it runs and every step: a
+    download's size, or that its manifest gives none, never readiness's "1 MB" floor; a key by its service; its setup;
+    can't run here), then what is new, the other kinds and how to add an entry
+    (the reviewed templates' links, a Cellpose file, Have an AI build it); a job named is answered
+    the same way, and `capabilities` by operation says the entries not set up. It is compact, most needed first: the
+    round that answers from a query reads about 1,900 characters of its text (`brain/claims.py` `answer_facts`).
   - **`get_model` (effect):** starts exactly that download on the user's own yes (`confirms`, `asked_with` checked by
     `research/policy.quoted`), through the page's queue. Asking for one by name ("please download DINOv3") is that
     yes: their words must name it, and only a download its card offers (live 2026-10-12 it was asked back).
@@ -426,3 +449,72 @@ installed Fiji generation's proof. It neither registers nor replaces that adapte
 The same row formatter/settings checks serve UI and agent callers. Built-in Fiji
 entries without `[fiji]` are declarations only; namespaced contributions still need
 their own confined function contract. Unknown declarations gain no execution path.
+
+## Scientific matrix operations
+
+`response-predict` version 3 accepts a retained `target-count-panel-v1` for varying positive per-target counts,
+shared across contexts. Legacy target lists retain the `cells_per_target` parameter. Output provenance records the
+count source; bounds and seeded prefixes are qualified by synthetic emission tests, not predictive-quality claims.
+
+`matrix-project-counts` projects explicit retained raw-cell protocols through the same
+bundled runner. It never guesses target mappings or drops missing declared targets;
+sampling is explicit and retains its source identities and exclusions. See the matrix
+architecture contract before using it to prepare an evaluation reference.
+
+Bundled matrix operations use format-2 named retained-file ports and the shared
+`scientific_compute.catalog` descriptors. `matrix-cpu-runtime` and optional
+`cell-evaluation-runtime` are prepared through ordinary catalog install; app-environment
+packages do not make them ready. WorkflowService and the manual Tools action use the same
+`matrix_capability_runs` adapter and exact runtime generation. Runtime preparation is not
+scientific-quality proof. See `docs/architecture/scientific-matrices.md` for meaning,
+resource ownership, evaluator configuration and remaining scale/holdout gates.
+Aggregate profiles use the separate `aggregate-profile-prepare` retained-JSON protocol;
+the raw-count reader is not relaxed for fractional means. `response-effects-merge`
+joins compatible prepared context/target rows and refuses duplicates or unspecified
+normalization. Both use the same catalog runtime, file admission and workflow attempts.
+`response-effect-evaluate` compares fitted aggregate effects against every declared
+reference row from disjoint biological contexts, with an explicit zero-effect baseline.
+Fitting retains validated normalization meaning and the training-effects file hash;
+older models must be refitted for this diagnostic. It is not an official competition
+score or a sealed-holdout claim. No synthetic cells are manufactured for evaluation.
+
+Environment-only dependencies declare `kind = "runtime"`, their own CPU Python and
+a hashed lockfile with nonempty import checks. They declare no runnable adapter,
+ports, members or workers. Ordinary Install prepares them; catalog CI verifies the
+lock and performs the same environment/import checks. This is dependency readiness,
+not an operation proof or scientific qualification. Consumers retain their own
+capability contract and exact runtime generation. Unknown kinds fail closed in
+older apps; runtime entries do not gain a community-channel execution path.
+
+`matrix-concatenate` is a counts-only retained-file operation: exact gene order and unique cell identities,
+explicit limits, no silent annotation loss. `response-predict` keeps proportional fold as an explicit legacy
+approximation and offers pseudocount inversion only with compatible fitted normalization. Both are ordinary
+catalog/workflow declarations; numerical qualification and full-size scientific acceptance remain separate.
+
+Opt-in portable volumes and registration jobs retain their input copy, inspection, output files and metadata snapshots under the captured Project. Host runtime installations and atlas caches stay outside. Reopening reads saved outputs without installing or running software. Cancellation and terminal visibility are keyed by Project and job identity, so equal local IDs in different Projects cannot interfere. This staged adapter does not enable live portable creation.
+
+`matrix-inspect` version 3 reports median row totals and, only under raw-count admission, mean reciprocal library depth over all observations. Zero-depth observations remain counted and make the reciprocal undefined (`null`); they are never silently excluded. These are numeric diagnostics, not evidence of biological accuracy or a selected count generator. The existing frozen runtime generation and result provenance apply.
+
+Matrix-inspect version 4 retains a positional first 10 observations × 10 variables preview plus bounded annotation examples. This is not representative sampling. It slices before dense conversion; older reports remain usable without these additive fields.
+
+Version 5 optionally counts one explicit observation text column across all rows,
+with missing counts separate from empty labels and unused categories omitted.
+The exact column and labels are bounded; over 4,096 distinct labels or 512 KiB
+encoded report refuses before the matrix scan, not a truncated frequency table.
+No biological identity or fold independence is inferred.
+
+Matrix-evaluate-cell version 2 supports an explicit versioned median/log1p
+evaluation-view protocol for pinned upstream v1 comparisons. It preserves raw
+inputs, complete panels and the existing memory bound, records each full-view
+normalization and refuses ambiguous input detection. It does not claim historical
+leaderboard parity; see the scientific-matrices contract for exact semantics.
+
+`research-packages/` contains versioned host-supplied instructions and capability references, never executable adapters or authority. Studies pin the digest and retain the content so upgrades do not rewrite prior methods. A package does not install a runtime, grant Project access or establish evaluator confinement.
+
+## Live model entries
+
+Keep the voice option id, catalog id, probe transport and usage rate aligned.
+Gemini Live 1 and Duplex 1 use different audio and billing protocols. Realtime
+2.1 Mini uses its own token rates. GPT-Live 1.1 delegates to the shared brain.
+Changing the worker host for a click implementation also changes how preloads,
+performance reports and the cold-load simulation must address it.

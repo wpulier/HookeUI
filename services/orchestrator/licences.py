@@ -24,6 +24,8 @@ from dataclasses import dataclass
 TIERS = ("open", "terms", "noncommercial")  # edition-policy order, not a licence classification
 EDITIONS = {"commercial": {"open", "terms"}, "research": set(TIERS)}
 DEFAULT_EDITION = "research"
+# Bundled browser components; independent of GPU operations and model options.
+STUDIO_COMPONENTS = {"react": ("react", "react-dom"), "react-flow": ("@xyflow/react",)}
 
 
 @dataclass(frozen=True)
@@ -41,8 +43,13 @@ class Component:
 COMPONENTS = {
     c.id: c
     for c in [
+        Component("react", "React and React DOM (isolated workflow editor)", "MIT", "https://github.com/facebook/react", "open", "code"),
+        Component("react-flow", "React Flow (workflow connections and step canvas)", "MIT", "https://github.com/xyflow/xyflow", "open", "code"),
         Component("pint", "Pint 0.26.1 (scientific unit-name identity; no implicit conversion)",
                   "BSD-3-Clause", "https://github.com/hgrecco/pint", "open", "code"),
+        Component("dulwich", "Dulwich 1.2.17 (Git pack push when publishing a Project to GitHub)",
+                  "Apache-2.0 (dual-licensed Apache-2.0 or GPL-2.0-or-later; used under Apache-2.0)",
+                  "https://github.com/jelmer/dulwich", "open", "code"),
         Component("gemini-api", "Google Gemini API (vision, Sight, fast pass, research, pictures)",
                   "Gemini API terms of service", "https://ai.google.dev/gemini-api/terms", "terms", "service"),
         Component("openai-api", "OpenAI API (GPT-Live voice, GPT vision, research, GPT Image)",

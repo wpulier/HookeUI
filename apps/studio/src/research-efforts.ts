@@ -9,23 +9,35 @@ export type TaskStatus = 'planned' | 'launching' | 'running' | 'unknown' | 'canc
 export interface EffortTask {
   status: TaskStatus | string;
   specification?: Record<string, unknown>;
+  collaboration?: {operations?:string[];createdAt?:number;proposedBy?:{by:string;byLabel:string};completedAt?:number;report?:{statement:string;at?:number;byLabel?:string};leaseUntil?:number;claimedAt?:number;claimedBy?:{by:string;byLabel:string}};
   reservedMicrousd: number;
   chargedMicrousd: number | null;
   usageEstimated?: boolean;
   problem?: string | null;
   collectionProblem?: string | null;
   observation?: { sealedEvidence?: boolean; providerStatus?: string; evidence?: { sha256: string }; listCostMicrousd?: number | null; archivedAt?: string | null; continuationRequired?: boolean };
-  execution?: { provider?: string; session?: string };
+  execution?: { provider?: string; session?: string; id?: string; runId?: string; day?: string };
   managedActions?: { archive?: string };
 }
-export interface EffortFinding { request: string; statement: string; tasks: string[] }
+export interface EffortFinding { at?:number; byLabel?:string; request: string; statement: string; tasks: string[] }
+export interface EffortClaim { by?:string; at?:number; request:string; statement:string; byLabel:string; limitations?:string;
+  evidence:{artifact:{id:string;revision:number};relation:string}[]; dependsOn:string[] }
 export interface Effort {
   id: string; session: string; revision: number; digest: string;
+  createdAt?:number; updatedAt?:number; createdBy?:{by:string;byLabel:string};
+  questions?:{id:string;question:string;by?:string;byLabel:string;at?:number;recipient:{actor:string;label:string};answer:null|{by:string;byLabel:string;at?:number;statement:string}}[];
+  researchPlan?:{comparison?:unknown;status:string;updatedAt?:number;reviewedAt?:number;byLabel?:string;reviewedBy?:{byLabel:string};desiredOutput:string};
+  researchPlanHistory?:Effort['researchPlan'][];
+  coordination?:{waiting:number;claimed:number;reports:number;stopped:number;unresolvedAdmissions:number};
   stopPending?: boolean; title?: string; objective: string; criteria: string; status: EffortStatus | string;
+  controlProblems?: string[];
   capMicrousd: number; spentMicrousd: number; heldMicrousd: number; availableMicrousd: number;
   inputs: { id: string; revision: number; digest: string }[];
   tasks: Record<string, EffortTask>;
+  experiments?: Record<string, {by?:string; operation:string; byLabel:string; execution:{id:string;session:string}}> ;
   findings: EffortFinding[];
+  claims?: EffortClaim[];
+  claimChanges?: {by?:string;at?:number;claim:string;reason:string;byLabel:string}[];
 }
 
 const HEADERS = { 'Content-Type': 'application/json', 'X-MicroscopeMind': 'research-effort' };
@@ -36,16 +48,18 @@ export class StudyRefused extends Error {
   constructor(message: string, next: string | null = null) { super(message); this.next = next; }
 }
 async function reply(response: Response): Promise<Record<string, unknown>> {
-  const body = await response.json().catch(() => ({})) as Record<string, unknown>;
+  const body = await response.json() as Record<string, unknown>;
   if (!response.ok || body.ok === false) throw new StudyRefused(String(body.says ?? body.error ?? 'The study could not be read.'), typeof body.next === 'string' ? body.next : null);
   return body;
 }
 
 /** This Project's studies, or null when this build has no studies (the route is absent): then nothing about them shows. */
-export async function listStudies(session: string, fetcher: typeof fetch = fetch): Promise<Effort[] | null> {
-  const response = await fetcher(`/api/research-efforts?session=${encodeURIComponent(session)}`, { cache: 'no-store' });
+export async function listStudies(session: string, fetcher: typeof fetch = fetch, signal?: AbortSignal): Promise<Effort[] | null> {
+  const response = await fetcher(`/api/research-efforts?session=${encodeURIComponent(session)}`, { cache: 'no-store', signal });
   if (response.status === 404) return null;
-  return (await reply(response)).efforts as Effort[];
+  const body=await reply(response);
+  if(!Array.isArray(body.efforts))throw new Error('Project Studies could not be read. Retry to refresh.');
+  return body.efforts as Effort[];
 }
 export async function readStudy(id: string, session: string, fetcher: typeof fetch = fetch): Promise<Effort> {
   const response = await fetcher(`/api/research-efforts/${encodeURIComponent(id)}?session=${encodeURIComponent(session)}`, { cache: 'no-store' });
@@ -82,20 +96,22 @@ export function studySpending(e: Pick<Effort, 'capMicrousd' | 'spentMicrousd' | 
 }
 
 /** Its experiments counted by state, in the order they matter ("1 needs checking · 2 running · 3 finished"). */
-export function taskCounts(e: Pick<Effort, 'tasks'>): string {
-  const order = ['review', 'unknown', 'waiting', 'running', 'launching', 'cancel_requested', 'planned', 'failed', 'completed', 'cancelled'];
+export function taskCounts(e: Pick<Effort, 'tasks' | 'experiments'>): string {
+  const order = ['review', 'unknown', 'waiting', 'running', 'launching', 'cancel_requested', 'planned', 'failed', 'reported', 'finished', 'completed', 'cancelled'];
   const counts = new Map<string, number>();
   for (const task of Object.values(e.tasks ?? {})) {
-    if(task.specification?.provider==='scientific-gcp-grant')continue;
+    if(!isScientificTask(task))continue;
     const phase = taskPhase(task); counts.set(phase, (counts.get(phase) ?? 0) + 1);
   }
   const words = order.filter(phase => counts.get(phase)).map(phase => `${counts.get(phase)} ${phaseWords(phase).toLowerCase()}`);
+  const workflows = Object.keys(e.experiments ?? {}).length;
+  if (workflows) words.push(`${workflows} workflow experiment${workflows === 1 ? '' : 's'}`);
   return words.length ? words.join(' · ') : 'No experiments yet';
 }
 
 /** What the study needs from you, if anything: experiments to check (their spending is held), or none. */
 export function studyNeeds(e: Pick<Effort, 'tasks'>): string | null {
-  const tasks = Object.values(e.tasks ?? {}).filter(task => task.specification?.provider !== 'scientific-gcp-grant');
+  const tasks = Object.values(e.tasks ?? {}).filter(isScientificTask);
   const review = tasks.filter(task => taskPhase(task) === 'review').length;
   const unknown = tasks.filter(task => task.status === 'unknown').length;
   const notes = [];
@@ -113,7 +129,7 @@ export function studyName(e: Pick<Effort, 'objective' | 'title'>): string {
 
 export interface StudyInputRef { id: string; revision: number; digest: string }
 export interface StudyInput extends StudyInputRef {
-  title: string; kind: string; managedFileEligible: boolean; scientificInputEligible?: boolean; limitation?: string | null;
+  title: string; kind: string; managedFileEligible: boolean; scientificInputEligible?: boolean; localInputEligible?: boolean; limitation?: string | null;
   context?: { layers: { name: string; kind?: string | null }[]; arrays: { shape: number[]; axes: string[]; dtype: string; semantic?: string | null }[]; savedAt: number };
 }
 /** Only accepted metadata describes an input; names never imply a guessed producer. */
@@ -166,6 +182,8 @@ export function retainStudyFinding(id: string, session: string, request: string,
 }
 /** A single observed lifecycle drives the list, summary and available actions. */
 export function taskPhase(task: EffortTask): string {
+  if (task.specification?.provider === 'collaboration' && task.status === 'completed') return 'reported';
+  if (task.execution?.provider === 'local-researcher' && task.status === 'completed') return 'finished';
   if (task.status === 'cancel_requested' || task.status === 'unknown' || task.chargedMicrousd != null) return task.status;
   const seen = task.observation;
   if (seen?.sealedEvidence && ((task.execution?.provider === 'gemini-google' && seen.providerStatus === 'returned')
@@ -173,16 +191,20 @@ export function taskPhase(task: EffortTask): string {
   if (task.status === 'running' && seen?.providerStatus === 'idle') return 'waiting';
   return task.status;
 }
-function phaseWords(phase: string): string { return ({ review: 'Ready for review', waiting: 'Waiting, not finished' } as Record<string, string>)[phase] ?? TASK_WORDS[phase] ?? phase; }
+function phaseWords(phase: string): string { return ({ reported: 'Report awaiting review', finished: 'Finished · findings not yet reviewed', review: 'Ready for review', waiting: 'Waiting, not finished' } as Record<string, string>)[phase] ?? TASK_WORDS[phase] ?? phase; }
 export function taskState(task: EffortTask): string { return phaseWords(taskPhase(task)); }
 export function providerName(provider?: string): string { return ({ 'claude-managed-google': 'Claude', 'gemini-google': 'Gemini' } as Record<string, string>)[provider ?? ''] ?? 'Researcher'; }
 export function studyState(study: Effort): string {
   if (study.stopPending || (study.status === 'stopped' && Object.values(study.tasks).some(t => t.chargedMicrousd == null))) return 'Stop requested — awaiting confirmation';
-  if (study.status === 'active' && !Object.keys(study.tasks).length) return 'Not started';
+  if (study.status === 'active' && !Object.keys(study.tasks).length && !Object.keys(study.experiments ?? {}).length) return 'Not started';
   return STUDY_WORDS[study.status] ?? study.status;
 }
 
-/** Scientific grants reserve their own allowance; they are not an unfinished provider session. */
+/** Assignments coordinate contributors; grants reserve resources. Neither is an experiment. */
+export function isScientificTask(task: EffortTask): boolean {
+  return task.specification?.provider !== 'scientific-gcp-grant' && task.specification?.provider !== 'collaboration';
+}
+/** Only scientific tasks can block starting a provider experiment. */
 export function pendingProviderTask(task: EffortTask): boolean {
-  return task.chargedMicrousd == null && task.specification?.provider !== 'scientific-gcp-grant';
+  return task.chargedMicrousd == null && isScientificTask(task);
 }

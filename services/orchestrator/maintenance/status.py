@@ -82,6 +82,12 @@ def _receipt(folder) -> dict:
 def of(m: catalog.Manifest, environ: Mapping[str, str] = os.environ) -> dict:
     """The entry's update state (see _of). Inside a display scope (one wire build) it is computed once, whichever
     surfaces ask: the wire's setup.maintenance, each readiness, the card's update line. Read it, never change it."""
+    from . import store
+    with store.display_reads():
+        return _display(m, environ)
+
+
+def _display(m: catalog.Manifest, environ: Mapping[str, str]) -> dict:
     from .. import env_observations
 
     kept = env_observations.memo("maintenance-status")
@@ -254,6 +260,8 @@ def _notices(m: catalog.Manifest, active, environ: Mapping[str, str]) -> tuple[d
     notices (revocations.py) and the checks: a recent check never means someone maintains it (MT3)."""
     from . import revocations
 
+    if error := revocations.display_error(m, environ):
+        return None, {'state': 'attention', 'why': error}
     defect = revocations.revoked(m, active.m.version, environ) if active is not None else None
     known = revocations.fix(m, active.m.version, environ) if active is not None and defect is None else None
     if known:  # a known defect with its fix declared (MT7): attention, linked to its issue

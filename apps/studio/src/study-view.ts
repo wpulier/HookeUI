@@ -1,3 +1,6 @@
+import { mountStudyInitiation } from './study-initiation';
+import { mountStudyWorkflows } from './study-workflows';
+import { mountLocalStudyResearcher } from './study-local-researcher';
 import { StudyRefused, studyInputDescription, dollars, studyNeeds, studyState, taskState, taskPhase, providerName, pendingProviderTask, type Effort, type StudyEvidence, type StudyProvider, type StudyInput, type StudyStart, type ReviewOutcome } from './research-efforts';
 import { litCell, type LitCellState } from './lit-cell';
 import { Composer } from './composer';
@@ -5,6 +8,9 @@ import { researchIcon } from './research-workspace';
 
 /** A saved Study is never an instruction to launch. Only its explicit Start action dispatches work. */
 export interface StudyActions {
+  localWorkflows?: boolean;
+  loadLocalInputs?:()=>Promise<StudyInput[]>;
+  conversation?: HTMLElement;
   control(action: 'pause' | 'continue' | 'stop'): void | Promise<unknown>;
   start?(fields: StudyStart): Promise<unknown>;
   readiness?(): Promise<StudyProvider[]>;
@@ -15,17 +21,18 @@ export interface StudyActions {
   finding?(request: string, statement: string, tasks: string[]): Promise<unknown>;
   /** Open a file the researcher made, kept at its exact revision, in the workspace (the same route as Study job results). */
   openFile?(ref: { id: string; revision: number }, name: string): Promise<unknown>;
-  /** Open the Stage bar's Assistant beside the write-up (a Study takes no messages of its own). */
-  /** Asks the Stage bar's Assistant these words over the write-up (it opens and they go through its composer): a Study
-   * takes no messages of its own. False when they were not sent (the words then stay in the field). */
+  /** Asks the Stage bar's Assistant these words over the write-up (its panel opens after admission): legacy surfaces
+   * can use this handoff when no retained conversation is supplied. False when they were not sent (the words then stay in the field). */
   ask?(text: string): boolean | void;
+  askBlocked?(): string | null;
+  setupAssistant?(): void;
 }
 const node = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] => {
   const el = document.createElement(tag); if (className) el.className = className; if (text) el.textContent = text; return el;
 };
 const field = (label: string, control: HTMLElement) => { const checkbox = control.tagName === 'INPUT' && (control as HTMLInputElement).type === 'checkbox'; const row = node('label', checkbox ? 'study-new-study-field study-choice' : 'study-new-study-field'); if (checkbox) row.append(control, node('span', '', label)); else row.append(node('span', '', label), control); return row; };
 // The core without a research service (effort_api.UNAVAILABLE says the same) lists no researchers: a Study can't start.
-export const STUDY_UNAVAILABLE = 'Running a Study needs a research service this app does not have. You can still write, save and reopen a Study.';
+export const STUDY_UNAVAILABLE = 'Managed cloud research is unavailable here. Use a connected agent, the configured local researcher, or scientific workflows.';
 const details = (title: string, value: unknown) => { const box = node('details', 'study-evidence-details'); box.append(node('summary', '', title), node('pre', '', JSON.stringify(value, null, 2))); return box; };
 export function experimentName(request: string, spec: Record<string, unknown> | undefined): string {
   const named = spec && (spec.title ?? spec.name ?? spec.kind);
@@ -84,11 +91,11 @@ export function studyAllowanceTitle(study: Pick<Effort, 'capMicrousd' | 'spentMi
 
 /** An experiment's lit cell by its phase: needs you, at work, done, or how it ended. */
 const PHASE_CELL: Record<string, LitCellState> = { review: 'needs', unknown: 'needs', waiting: 'queued', planned: 'queued', running: 'working', launching: 'working',
-  cancel_requested: 'still', completed: 'ready', failed: 'attention', cancelled: 'stopped' };
+  cancel_requested: 'still', completed: 'ready', finished: 'ready', failed: 'attention', cancelled: 'stopped' };
 
 export function renderStudy(root: HTMLElement, study: Effort, actions: StudyActions, providers: StudyProvider[] = [], availableInputs: StudyInput[] = []): void {
   root.className = 'study-view study-home'; root.replaceChildren(); delete root.dataset.draft; delete root.dataset.reviewOpen;
-  root.addEventListener('input', () => { root.dataset.draft = 'true'; }, { once: true });
+  root.oninput = event => { if(!(event.target as Element)?.closest('.study-retained-conversation')) root.dataset.draft = 'true'; };
   const notice = node('p', 'study-view-notice'); notice.setAttribute('role', 'status');
   let pending = false;
   const perform = async (work: () => void | Promise<unknown>): Promise<void> => {
@@ -107,7 +114,7 @@ export function renderStudy(root: HTMLElement, study: Effort, actions: StudyActi
   // The page (Study target, docs/design/2026-10-23-part1-study/study-tab.html): the question across the top; a reading
   // column (Your move, What we know, Experiments, the composer) beside a rail of facts (allowance, inputs, researchers).
   // Everything below is the same actions and guards as before; only where they sit and how they read changed.
-  const tasks = Object.entries(study.tasks ?? {}).filter(([,task])=>task.specification?.provider!=='scientific-gcp-grant');
+  const tasks = Object.entries(study.tasks ?? {}).filter(([,task])=>!['scientific-gcp-grant','collaboration'].includes(String(task.specification?.provider)));
   const statePill = node('span', `study-state-pill study-state-${study.status}`, studyState(study));
   const controls = node('div', 'study-view-controls'); controls.append(statePill);
   if (study.status !== 'stopped') {
@@ -314,6 +321,11 @@ export function renderStudy(root: HTMLElement, study: Effort, actions: StudyActi
     if (task.problem) words.append(node('p', 'study-view-task-problem', task.problem));
     if (task.collectionProblem) words.append(node('p', 'study-view-task-problem', task.collectionProblem));
     const buttons = node('div', 'study-task-actions'), evidencePanel = node('section', 'study-task-evidence');
+    if (task.execution?.provider === 'local-researcher' && /^r[0-9]+$/.test(task.execution.id ?? '')) {
+      const open = node('a', 'study-link-button', 'Open researcher');
+      open.href = `#research/${encodeURIComponent(task.execution.id!)}${task.execution.day ? `?day=${encodeURIComponent(task.execution.day)}` : ''}`;
+      buttons.append(open);
+    }
     const scientificGrant = task.specification?.provider === 'scientific-gcp-grant';
     const working = ['running', 'waiting', 'launching'].includes(taskPhase(task));
     if (actions.collect && task.chargedMicrousd == null && task.execution?.provider === 'claude-managed-google' && !!task.execution.session && !scientificGrant && working) {
@@ -435,7 +447,7 @@ export function renderStudy(root: HTMLElement, study: Effort, actions: StudyActi
     finding.tasks.forEach((t, i) => { const status = study.tasks?.[t]?.status; const chip = node('span', `study-chip ${status === 'completed' ? 'study-chip-ok' : status === 'failed' ? 'study-chip-bad' : ''}`, experimentName(t, study.tasks?.[t]?.specification)); if (i) cites.append(', '); cites.append(chip); });
     item.append(cites); findings.append(item);
   }
-  if (!study.findings?.length) findings.append(node('p', 'study-view-empty', 'None yet.'));
+  if (!study.findings?.length) findings.append(node('p', 'study-view-empty', study.claims?.length ? `${study.claims.length} researcher reports await review. No findings have been accepted yet.` : 'No accepted findings yet. Experiments and reports will appear here as the research develops.'));
   findings.append(node('p', 'study-view-empty', 'A finding is what you concluded from reviewed experiments. It is not proof, and a researcher’s report is not one until you write it here.'));
   if (actions.finding && terminal.length) {
     const text = node('textarea'); text.rows = 3; text.setAttribute('aria-label', 'Finding'); const citations = node('fieldset'); citations.append(node('legend', '', 'Supporting experiments'));
@@ -477,7 +489,7 @@ export function renderStudy(root: HTMLElement, study: Effort, actions: StudyActi
   filesToggle.addEventListener('click', () => setOverlay(grid.dataset.overlay !== 'true'));
   left.addEventListener('keydown', (event) => { if ((event as KeyboardEvent).key === 'Escape' && grid.dataset.overlay === 'true') { event.stopPropagation(); setOverlay(false, true); } });
   const PHASES = [['needs', 'Needs you'], ['progress', 'In progress'], ['done', 'Done']] as const;
-  const GROUPS: Record<string, 'needs' | 'progress' | 'done'> = { review: 'needs', unknown: 'needs', waiting: 'progress', running: 'progress', launching: 'progress', cancel_requested: 'progress', planned: 'progress', failed: 'done', completed: 'done', cancelled: 'done' };
+  const GROUPS: Record<string, 'needs' | 'progress' | 'done'> = { review: 'needs', unknown: 'needs', waiting: 'progress', running: 'progress', launching: 'progress', cancel_requested: 'progress', planned: 'progress', failed: 'done', finished: 'done', completed: 'done', cancelled: 'done' };
   for (const [key, label] of PHASES) {
     const members = tasks.filter(([, task]) => (GROUPS[taskPhase(task)] ?? 'progress') === key);
     if (!members.length) continue;
@@ -502,7 +514,7 @@ export function renderStudy(root: HTMLElement, study: Effort, actions: StudyActi
     }
     leftBody.append(group);
   }
-  if (!tasks.length) leftBody.append(node('p', 'rfiles-empty', 'None yet'));
+  if (!tasks.length) leftBody.append(node('p', 'rfiles-empty', Object.keys(study.experiments ?? {}).length ? 'Workflow experiments are shown in the Study.' : 'None yet'));
   leftBody.append(rail);
   // Study setup: copying large inputs to Google Cloud, the tools it may use and its GPU jobs (workspace-study.ts mounts
   // them here). Before the first experiment they are part of starting it, in its composer card instead.
@@ -530,53 +542,131 @@ export function renderStudy(root: HTMLElement, study: Effort, actions: StudyActi
     }
   };
   tabButton.addEventListener('click', () => showOne('conv')); writeupButton.addEventListener('click', () => showOne('art'));
+  // Start research promises a plan, including when the available width collapses
+  // the two columns. Do not land a new investigation on an empty activity log.
+  if (actions.localWorkflows) showOne('art');
   centreHead.append(filesToggle, tabs);
   const question = node('div', 'm-you'); question.append(node('div', 'm-user', study.objective), criterion);
-  log.append(question, notice);
+  if (!study.researchPlan?.comparison) log.append(question);
+  log.append(notice);
+  for (const problem of study.controlProblems ?? []) log.append(node('p', 'study-warn', `Stop needs checking: ${problem}`));
   if (over > 0) log.append(node('p', 'study-warn', `Spent and held are ${dollars(over)} more than the allowance. Nothing new can start until holds are released.`));
   log.append(...steps);
-  if (!tasks.length) log.append(node('p', 'm-note study-view-empty', study.status === 'stopped' ? 'None were run.' : providers.length ? 'None yet. Prepare the inputs, choose a researcher, then Start research.' : 'None yet.'));
+  if (study.claims?.length) {
+    const claims = node('section', 'study-reported-claims'); claims.append(node('h3', '', 'What researchers report'));
+    claims.append(node('p', 'study-view-empty', 'Evidence-backed statements for review; agreement alone does not establish correctness.'));
+    for (const claim of study.claims) {
+      const row = node('details'); row.append(node('summary', '', `${claim.byLabel}: ${claim.statement}`));
+      if (claim.limitations) row.append(node('p', '', claim.limitations));
+      if (claim.dependsOn.length) row.append(node('p', 'study-sub', `Depends on: ${claim.dependsOn.join(', ')}`));
+      for (const evidence of claim.evidence) {
+        row.append(actions.openFile ? action(`Open ${evidence.relation} evidence · v${evidence.artifact.revision}`,
+          () => actions.openFile!(evidence.artifact, 'Claim evidence'), 'study-link-button')
+          : node('p', '', `${evidence.relation}: ${evidence.artifact.id} · v${evidence.artifact.revision}`));
+      }
+      for (const change of study.claimChanges ?? []) if (change.claim === claim.request)
+        row.append(node('p', 'study-warn', `${change.byLabel} challenges this: ${change.reason}`));
+      claims.append(row);
+    }
+    log.append(claims);
+  }
+  if (!actions.localWorkflows && !tasks.length && !Object.keys(study.experiments ?? {}).length) log.append(node('p', 'm-note study-view-empty', study.status === 'stopped' ? 'None were run.' : providers.length ? 'None yet. Prepare the inputs, choose a researcher, then Start research.' : 'None yet.'));
   if (anyMove) log.append(moves);
   // Where Start would be, rather than a Study that can't run without a word.
-  if (!providers.length && study.status === 'active') log.append(node('p', 'm-note study-view-unavailable', STUDY_UNAVAILABLE));
+  if (!providers.length && study.status === 'active' && !study.researchPlan?.comparison) {
+    const unavailable=node('p','m-note study-view-unavailable',STUDY_UNAVAILABLE);
+    if(actions.localWorkflows){
+      const cloud=node('details','study-setup');
+      cloud.append(node('summary','','Cloud research unavailable'),unavailable);rail.append(cloud);
+    }else log.append(unavailable);
+  }
   if (composer && !tasks.length) log.append(composer);
   else if (composer) { const next = launchSlot(); if (next) log.append(next); log.append(composer); }
   const centreBody = node('div', 'rconv-body'); centreBody.append(log);
   centre.append(centreHead, centreBody);
   // A Study takes no messages of its own: its composer (the shared one, without + or a model chip) asks the Stage bar's
   // Assistant, which opens beside the write-up and can act on this Study.
-  if (actions.ask) {
+  if (actions.conversation) centre.append(actions.conversation);
+  else if (actions.ask) {
     const dock = node('div', 'rcomp');
     const compose = new Composer(null, { label: 'Ask the Assistant about this study', placeholder: 'Ask the Assistant about this study' });
     compose.root.classList.add('study-ask-composer');
-    compose.send.title = 'Ask the Assistant (Enter); it opens beside the write-up';
+    compose.send.title = 'Ask in Assistant (Enter)';
+    compose.send.setAttribute('aria-label', 'Ask in Assistant');
+    const status = node('p', 'study-ask-status'); status.setAttribute('role', 'status');
+    const setup = actions.setupAssistant ? action('Assistant model settings', actions.setupAssistant, 'study-ask-setup') : null;
+    const ready = () => {
+      const reason = actions.askBlocked?.() ?? null;
+      status.textContent = reason || 'Replies open in the Assistant beside this Study.';
+      compose.send.disabled = Boolean(reason);
+      if (setup) setup.hidden = !reason;
+      return !reason;
+    };
+    compose.root.addEventListener('assistant-readiness', ready);
+    compose.field.addEventListener('input', ready);
+    compose.field.addEventListener('focus', ready);
+    ready();
     compose.root.addEventListener('submit', (event) => {
       event.preventDefault();
       const text = compose.field.value.trim();
-      if (!text) return;
+      if (!text || !ready()) return;
       if (actions.ask?.(text) !== false) compose.set('');
+      else { ready(); if (!actions.askBlocked?.()) status.textContent = 'Your question was not sent. Keep it here and try again.'; }
     });
+    dock.append(status); if (setup) dock.append(setup);
     dock.append(compose.root); centre.append(dock);
   }
   // The write-up on paper: the question as its title, what was concluded from reviewed experiments, and a finding to add.
-  const right = column('section', 'rart study-writeup', 'The write-up');
+  const right = column('section', 'rart study-writeup', actions.localWorkflows ? 'Research plan and results' : 'The write-up');
+  if(actions.localWorkflows)right.classList.add('study-research-home');
   const rightHead = node('div', 'rhead rart-head');
   const pill = node('span', 'spill is-static'); pill.title = 'The Study’s state';
   const state: LitCellState = studyNeeds(study) ? 'needs' : study.status === 'stopped' ? 'stopped' : study.status === 'paused' ? 'still'
     : tasks.some(([, task]) => ['running', 'launching'].includes(taskPhase(task))) ? 'working' : tasks.length ? 'partial' : 'idle';
   pill.append(litCell(state, { size: 12, label: studyState(study) }), statePill);
   statePill.className = 'spill-w';
-  writeupButton.append(litCell(state, { size: 12, decorative: true }), node('span', '', 'The write-up'));
+  writeupButton.append(litCell(state, { size: 12, decorative: true }), node('span', '', actions.localWorkflows ? 'Plan & results' : 'The write-up'));
   rightHead.append(pill, node('span', 'rflex'), controls);
   const desk = node('div', 'desk'); desk.dataset.fit = 'width';
   const pages = node('div', 'desk-pages'), paper = node('article', 'page'), inside = node('div', 'page-in');
   paper.dataset.theme = 'paper';
-  inside.append(node('h3', 'study-writeup-title', study.objective), node('p', 'byline', `Judged by ${study.criteria}`), findings);
+  const initiation = node('div');
+  inside.append(node('h3', 'study-writeup-title', study.objective));
+  if (study.researchPlan?.comparison) {
+    const protocol=node('details','study-protocol'), label=node('summary','','Evaluation criteria');
+    protocol.append(label,node('p','byline',study.criteria));inside.append(initiation,protocol,findings);
+  } else if(actions.localWorkflows)inside.append(initiation,findings);
+  else inside.append(node('p', 'byline', `Judged by ${study.criteria}`), initiation, findings);
   paper.append(inside); pages.append(paper); desk.append(pages);
   right.append(rightHead, desk);
   grid.append(left, centre, right);
   const wrap = node('div', 'rwrap'); wrap.append(grid);
   root.append(wrap, scrim, sheet);
+  if (actions.localWorkflows) {
+    const discussion = actions.conversation?.querySelector('textarea');
+    // Reading retained results does not require rebuilding the Project-wide experiment input picker.
+    const loadChoices=actions.loadLocalInputs?async()=>{
+      const rows=await actions.loadLocalInputs!();
+      if(!root.contains(rail))throw new Error('This Study page has changed.');
+      Array.from(list.children).forEach((item,index)=>{
+        const ref=study.inputs[index],row=rows.find(i=>i.id===ref.id&&i.revision===ref.revision&&i.digest===ref.digest);
+        if(row&&item.firstElementChild){item.firstElementChild.textContent=row.title;(item as HTMLElement).title=studyInputDescription(row);}
+      });
+      return rows;
+    }:undefined;
+    // The same form follows a reviewed local plan. Moving it preserves the
+    // original request through a lost reply and prevents two independent starts.
+    const local=node('div','study-researcher-host');
+    rail.append(local);
+    mountLocalStudyResearcher(local,study);
+    mountStudyInitiation(initiation, study, availableInputs, fetch, actions.openFile, discussion ? () => {
+      showOne('conv');
+      discussion.scrollIntoView({block: 'nearest'});
+      discussion.focus();
+    } : undefined, loadChoices, target=>(target??rail).append(local));
+    mountStudyWorkflows(rail, study, availableInputs, actions.openFile, fetch, log, loadChoices);
+
+  }
 
   /** "New experiment" after the experiments: the composer is on this page, so it goes there and puts you in its brief. */
   function launchSlot(): HTMLElement | null {

@@ -29,6 +29,9 @@ os.environ["MICROMIND_KEYCHAIN"] = "off"
 # The library's looks (library_looks.py) never run on their own here: a test of them calls `step` itself.
 os.environ["MICROMIND_LIBRARY_LOOKS"] = "0"
 os.environ["MICROMIND_CATALOG_AUTO"] = "0"  # never checked online from a test (catalog_news.py)
+# No outside agent's program is found from a test (agents/programs.py): nothing ever starts this Mac's own Codex, Claude
+# Code or Grok. A test of the conductor names its own stand-in program.
+os.environ["MICROMIND_AGENT_PROGRAMS"] = "none"
 # The stand-in environments' Python wraps this one: inside macOS's sandbox (sandbox.py) it may read this Python's install.
 os.environ["MICROMIND_SANDBOX_READ"] = os.pathsep.join([sys.prefix, str(Path(sys.executable).resolve().parents[1])])
 
@@ -55,10 +58,19 @@ def _isolated_provider_credentials(monkeypatch):
 
 
 @pytest.fixture
+def microsam_ready(monkeypatch):
+    """Exercise selection with a scripted worker, independent of the developer's optional environment."""
+    from orchestrator import operations
+
+    monkeypatch.setitem(operations.INSTALLED, "micro-sam", lambda: "")
+
+
+@pytest.fixture
 def research_key(_isolated_provider_credentials, monkeypatch):
-    """A set-up app whose researchers' model (GPT-6.1 Sol by default) has its key, so starting a real-model researcher is
-    not refused for want of it (research/manager.engine_key_refusal; the refusal itself: test_research_engine_key.py).
-    After `_isolated_provider_credentials`, which clears every real key."""
+    """A set-up app whose researchers' model (Claude Opus 5.5 by default since 30 Oct; GPT-6.1 Sol the other option) has
+    its key, so starting a real-model researcher is not refused for want of it (research/manager.engine_key_refusal; the
+    refusal itself: test_research_engine_key.py). After `_isolated_provider_credentials`, which clears every real key."""
+    monkeypatch.setenv('ANTHROPIC_API_KEY', 'test-anthropic-key')
     monkeypatch.setenv('OPENAI_API_KEY', 'test-openai-key')
 
 

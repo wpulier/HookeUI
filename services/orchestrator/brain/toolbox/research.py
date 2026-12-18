@@ -8,8 +8,10 @@ last half minute of speech for it. Which researcher a request means is the desk'
 """
 from __future__ import annotations
 
+import asyncio
 import re
 import time
+from weakref import WeakValueDictionary
 
 from research_worker.budget import EFFORTS, RUN_OPERATIONS
 from research_worker.presentation import PROVIDERS as PRESENTATION_PROVIDERS
@@ -19,8 +21,9 @@ from research_worker.presentation import PROVIDERS as PRESENTATION_PROVIDERS
 def _hands_words() -> str:
     """What a researcher's hands run (research/hands.py, budget.RUN_OPERATIONS), in a few words, for
     start_researcher's description (kind (c): a request that needs them gets a researcher that has them)."""
-    words = {"segment": "segment every cell", "enhance": "make a clearer picture", "motion": "measure what moves",
-             "measure_saved_objects": "measure saved labels"}
+    words = {"workflow": "run saved scientific workflows", "segment": "segment every cell", "enhance": "make a clearer picture", "motion": "measure what moves",
+             "measure_saved_objects": "measure saved labels",
+             "classify": "classify cells with several models and compare them"}
     said = [words.get(op, op) for op in RUN_OPERATIONS]
     return said[0] if len(said) == 1 else ", ".join(said[:-1]) + " or " + said[-1]
 
@@ -28,7 +31,7 @@ def _hands_words() -> str:
 HANDS_WORDS = _hands_words()
 
 from ...research.desk import made, named
-from ...research.policy import CHOOSABLE, DELIVERABLES, NeedsTheirWords, ResearchRefused
+from ...research.policy import CHOOSABLE, DELIVERABLES, NeedsTheirWords, ResearchRefused, default_effort
 from ...research.run import Delivery
 from ...untrusted import block
 from ..registry import CURRENT_RUN, Registry, Tool, ToolContext, ToolFailed, record_made, record_output, schema, typed_step_output
@@ -36,7 +39,7 @@ from .common import OBJECT, RESEARCHER, describe, resolve_object
 
 RECENT_SPEECH_S = 30.0  # the explicit request may have come a moment earlier, in other words
 SUMMARY_MAX = 6000  # characters of summarize_research's whole lines (newest first); the rest are counted
-MAKING = {"research": "a research note", "report": "a report", "lesson": "a lesson", "video": "a short video", "annotated_image": "a labelled picture", "image": "a picture"}
+MAKING = {"research": "its write-up (with any slides or visual asked for)", "report": "a report", "lesson": "a lesson", "video": "a short video", "annotated_image": "a labelled picture", "image": "a picture"}
 
 
 def _effort_words() -> str:
@@ -109,8 +112,8 @@ def research_request_current(ctx, hub, day):
 def recent_request(services, ctx: ToolContext) -> str:
     """What the user asked in the last half minute, joined: a spoken request arrives in
     pieces, and the piece that starts the researcher may not be the one that said "lesson".
-    By voice, once the transcript is heard at all, it is what the user was heard saying and what they
-    typed, in the last half minute: never a hand-off's own text or the spoken turn filed from it. Today
+    With a voice transcript channel, count only what was heard and what the person
+    typed in the last half minute (even if no speech has arrived yet): never a hand-off's own text or the spoken turn filed from it. Today
     a hand-off's question is the user's transcript since the previous hand-off (voice/openai_live.py),
     which can hold words from minutes back; and a transport that sent the voice model's own account
     of the request would still be checked against the user's words."""
@@ -119,12 +122,10 @@ def recent_request(services, ctx: ToolContext) -> str:
         return ctx.question or ""
     now = time.time()
     heard = getattr(conversation, "heard", None)
-    if ctx.channel == "voice" and heard:
+    if ctx.channel == "voice" and heard is not None:
         typed = [(t.at, t.text) for t in conversation.turns[-8:]
                  if t.role == "user" and t.channel != "voice" and now - t.at < RECENT_SPEECH_S]
         spoken = [(at, text) for at, text in heard if now - at < RECENT_SPEECH_S]
-        if not spoken:  # nothing in the half minute: the newest words heard are still the request's (never none)
-            spoken = [max(heard, key=lambda pair: pair[0])]
         return " ".join(text for _, text in sorted([*typed, *spoken], key=lambda pair: pair[0]))
     said = [t.text for t in conversation.turns[-8:] if t.role == "user" and now - t.at < RECENT_SPEECH_S]
     return " ".join([*said, ctx.question or ""])
@@ -166,7 +167,46 @@ def add_research_tools(registry: Registry, services) -> None:
                         request_id=ctx.admission.request_id if ctx.admission is not None else ctx.request_id,
                         voice_owner=ctx.voice_owner if ctx.channel == "voice" else None)
 
+    def started_for_this_request(ctx: ToolContext):
+        """The researcher this request already started, when this start is the same request answered again (its hand-off
+        after hands started one, a completion round, a retry, a replay): one request admits one researcher, by its
+        identity (the action occurrence's request), never its words (live 2026-10-28: two from one request). Starts
+        listed in one answer of the request are each their own (the user asked for two)."""
+        run = CURRENT_RUN.get()
+        occurrence = run.occurrence if run is not None else None
+        if occurrence is None:
+            return None
+        steps = run.step[1] if run.step else None
+        this_answer = {o.action_id for o in (getattr(steps, "occurrences", None) or {}).values()}
+        for session in manager.sessions.values():
+            started = session.origin or {}
+            if (session.purpose == "research" and started.get("request_id") == occurrence.request_id
+                    and (started.get("action_id") == occurrence.action_id or started.get("action_id") not in this_answer)):
+                return session
+        return None
+
+    # The manager registers a new run after asynchronous snapshot I/O. Serialize only
+    # retries of the same request across that gap, keeping independent requests concurrent.
+    launches = WeakValueDictionary()
+
     async def start_researcher(ctx: ToolContext, args: dict) -> str:
+        run = CURRENT_RUN.get()
+        occurrence = run.occurrence if run is not None else None
+        if occurrence is None:
+            return await admit_researcher(ctx, args)
+        async with launches.setdefault(occurrence.request_id, asyncio.Lock()):
+            return await admit_researcher(ctx, args)
+
+    async def admit_researcher(ctx: ToolContext, args: dict) -> str:
+        again = started_for_this_request(ctx)
+        if again is not None:
+            try:
+                record_output(ctx, {"kind": "resource", "resource": manager.attempt_ref(again)})
+            except ResearchRefused:
+                pass  # its run is not retained to wait on: the receipt below still names it
+            making = MAKING.get(again.deliverable or "", "a research note")
+            return (f"{again.name} was already started for this request ({making}, {again.status}); no other researcher "
+                    f"was started; when ready its work is in Researchers and Data")
         authorized_words = recent_request(services, ctx)
         if args.get("confirms"):
             # The user's yes to a proposal the app made (below): exactly that proposal starts, in its conversation.
@@ -180,11 +220,11 @@ def add_research_tools(registry: Registry, services) -> None:
                 proposal = manager.take_proposal(str(args["confirms"]), thread)
             except ResearchRefused as exc:
                 raise ToolFailed(str(exc), next=getattr(exc, "next", None)) from exc  # next: passed on
-            args = {**args, "brief": proposal["brief"], "effort": proposal["effort"], "deliverable": proposal["deliverable"],
-                    **({"object": proposal["object_id"]} if proposal.get("object_id") else {})}
+            args = {"confirms": proposal["id"], "asked_with": args["asked_with"], "brief": proposal["brief"],
+                    "effort": proposal["effort"], "deliverable": proposal["deliverable"], "object": proposal["object_id"]}
         confirmed = bool(args.get("confirms"))
         deliverable = args.get("deliverable") or "research"
-        dependencies = []
+        dependencies = proposal["dependencies"] if confirmed else []
         for value in args.get('build_on') or []:
             # A finished researcher's kept work, by how the user named it ("researcher 2", "the quiz").
             source = find(value, ctx)
@@ -211,9 +251,11 @@ def add_research_tools(registry: Registry, services) -> None:
             try:
                 obj = resolve_object(hub, args.get("object"), ctx)
             except ToolFailed:
+                if confirmed:
+                    raise ToolFailed("The proposed outline is no longer available", next="choose the target again")
                 obj = None  # e.g. a thing only seen, not outlined: research it without an outline, and say so
                 unresolved = f"; {args.get('object')} is not an outline on the view, so it works from the whole view"
-        if obj is None and not args.get("object"):
+        if obj is None and not confirmed and not args.get("object"):
             # What this request outlined, else what its own step selected, else what was selected when the user
             # asked (C2: not one clicked while it is answered); nothing selected: research without an outline.
             from ...board import pointed_last
@@ -223,13 +265,16 @@ def add_research_tools(registry: Registry, services) -> None:
             ids = [i for i in [*ctx.objects, getattr(ctx, "pointed", None), selected] if i in hub.scene.objects]
             obj = hub.scene.objects[ids[0]] if ids else None
         if deliverable == "annotated_image" and obj is None:
-            raise ToolFailed("an annotated picture needs an outlined object", next="click the thing first, then ask")
+            # The model's choice, said to the model to correct (will-research, 29 Oct: "a small labeled graphic of a
+            # stoma" was refused here and the user was told to click the thing first).
+            raise ToolFailed("annotated_image draws labels on a photo of the user's own outlined thing, and nothing is "
+                             "outlined", next="choose image for a made picture, labelled or not; outline their own thing to label it", argument=True)
         day = services.day
         # It belongs to the conversation the request was made in (even if the user has switched
         # since); its results are written there.
         thread = day.thread_for(ctx.asked) if day is not None else None
         try:
-            session = await manager.start(str(args.get("brief") or ctx.question), effort=str(args.get("effort") or "quick"),
+            session = await manager.start(str(args.get("brief") or ctx.question), effort=str(args.get("effort") or default_effort(deliverable)),
                                           deliverable=deliverable, object_id=obj.id if obj else None,
                                           origin=origin(ctx, thread=thread), words=authorized_words,
                                           asked_with=str(args.get("asked_with") or ""), delivery=delivery(ctx), dependencies=dependencies,
@@ -237,7 +282,8 @@ def add_research_tools(registry: Registry, services) -> None:
         except NeedsTheirWords as exc:
             # Not refused outright: kept as a proposal the user can say yes to (a "yes" then confirms exactly this).
             pid = manager.propose_start(brief=str(args.get("brief") or ctx.question), effort=args.get("effort"),
-                                  deliverable=deliverable, thread=thread, object_id=obj.id if obj else None, why=str(exc))
+                                  deliverable=deliverable, thread=thread, object_id=obj.id if obj else None, why=str(exc),
+                                  dependencies=dependencies)
             raise ToolFailed(str(exc), next=f"ask the user whether to make it; on their yes call start_researcher with "
                                             f"confirms {pid!r} and asked_with quoting their reply") from exc
         except ResearchRefused as exc:
@@ -261,17 +307,24 @@ def add_research_tools(registry: Registry, services) -> None:
         "Start a researcher for sustained investigation, comparison across sequences, independent confirmation, "
         "or producing a requested report, illustration, video or lesson while conversation continues. "
         "For retrieving a photo or existing work use reference_photo or show_result directly; a failed lookup "
-        "does not itself call for a report. Use your own tools for ordinary live questions and actions. When the user "
-        "asks for a researcher, always start a new one. effort: "
+        "does not itself call for a report. Use your own tools for ordinary live questions and actions. One request "
+        "starts one researcher; when the user asks for more than one, list each start in the same answer. When the "
+        "user's words add to or change what they just asked a researcher for (Researchers lists it just started: queued, "
+        "starting or running, from their previous words), pass them to that one with researcher_note instead of "
+        "starting another; start a new one when they ask for another researcher or separate work. effort: "
         + _effort_words() + ". No clock cuts its work off (it is told to write up, and asks the user before going past an "
         "hour), but choose the effort that fits the work: the app's operations take about 5-7 s for one motion "
         "measurement, about 10 s to segment a view and a model round 10-30 s, plus the write-up of everything it read. "
         "Quick fits a lookup or one or two measurements; several measurements with a comparison or average need "
         "standard. Deep requires an explicit request for thorough/deep research. "
         "For an explicitly requested handoff, inputs names exact earlier step outputs: wait for those original runs, then use only their completed inputs. "
-        "deliverable: research (default), annotated_image "
-        "(labels on the object's photo), image (an AI illustration, never a real photo: for a real photo use "
-        "reference_photo), report, video or lesson (only when the user explicitly asks for one). "
+        "deliverable: research (default; from quick up it can chart or animate a saved table such as the measurements, "
+        "drawn from the table's own values, and write a slide presentation or a small interactive or animated visual "
+        "of the data as a page the user opens rendered: ask for those in the brief, never say it can't), annotated_image "
+        "(labels drawn on a photo of the user's own outlined thing on this slide), image (a made AI illustration or "
+        "diagram of a kind of thing, labelled or not, needing nothing outlined; never a real photo: for a real photo "
+        "use reference_photo), report, video (an AI-generated video from the photo, never of data) or lesson (only when the "
+        "user explicitly asks for one). "
         "Honor the user's effort limit: never increase it to fit a format. Video needs standard or deep, a lesson quick or more; "
         "image/annotated_image need quick or above. For a quick explanation or teaching, use research: it can "
         "explain in writing without a full lesson. If the requested format cannot fit, explain that before starting. From quick effort "
@@ -349,17 +402,43 @@ def add_research_tools(registry: Registry, services) -> None:
                 raise ToolFailed(str(exc), next=getattr(exc, "next", None)) from exc  # next: passed on
             record_output(ctx, {"kind": "resource", "resource": ref})
             return block(f"{session.name}, original run {attempt.number}: done. " + str((outcome.get("result") or {}).get("summary") or ""))
-        if args.get("researcher"):
-            s, _attempt, _ref = bound_researcher(ctx, args["researcher"], manager, desk)
+        def one(s) -> str:
             text = s.line()
             if s.result:  # its summary whole: read_result reads the rest of its work
                 text += f". Summary: {s.result.get('summary', '')}"
             if s.outputs:
                 kinds = {"html": "lesson", "video": "video", "image": "picture"}
                 text += " (made: " + ", ".join(kinds.get(o.get("kind"), "result") for o in s.outputs) + ")"
-            return block(text)
-        lines = manager.lines(limit=None)  # every one of this session's, not the brain's capped roster
-        return block(lines) if lines else "no researchers yet"
+            return text
+
+        if args.get("researcher"):
+            s, _attempt, _ref = bound_researcher(ctx, args["researcher"], manager, desk)
+            return block(one(s))
+        # None named: every one of this session's, in the Project view's one order (project_state.ordered: running
+        # first, then finished, then stopped), led by the one this is about: the running one(s), else the one last
+        # spoken of in this conversation (a turn filed about it: its refs' rid), else the newest that was not stopped.
+        from ...project_state import GROUP_SAYS, group_of, ordered
+
+        research = ordered(manager.researchers())
+        if not research:
+            return "no researchers yet"
+        focus = [s for s in research if group_of(s.status) == "running"]
+        lead = "Running now"
+        if not focus:
+            ids = {s.rid: s for s in research}
+            thread = getattr(services.day, "active", None) if services.day is not None else None
+            spoken = next((ids[t.refs["rid"]] for t in reversed((getattr(thread, "turns", None) or [])[-60:])
+                           if isinstance(getattr(t, "refs", None), dict) and t.refs.get("rid") in ids), None)
+            lead = "None running; the one last spoken of" if spoken is not None else "None running; the newest"
+            focus = [spoken or next((s for s in research if group_of(s.status) != "cancelled"), research[0])]
+        def said(s, line: str) -> str:
+            return line + (f" ({GROUP_SAYS['cancelled']})" if group_of(s.status) == "cancelled" else "")
+
+        rest = [s for s in research if all(s is not f for f in focus)]
+        text = f"{lead}:\n" + "\n".join(said(s, one(s)) for s in focus)
+        if rest:
+            text += "\nThe others, running first, then finished, then stopped:\n" + "\n".join(said(s, s.line()) for s in rest)
+        return block(text)
 
     registry.add(Tool("research_status", "How the researchers are doing, or one researcher's result. "
                       "wait=true waits for the explicitly selected original run while conversation continues; "

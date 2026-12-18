@@ -133,6 +133,9 @@ class BackgroundApp:
         await self.camera()
         origin = self.app.day.here()
         options = {} if owner is Ellipsis else {'voice_owner': owner}
+        # A final input transcript arrives separately from the model's hand-off.
+        if channel == 'voice':
+            self.app.brain.conversation.was_heard(words)
         result = await self.app.brain.turn(words, channel, asked=origin,
                                          delegation_id=DELEGATION if channel == 'voice' else None, **options)
         self.model_answers.update(send.reply_data['answer'] for send in self.rig.provider.sends

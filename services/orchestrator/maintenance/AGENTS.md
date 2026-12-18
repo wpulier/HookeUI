@@ -53,6 +53,15 @@ in MT4 through the same package.
   with everything it started. On a busy Mac that priority can starve it for minutes; that is the intent.
 - **Reading is cheap.** `status.of` reads the profile's maintenance files (each parsed once per change), receipts and the
   observed environments. It starts no check, download, build or package code (`test_reading_status_starts_nothing`).
+  The existing off-loop environment observer also captures policy, check, pin, decision and per-entry attempt
+  records, plus ordered catalog revocation, known-fix and unmaintained notices for each observed manifest.
+  Only the read-only `status.of` and `env_runner.update_waiting` projections opt into those exact-path
+  observations within an active synchronous display scope, including missing files. Ordinary store reads and
+  mutation prechecks stay live even inside that outer scope. Unrelated files and other profiles stay live.
+  Maintenance writer locks additionally enter live mode; observations are replaced on refresh, never mutated by a
+  command. The execution-block check always enters live mode, even under an explicit display-read scope.
+  Unknown display entries cannot borrow another manifest/profile's notices or enumerate files on the loop.
+  This does not remove all catalog filesystem reads.
 - **Checks back off.** A failed check is tried again after 15 minutes, doubling up to a day. It never means "no update"
   and never touches the installation.
 - **Removal keeps what is pinned** (`envs.removal` → `pins.require_removable`); a rollback hold goes with the software.
@@ -87,6 +96,11 @@ in MT4 through the same package.
   - The daily metadata look takes it too.
   - A revoked active version: attention plus a known defect. `block` refuses its runs (`env_runner`).
   - A revoked candidate is never promoted.
+  - A cloud model's version revoked with `block` (its provider retired it) is never offered to run: its card says it
+    can't be used, with why (`catalog_view.execution_block`); `replaced_by` names the entry that replaces it. The app's
+    own catalog says this of Veo 3.1 Fast (Google retired it on 22 Oct 2026); its successor, Gemini Omni 1.1 Flash, is
+    a new entry and the code's video model from that version of Hooke, a change of model reviewed as its pull request
+    (ADR 0025: new weights wait for a person).
 - **Missing sources.** An entry is unmaintained when its catalog says so, or when its candidate snapshot at the
   newest commit no longer has it. A source unreachable for `UNREACHABLE` checks and `UNREACHABLE_S` needs attention
   ("couldn't reach its source since T"). Its working version stays in every case, and other entries of the same channel
@@ -109,7 +123,7 @@ in MT4 through the same package.
   refuses a stale view, an unknown plane ("no plane is assumed") or an inferred region, checks the written image
   against its preview within `TOLERANCE`, and indexes each export in `exports.jsonl`.
 - **Calibrated area and method comparison** (MT6: `orchestrator/calibrated_area.py`, `method_comparison.py`,
-  `task_facts.py`): areas from the labels' own axis-aligned calibration or pixels with why; two or three arms on one
+  `task_facts.py`): areas from the labels' own axis-aligned calibration or pixels with why; two to six arms on one
   frozen source, each declaring its factor, boundary definitions never ranked, a choice kept with its rationale.
 - **A reader update** (MT5: `examples/beta-scientific-tools/bdv-hdf5-reader/`, BigDataViewer HDF5): its tests take v1
   (level 0), v2 (the pyramid) and a broken v3 through `prepare.run`; v3 fails its proof and v2 stays, and a Project

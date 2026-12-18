@@ -69,8 +69,9 @@ async function choose(next: string, choice: { device?: string; url?: string } = 
     render();
     return;
   }
-  if (next !== 'other') pickingOther = false;
+  if (next !== 'other' && pickingOther) { pickingOther = false; render(); }
   if (switchingTo || (next === kind() && !choice.device && !choice.url)) return;
+  rendered = ++poll;
   switchingTo = next;
   render();
   try {
@@ -147,6 +148,8 @@ live.addEventListener('error', () => {
   live.removeAttribute('src');
   live.hidden = true;
   liveRetryAt = Date.now() + 1000;
+  $('setupDone').hidden = true;
+  $('noPicture').hidden = false;
 });
 
 function showLive(on: boolean): void {
@@ -204,34 +207,61 @@ function renderSteady(): void {
 // "I have the app": the one setup step the Mac can't see (an installed app says nothing until it is opened and its
 // HTTP Server is on). Kept in this browser only.
 const HAVE_APP = 'mm-camera-have-blackmagic-app';
-const haveApp = (): boolean => { try { return localStorage.getItem(HAVE_APP) === '1'; } catch { return false; } };
+let installed = false;
+try { installed = localStorage.getItem(HAVE_APP) === '1'; } catch { /* this visit only */ }
+const haveApp = () => installed;
 $('haveApp').addEventListener('click', () => {
+  installed = true;
   try { localStorage.setItem(HAVE_APP, '1'); } catch { /* this visit only */ }
   renderSetup();
+  document.querySelector<HTMLElement>('#setup [aria-current] .step-title')?.focus();
 });
 $('noApp').addEventListener('click', () => {
+  installed = false;
   try { localStorage.removeItem(HAVE_APP); } catch { /* nothing kept */ }
   renderSetup();
+  document.querySelector<HTMLElement>('#setup [aria-current] .step-title')?.focus();
 });
-let setupWasShown = false;
+let awaitingPreview = false;
 let setupDoneAt = 0;
 
 /** One step at a time: the step to do now is open, the done ones folded with a tick, the rest waiting. */
 function renderSetup(): void {
   const steps = setupSteps(doctor, haveApp());
-  $('setup').hidden = !steps.show;
-  if (setupWasShown && !steps.show && doctor?.live) setupDoneAt = Date.now(); // it just came live: say so, once
-  setupWasShown = steps.show;
+  const selected = !switchingTo && !pickingOther && tab(doctor?.source) === 'blackmagic';
+  const visible = selected && steps.show;
+  $('body').dataset.guiding = String(visible);
+  $('setup').hidden = !visible;
+  if (!selected || !doctor?.live || !health?.ok || !liveShown || !live.naturalWidth) setupDoneAt = 0;
+  else if (awaitingPreview) { setupDoneAt = Date.now(); awaitingPreview = false; }
+  if (!selected) awaitingPreview = false;
+  if (visible) awaitingPreview = true;
   $('setupDone').hidden = !(setupDoneAt && Date.now() - setupDoneAt < 30000);
-  if (!steps.show) return;
+  if (!visible) return;
+  const progress = 'Step ' + (steps.now + 1) + ' of 4';
+  if ($('progressText').textContent !== progress) $('progressText').textContent = progress;
+  $<HTMLProgressElement>('setupProgress').value = steps.now;
   steps.done.forEach((done, i) => {
     const li = $(`setup${i + 1}`);
+    li.querySelector<HTMLElement>('.step-title')!.tabIndex = -1;
+    if (i === steps.now) li.setAttribute('aria-current', 'step');
+    else li.removeAttribute('aria-current');
     li.dataset.done = String(done);
     li.dataset.now = String(i === steps.now);
   });
   for (const [id, url] of [['appQr', api.appStoreQr], ['setupQr', api.settingsQr]] as const) {
     const qr = $<HTMLImageElement>(id);
-    if (!qr.getAttribute('src')) qr.src = url;
+    if (qr.getAttribute('src')) continue;
+    qr.addEventListener('error', () => {
+      qr.hidden = true;
+      // Keep the manual App Store instructions or the direct download in reach.
+      if (id === 'setupQr') {
+        $('scanSettings').hidden = true;
+        $('qrUnavailable').hidden = false;
+        $<HTMLDetailsElement>('importHelp').open = true;
+      }
+    }, { once: true });
+    qr.src = url;
   }
 }
 
@@ -241,14 +271,15 @@ function render(): void {
   const top = $('topDot');
   top.dataset.state = state;
   top.setAttribute('aria-label', headline(doctor, switchingTo));
-  const setup = setupSteps(doctor, haveApp()).show;
+  const setup = !pickingOther && !switchingTo && setupSteps(doctor, haveApp()).show;
   // The first time, nothing is wrong yet: it isn't set up. The steps lead, above the picture.
-  $('headline').textContent = setup && !switchingTo ? 'Set up the Blackmagic Camera app'
+  const title = setup ? 'Set up Blackmagic Camera'
     : pickingOther && !switchingTo ? 'Choose the other camera' : headline(doctor, switchingTo);
+  if ($('headline').textContent !== title) $('headline').textContent = title;
   $('body').dataset.setup = String(setup || pickingOther); // a walkthrough or a choice leads, above the picture
   $('sourceNote').textContent = SOURCE_NOTES[shown()] ?? '';
   renderOther();
-  showLive(Boolean(health?.ok) && !switchingTo);
+  showLive(Boolean(health?.ok) && !switchingTo && !setup);
   renderSetup();
   checklist.update(doctor);
   renderSteady();
@@ -368,13 +399,14 @@ if (new URLSearchParams(location.search).has('clock')) {
 }
 
 // --- polling: health and the checklist every second, the rhythm four times a second, the phone every two -------------
+let poll = 0, rendered = 0;
 async function refresh(): Promise<void> {
-  try {
-    [health, doctor] = await Promise.all([api.health(), api.doctor()]);
-  } catch {
-    health = null;
-    doctor = null;
-  }
+  if (switchingTo) return;
+  const started = ++poll;
+  const pair = await Promise.all([api.health(), api.doctor()]).catch(() => null);
+  if (started <= rendered || switchingTo) return;
+  rendered = started;
+  [health, doctor] = pair ?? [null, null];
   render();
 }
 async function refreshCadence(): Promise<void> {

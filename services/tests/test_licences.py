@@ -40,6 +40,7 @@ def test_an_invalid_nonempty_edition_still_refuses_research_components(monkeypat
     assert licence_refusal({"op": "cells", "model": "cellpose-sam"})["licence"]
 
 
+@pytest.mark.usefixtures("microsam_ready")
 def test_the_default_catalogue_offers_research_models_but_not_unmade_weights(monkeypatch, tmp_path):
     monkeypatch.delenv("MICROMIND_EDITION", raising=False)
     monkeypatch.setenv("MICROMIND_MODELS_DIR", str(tmp_path / "models"))
@@ -78,10 +79,17 @@ def test_every_component_is_used_and_every_use_is_a_component():
     used.add(mine.COMPONENT)
     from env_worker import scientific_calibration
     used.add(scientific_calibration.COMPONENT)
+    from orchestrator import github_pack  # publishing a Project to GitHub pushes one Git pack
+    used.add(github_pack.COMPONENT)
     from gpu_worker import manifests as catalog
     from orchestrator import jobs  # a job (brainreg) and the data it reads (an atlas) are no option: their entries' own
 
     used |= {c for m in catalog.manifests().values() if jobs.is_job(m) or m.kind == "data" for c in m.licence}
+    import json
+    dependencies = json.loads((SERVICES.parent / "apps/studio/package.json").read_text())["dependencies"]
+    for component, packages in licences.STUDIO_COMPONENTS.items():
+        assert set(packages) <= set(dependencies), component
+    used |= set(licences.STUDIO_COMPONENTS)
     assert used <= set(licences.COMPONENTS)
     assert set(licences.COMPONENTS) <= used, "a component nothing uses: remove it or use it"
     for component in licences.COMPONENTS.values():

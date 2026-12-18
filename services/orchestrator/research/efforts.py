@@ -7,7 +7,9 @@ and must be reconciled; reading or restarting never launches it again.
 from __future__ import annotations
 
 import hashlib
+import time
 from decimal import Decimal, InvalidOperation
+from .task_kind import budgeted, coordination_counts
 
 from ..scientific_projects import Conflict, InvalidProject, ProjectStore, _json
 
@@ -44,26 +46,24 @@ def fingerprint(value):
 
 def summary(saved):
     state = saved.document['state'][KEY]
-    held = sum(t['reservedMicrousd'] for t in state['tasks'].values() if t['chargedMicrousd'] is None)
-    spent = sum(t['chargedMicrousd'] or 0 for t in state['tasks'].values())
+    held = sum(t['reservedMicrousd'] for t in state['tasks'].values() if budgeted(t) and t['chargedMicrousd'] is None)
+    spent = sum(t['chargedMicrousd'] or 0 for t in state['tasks'].values() if budgeted(t))
     return {'id': saved.id, 'session': saved.session, 'revision': saved.revision, 'digest': saved.digest,
-            **state, 'title': saved.document['title'], 'spentMicrousd': spent, 'heldMicrousd': held,
+            **state, 'coordination': coordination_counts(state['tasks']), 'title': saved.document['title'], 'spentMicrousd': spent, 'heldMicrousd': held,
             'availableMicrousd': max(0, state['capMicrousd'] - spent - held),
-            'stopPending': state['status'] == 'stopped' and any(t['status'] not in FINAL for t in state['tasks'].values())}
+            'stopPending': state['status'] == 'stopped' and any(t['status'] not in FINAL or t.get('collaboration', {}).get('pendingAdmissions') for t in state['tasks'].values())}
 
 
 class Efforts:
     def __init__(self, store: ProjectStore):
         self.store = store
 
-    def create(self, session, *, request, title, objective, criteria, budget_usd, inputs=()):
+    def create(self, session, *, request, title, objective, criteria, budget_usd, inputs=(), attribution=None):
         text(request, 'Request identity', 128)
         text(title, 'Research title', 240)
         text(objective, 'Research objective')
         text(criteria, 'Success criteria')
         cap = money(budget_usd)
-        if cap <= 0:
-            raise InvalidProject('Set a positive research spending allowance')
         if not isinstance(inputs, (tuple, list)) or len(inputs) > 64:
             raise InvalidProject('Select at most 64 exact saved inputs')
         selected = []
@@ -78,6 +78,8 @@ class Efforts:
             selected.append(dict(ref))
         state = {'format': 1, 'objective': objective, 'criteria': criteria, 'status': 'active',
                  'capMicrousd': cap, 'inputs': selected, 'tasks': {}, 'findings': []}
+        if attribution is not None:
+            state['createdBy'] = dict(attribution)
         document = {'kind': KIND, 'title': title, 'state': {KEY: state}, 'resources': [], 'runtimes': []}
         identity = 'p' + fingerprint({'session': session, 'researchRequest': request})[:32]
         self.store.create(session, document, identity=identity)
@@ -90,7 +92,15 @@ class Efforts:
         return saved
 
     def list(self, session):
-        return [summary(s) for s in self.store.list(session) if s.document['kind'] == KIND]
+        rows = []
+        for saved in self.store.list(session):
+            if saved.document['kind'] != KIND:
+                continue
+            # Creation is the first retained revision, not the current revision's
+            # modification time or a guess based on its Project name.
+            first = self.store.read(saved.id, session, revision=1)
+            rows.append({**summary(saved), 'createdAt': first.at, 'updatedAt': saved.at})
+        return rows
 
     def _change(self, effort, session, change):
         # Compare-and-save admits concurrent tools against the same durable cap.
@@ -124,7 +134,7 @@ class Efforts:
             if len(state['tasks']) >= MAX_TASKS:
                 raise InvalidProject('Research task capacity reached; retain this effort and start another')
             committed = sum(t['reservedMicrousd'] if t['chargedMicrousd'] is None else t['chargedMicrousd']
-                            for t in state['tasks'].values())
+                            for t in state['tasks'].values() if budgeted(t))
             if committed + maximum > state['capMicrousd']:
                 raise InvalidProject('This task exceeds the remaining research budget')
             state['tasks'][request] = {'binding': binding, 'specification': specification,
@@ -175,9 +185,39 @@ class Efforts:
                 return False
             if task['status'] == 'planned':
                 raise Conflict('An unclaimed task cannot have an uncertain execution')
+            if task['problem'] == reason and task['status'] in ('unknown', 'cancel_requested'):
+                return False
             task['problem'] = reason
             if task['status'] != 'cancel_requested':
                 task['status'] = 'unknown'
+            return True
+        return self._change(effort, session, change)
+
+    def refused_before_dispatch(self, effort, session, request, reason):
+        """Trusted caller has observed refusal before invoking any execution provider."""
+        text(reason, 'Admission refusal', 2000)
+        def change(state):
+            task = self._task(state, request)
+            if task['status'] != 'launching' or task['execution'] is not None:
+                raise Conflict('Only a known undispatched admission can be released')
+            task.update(status='cancelled', chargedMicrousd=0, usageEstimated=False,
+                        result={'reason': reason, 'dispatched': False}, problem=None)
+            return True
+        return self._change(effort, session, change)
+
+    def reconcile_usage(self, effort, session, request, *, execution, sequence, actual_usd, estimated):
+        """Trusted producer receipts may settle late usage without rewriting scientific results."""
+        amount = money(actual_usd)
+        if type(sequence) is not int or sequence < -1 or type(estimated) is not bool:
+            raise InvalidProject('Usage reconciliation needs a producer receipt sequence')
+        def change(state):
+            task = self._task(state, request)
+            if task['execution'] != execution or task['status'] not in FINAL:
+                raise Conflict('Reconcile only the original completed execution')
+            previous = task.get('usageSequence', -2)
+            if sequence <= previous:
+                return False
+            task.update(usageSequence=sequence, chargedMicrousd=amount, usageEstimated=estimated)
             return True
         return self._change(effort, session, change)
 
@@ -241,7 +281,8 @@ class Efforts:
             return True
         return self._change(effort, session, change)
 
-    def finish(self, effort, session, request, *, status, result, actual_usd=None, expected_observation=None):
+    def finish(self, effort, session, request, *, status, result, actual_usd=None, expected_observation=None,
+               usage_estimated=False):
         """Trusted execution service only; missing billing retains the whole reservation as estimated cost."""
         if status not in FINAL or type(result) is not dict or len(_json(result)) > 32 << 10:
             raise InvalidProject('A task needs a terminal outcome and a bounded result receipt')
@@ -253,7 +294,7 @@ class Efforts:
             if task['status'] in FINAL:
                 expected_charge = task['reservedMicrousd'] if actual is None else actual
                 if (task['status'] != status or task['result'] != result
-                        or task['chargedMicrousd'] != expected_charge or task['usageEstimated'] != (actual is None)):
+                        or task['chargedMicrousd'] != expected_charge or task['usageEstimated'] != (actual is None or usage_estimated)):
                     raise Conflict('A finished task cannot acquire a different result')
                 return False
             if task['status'] == 'planned' or task['execution'] is None:
@@ -262,11 +303,11 @@ class Efforts:
                 raise Conflict('A stopped effort cannot accept late success; reconcile its execution')
             task.update(status=status, result=result, problem=None,
                         chargedMicrousd=task['reservedMicrousd'] if actual is None else actual,
-                        usageEstimated=actual is None)
+                        usageEstimated=actual is None or usage_estimated)
             return True
         return self._change(effort, session, change)
 
-    def control(self, effort, session, action):
+    def control(self, effort, session, action, *, actor=None):
         if action not in ('pause', 'continue', 'stop'):
             raise InvalidProject('Choose pause, continue or stop')
         target = {'pause': 'paused', 'continue': 'active', 'stop': 'stopped'}[action]
@@ -276,11 +317,16 @@ class Efforts:
             if state['status'] == 'stopped':
                 raise InvalidProject('This effort was stopped; preserve it and start a new effort')
             state['status'] = target
+            if actor is not None:
+                from ..workflows import allowed_actor
+                if not allowed_actor(actor):
+                    raise InvalidProject('Use the authenticated Study control identity')
+                state['lastControl'] = {'action': action, 'by': actor}
             if action == 'stop':
                 for task in state['tasks'].values():
-                    if task['status'] == 'planned':
+                    if task['status'] == 'planned' or (task['specification'].get('provider') == 'collaboration' and task['status'] not in FINAL):
                         task.update(status='cancelled', chargedMicrousd=0,
-                                    result={'reason': 'Stopped before dispatch'})
+                                    result={'reason': 'Further assignment work stopped; linked scientific operations retain their own observed state' if task['specification'].get('provider') == 'collaboration' else 'Stopped before dispatch'})
                     elif task['status'] not in FINAL:
                         task['status'] = 'cancel_requested'
             return True
@@ -295,13 +341,13 @@ class Efforts:
         def change(state):
             for old in state['findings']:
                 if old['request'] == request:
-                    if old != row:
+                    if {k: old.get(k) for k in row} != row:
                         raise Conflict('This finding request already belongs to a different statement')
                     return False
             if any(self._task(state, t)['status'] not in FINAL for t in tasks):
                 raise InvalidProject('Cite observed task outcomes; running work is not a finding')
             if len(state['findings']) >= 128:
                 raise InvalidProject('Finding capacity reached; preserve this effort')
-            state['findings'].append(row)
+            state['findings'].append({**row, 'at': time.time(), 'byLabel': 'You'})
             return True
         return self._change(effort, session, change)

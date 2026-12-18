@@ -62,6 +62,9 @@ other files.
   studio's camera menu and footage badge talk to the bridge's `/feed` directly. Ground
   truth for tests lives only on the bridge's `/sim/*` endpoints. Run `make sim-test`
   after changing the bridge, orchestrator, scene or studio drawing.
+  - **A virtual stage** (`POST /sim/stage?url=`, the harness's `sim/virtual_scope.py`): a slide a simulated person or
+    motors move, its view an MJPEG stream on this Mac (http, loopback only) that the simulated camera reads live in place
+    of a file. Only while simulating, only from the harness; downstream it is the camera, as all test footage is.
   - **Its titles and optics** (`footage_media.Library`): a recording listed in a manifest is titled and grouped by it
     ("Real microscope", "Camera, not on the microscope") with its optics, which the player's "Use its optics" sets. The
     manifests are the repository's `assets/manifest.json` (public: it lists no one's own recordings) and the assets
@@ -158,3 +161,11 @@ Browser recordings may use variable frame timing. Playback uses a valid declared
 (container duration when the stream omits it), deriving timeline ticks from packet count;
 missing/invalid duration keeps the nominal-rate fallback. This preserves the seek range and
 pause/resume timeline. It does not qualify exact native frame indices for variable-rate media.
+
+On the separate Camera page the Blackmagic guide shows a step number,
+one expanded step and keyboard focus after manual navigation. A missing
+settings QR exposes the file download and AirDrop instructions. Confirm
+success only while the bridge reports live, health is good and the preview
+has pixels. A disconnect clears success. Studio keeps its existing menu.
+The Assistant reads the quiet checklist via camera_status. It never opens
+the phone or changes the input.

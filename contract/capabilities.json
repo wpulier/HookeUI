@@ -57,6 +57,11 @@
       "what": "Where things are on the whole slide"
     },
     {
+      "id": "scope",
+      "title": "The microscope's motors",
+      "what": "Moving the stage and focus, pictures, light and acquisitions, inside your limits"
+    },
+    {
       "id": "seeing",
       "title": "A clearer picture",
       "what": "Better pictures made from real frames"
@@ -140,6 +145,22 @@
       ]
     },
     {
+      "id": "camera-status",
+      "family": "feed",
+      "actor": "agent",
+      "title": "Check live video",
+      "what": "Checks camera readiness and whether Studio shows a moving live feed",
+      "how": {
+        "tool": "camera_status",
+        "say": "Is my camera live on stage?"
+      },
+      "parts": [
+        "camera-doctor",
+        "screen",
+        "brain"
+      ]
+    },
+    {
       "id": "phone-camera",
       "family": "feed",
       "actor": "you",
@@ -180,6 +201,7 @@
         "command": "source",
         "control": "source",
         "also": [
+          "source-retain",
           "source-remove",
           "source-restore",
           "asset-meta"
@@ -568,7 +590,9 @@
         "closeup",
         "quality",
         "zeroshot",
-        "naming"
+        "naming",
+        "naming_model",
+        "look_hard"
       ],
       "pair": "outline-a-thing",
       "evidence": [
@@ -1416,7 +1440,7 @@
       "family": "magnifier",
       "actor": "agent",
       "title": "Compare named models",
-      "what": "Runs the models you name on one view, side by side",
+      "what": "Runs two to six models you name on one input",
       "how": {
         "tool": "compare_models",
         "say": "compare EdgeTAM and SAM 2.1 on that"
@@ -1428,7 +1452,32 @@
       "parts": [
         "runner",
         "comparison",
+        "model-comparison",
         "magnifier"
+      ]
+    },
+    {
+      "id": "compare-classifiers",
+      "family": "magnifier",
+      "actor": "agent",
+      "title": "Compare classifying models",
+      "what": "Several models name the same cells; agreement, counts, time, cost",
+      "how": {
+        "tool": "compare_models",
+        "args": {
+          "operation": "classify"
+        },
+        "say": "compare Gemini, GPT and MedSigLIP at classifying these cells"
+      },
+      "evidence": [
+        "services/tests/test_classify_comparison.py"
+      ],
+      "parts": [
+        "runner",
+        "classify",
+        "model-comparison",
+        "evidence",
+        "resources"
       ]
     },
     {
@@ -2034,6 +2083,192 @@
       ]
     },
     {
+      "id": "guide",
+      "family": "map",
+      "actor": "agent",
+      "title": "Guide my hands",
+      "what": "Says how to move the slide and focus until it is centred",
+      "how": {
+        "tool": "guide",
+        "say": "find me a stoma and centre it"
+      },
+      "roles": [
+        "guide"
+      ],
+      "parts": [
+        "guide",
+        "slidemap"
+      ]
+    },
+    {
+      "id": "stop-guiding",
+      "family": "map",
+      "actor": "agent",
+      "title": "Stop guiding",
+      "what": "Stops guiding your hands",
+      "how": {
+        "tool": "stop_guiding",
+        "say": "stop guiding"
+      },
+      "parts": [
+        "guide"
+      ]
+    },
+    {
+      "id": "guiding",
+      "family": "map",
+      "actor": "agent",
+      "title": "What it is guiding to",
+      "what": "Says what it is guiding you to and the last line",
+      "how": {
+        "tool": "guiding",
+        "say": "what are you guiding me to?"
+      },
+      "parts": [
+        "guide"
+      ]
+    },
+    {
+      "id": "microscope",
+      "family": "scope",
+      "actor": "agent",
+      "title": "What the microscope is doing",
+      "what": "Says where the stage is, its light, exposure and your limits",
+      "how": {
+        "tool": "microscope",
+        "say": "what is the microscope doing?"
+      },
+      "parts": [
+        "scope-bridge"
+      ]
+    },
+    {
+      "id": "move-stage",
+      "family": "scope",
+      "actor": "agent",
+      "title": "Move the stage",
+      "what": "Moves the stage or the focus, inside your limits",
+      "how": {
+        "tool": "move_stage",
+        "say": "move the stage 20 microns right"
+      },
+      "parts": [
+        "scope-bridge"
+      ]
+    },
+    {
+      "id": "scope-snap",
+      "family": "scope",
+      "actor": "agent",
+      "title": "A picture with the microscope",
+      "what": "Takes a picture with the microscope's own camera",
+      "how": {
+        "tool": "scope_snap",
+        "say": "take a picture with the microscope"
+      },
+      "parts": [
+        "scope-bridge"
+      ]
+    },
+    {
+      "id": "scope-focus",
+      "family": "scope",
+      "actor": "agent",
+      "title": "Autofocus the microscope",
+      "what": "Sweeps the focus and stops at the sharpest, inside your limits",
+      "how": {
+        "tool": "scope_focus",
+        "say": "autofocus"
+      },
+      "parts": [
+        "scope-bridge"
+      ]
+    },
+    {
+      "id": "scope-exposure",
+      "family": "scope",
+      "actor": "agent",
+      "title": "Set the exposure",
+      "what": "Sets the microscope camera's exposure, inside your limits",
+      "how": {
+        "tool": "scope_exposure",
+        "say": "set the exposure to 20 ms"
+      },
+      "parts": [
+        "scope-bridge"
+      ]
+    },
+    {
+      "id": "scope-channel",
+      "family": "scope",
+      "actor": "agent",
+      "title": "Switch the channel",
+      "what": "Switches the microscope to one of its channels",
+      "how": {
+        "tool": "scope_channel",
+        "say": "switch to FITC"
+      },
+      "parts": [
+        "scope-bridge"
+      ]
+    },
+    {
+      "id": "scope-light",
+      "family": "scope",
+      "actor": "agent",
+      "title": "Switch the light",
+      "what": "Turns the light on after your yes, or off at once",
+      "how": {
+        "tool": "scope_light",
+        "say": "turn the light off"
+      },
+      "parts": [
+        "scope-bridge"
+      ]
+    },
+    {
+      "id": "scope-acquire",
+      "family": "scope",
+      "actor": "agent",
+      "title": "Run an acquisition",
+      "what": "Runs a time, focus and position plan; a large one asks first",
+      "how": {
+        "tool": "scope_acquire",
+        "say": "take three pictures a second apart"
+      },
+      "parts": [
+        "scope-bridge"
+      ]
+    },
+    {
+      "id": "stop-scope",
+      "family": "scope",
+      "actor": "agent",
+      "title": "Stop the microscope",
+      "what": "Stops the motors and any acquisition at once",
+      "how": {
+        "tool": "stop_scope",
+        "say": "stop"
+      },
+      "parts": [
+        "scope-bridge"
+      ]
+    },
+    {
+      "id": "scope-limits",
+      "family": "scope",
+      "actor": "agent",
+      "title": "Your limits for the microscope",
+      "what": "Reads or changes your limits; loosening them asks first",
+      "how": {
+        "tool": "scope_limits",
+        "say": "what are the microscope's limits?"
+      },
+      "parts": [
+        "scope-bridge"
+      ]
+    },
+    {
       "id": "bookmark",
       "family": "map",
       "actor": "agent",
@@ -2128,6 +2363,28 @@
         "resources",
         "evidence",
         "day"
+      ]
+    },
+    {
+      "id": "write-document",
+      "family": "memory",
+      "actor": "agent",
+      "title": "Write up the findings",
+      "what": "Writes a document from the Project's records, each paragraph cited",
+      "how": {
+        "tool": "write_document",
+        "say": "write out the interesting findings so far and open it in a new tab"
+      },
+      "evidence": [
+        "services/tests/test_documents.py"
+      ],
+      "roles": [
+        "vision"
+      ],
+      "parts": [
+        "resources",
+        "day",
+        "workspace-tabs"
       ]
     },
     {
@@ -2307,6 +2564,16 @@
       "roles": [
         "voice",
         "voicelink",
+        "talk",
+        "talk_key",
+        "heard_cue",
+        "partner_acts",
+        "partner_speaks",
+        "handoff_acts",
+        "look_after",
+        "think",
+        "look_hard",
+        "fixed:voice-words",
         "fast",
         "speculate",
         "reflex",
@@ -2339,6 +2606,30 @@
             "to": "sam3.1-fal"
           }
         }
+      ]
+    },
+    {
+      "id": "speaks-up",
+      "family": "conversation",
+      "actor": "auto",
+      "title": "Speaks up when things change",
+      "what": "Says when the slide moves, focus drifts or counted cells change",
+      "how": {
+        "process": "orchestrator.view_watch"
+      },
+      "roles": [
+        "watch",
+        "voice"
+      ],
+      "needs": {
+        "voice": "gpt-realtime-2.1"
+      },
+      "parts": [
+        "view-watch",
+        "slide-tracker",
+        "frame-quality",
+        "coach",
+        "population-layer"
       ]
     },
     {
@@ -2438,11 +2729,25 @@
       ]
     },
     {
+      "id": "new-project",
+      "family": "conversation",
+      "actor": "agent",
+      "title": "New Project",
+      "what": "Starts a new Project with its own conversations, Data and Tabs",
+      "how": {
+        "tool": "new_project",
+        "say": "create a new project called experiment"
+      },
+      "parts": [
+        "day"
+      ]
+    },
+    {
       "id": "new-session",
       "family": "conversation",
       "actor": "agent",
       "title": "New session",
-      "what": "Starts a new session, a project with its own conversations",
+      "what": "New Project's earlier name, kept so saved workflows run",
       "how": {
         "tool": "new_session",
         "say": "start a new session"
@@ -2463,7 +2768,34 @@
         "control": "session",
         "also": [
           "view",
-          "sessions-reveal"
+          "sessions-reveal",
+          "project-storage",
+          "project-open-folder",
+          "project-reveal",
+          "project-export-prepare",
+          "project-export",
+          "project-export-status",
+          "project-export-stop",
+          "project-export-reveal",
+          "project-copy-prepare",
+          "project-copy-restore",
+          "project-copy-status",
+          "project-copy-stop",
+          "project-copy-reveal",
+          "project-record-review",
+          "project-record-include",
+          "project-record-status",
+          "project-record-stop",
+          "project-publish-prepare",
+          "project-publish",
+          "project-start-from",
+          "project-update-from",
+          "project-remote-status",
+          "project-backup",
+          "project-restore",
+          "project-backup-delete",
+          "project-backup-keep",
+          "project-publish-review"
         ]
       },
       "pair": "new-session",
@@ -2487,6 +2819,103 @@
       "parts": [
         "day",
         "memory"
+      ]
+    },
+    {
+      "id": "list-projects",
+      "family": "conversation",
+      "actor": "agent",
+      "title": "Find your Projects",
+      "what": "Lists your Projects, or finds those you describe, best first",
+      "how": {
+        "tool": "list_projects",
+        "say": "what Projects do I have on guard cells?"
+      },
+      "parts": [
+        "day"
+      ]
+    },
+    {
+      "id": "rename-project",
+      "family": "conversation",
+      "actor": "agent",
+      "title": "Rename a Project",
+      "what": "Renames this Project or another you name, undoably",
+      "how": {
+        "tool": "rename_project",
+        "say": "call this Project Stomata in light"
+      },
+      "parts": [
+        "day"
+      ]
+    },
+    {
+      "id": "organize-project",
+      "family": "conversation",
+      "actor": "agent",
+      "title": "Tidy a Project",
+      "what": "Proposes names, groups and Tabs to close, as a card",
+      "how": {
+        "tool": "organize_project",
+        "say": "tidy this Project"
+      },
+      "parts": [
+        "day"
+      ]
+    },
+    {
+      "id": "apply-organization",
+      "family": "conversation",
+      "actor": "agent",
+      "title": "Do the tidy",
+      "what": "Applies the tidy it proposed, on your yes, undoably",
+      "how": {
+        "tool": "apply_organization",
+        "say": "yes, do it"
+      },
+      "parts": [
+        "day"
+      ]
+    },
+    {
+      "id": "archive-project",
+      "family": "conversation",
+      "actor": "agent",
+      "title": "Archive Projects",
+      "what": "Puts Projects away with all their work kept, or brings them back",
+      "how": {
+        "tool": "archive_project",
+        "say": "archive the old test ones"
+      },
+      "parts": [
+        "day"
+      ]
+    },
+    {
+      "id": "undo-project-change",
+      "family": "conversation",
+      "actor": "agent",
+      "title": "Undo a Project change",
+      "what": "Puts back the last rename, archive or tidy Hooke made",
+      "how": {
+        "tool": "undo_project_change",
+        "say": "undo that"
+      },
+      "parts": [
+        "day"
+      ]
+    },
+    {
+      "id": "project-card",
+      "family": "conversation",
+      "actor": "you",
+      "title": "Tidy or choose a Project",
+      "what": "Do it, Not now or Undo on a Project card",
+      "how": {
+        "command": "project-card"
+      },
+      "parts": [
+        "day"
       ]
     },
     {
@@ -2733,6 +3162,75 @@
       ]
     },
     {
+      "id": "research-classify",
+      "family": "researchers",
+      "actor": "researcher",
+      "title": "Compare classifiers for itself",
+      "what": "Runs several classifying models on cells and compares their records",
+      "how": {
+        "deliverable": "research",
+        "say": "have a researcher run five classifying models on these cells and compare them"
+      },
+      "roles": [
+        "research"
+      ],
+      "evidence": [
+        "services/tests/test_classify_comparison.py"
+      ],
+      "parts": [
+        "research-worker",
+        "research-hands",
+        "runner",
+        "classify",
+        "model-comparison",
+        "resources"
+      ]
+    },
+    {
+      "id": "research-chart",
+      "family": "researchers",
+      "actor": "researcher",
+      "title": "Chart saved measurements",
+      "what": "Draws a chart from a saved table's own values",
+      "how": {
+        "deliverable": "research",
+        "say": "have a researcher chart the nucleus areas"
+      },
+      "roles": [
+        "research"
+      ],
+      "evidence": [
+        "services/tests/test_researcher_outputs.py"
+      ],
+      "parts": [
+        "research-worker",
+        "measurement-charts",
+        "resources"
+      ]
+    },
+    {
+      "id": "research-animation",
+      "family": "researchers",
+      "actor": "researcher",
+      "title": "Animate saved measurements",
+      "what": "Animates a saved table row by row, not a generated video",
+      "how": {
+        "deliverable": "research",
+        "say": "have a researcher animate the measurements table"
+      },
+      "roles": [
+        "research"
+      ],
+      "evidence": [
+        "services/tests/test_researcher_outputs.py"
+      ],
+      "parts": [
+        "research-worker",
+        "measurement-charts",
+        "resources"
+      ]
+    },
+    {
       "id": "start-researcher",
       "family": "researchers",
       "actor": "agent",
@@ -2805,6 +3303,77 @@
       "pair": "cancel-research",
       "parts": [
         "research-worker"
+      ]
+    },
+    {
+      "id": "start-agent",
+      "family": "researchers",
+      "actor": "agent",
+      "title": "Start an outside agent",
+      "what": "Starts Codex, Claude Code or Grok on a task",
+      "how": {
+        "tool": "start_agent",
+        "say": "ask Codex to write a stomata-tracking capability"
+      },
+      "parts": [
+        "outside-agents"
+      ]
+    },
+    {
+      "id": "agents-status",
+      "family": "researchers",
+      "actor": "agent",
+      "title": "What everyone is doing",
+      "what": "Says what researchers and outside agents are doing",
+      "how": {
+        "tool": "agents",
+        "say": "what's everyone doing?"
+      },
+      "parts": [
+        "outside-agents",
+        "research-worker"
+      ]
+    },
+    {
+      "id": "agent-note",
+      "family": "researchers",
+      "actor": "agent",
+      "title": "Tell an outside agent",
+      "what": "Passes an outside agent a note, marked as Hooke's",
+      "how": {
+        "tool": "agent_note",
+        "say": "tell Codex to use micro-sam"
+      },
+      "parts": [
+        "outside-agents"
+      ]
+    },
+    {
+      "id": "stop-agent",
+      "family": "researchers",
+      "actor": "agent",
+      "title": "Stop an outside agent",
+      "what": "Stops an outside agent and revokes its connection",
+      "how": {
+        "tool": "stop_agent",
+        "say": "stop Grok"
+      },
+      "parts": [
+        "outside-agents"
+      ]
+    },
+    {
+      "id": "answer-agent",
+      "family": "researchers",
+      "actor": "agent",
+      "title": "Answer an agent's ask",
+      "what": "Gives your yes or no to what an agent asked",
+      "how": {
+        "tool": "answer_agent",
+        "say": "yes, allow it"
+      },
+      "parts": [
+        "outside-agents"
       ]
     },
     {
@@ -3924,6 +4493,24 @@
       ]
     },
     {
+      "id": "models-in-use",
+      "family": "conversation",
+      "actor": "agent",
+      "title": "Say what powers it",
+      "what": "Each job's model now, where it runs, its speed",
+      "how": {
+        "tool": "models_in_use",
+        "say": "what models are powering you right now?"
+      },
+      "parts": [
+        "settings",
+        "catalogue"
+      ],
+      "evidence": [
+        "services/tests/test_models_in_use.py"
+      ]
+    },
+    {
       "id": "get-model",
       "family": "conversation",
       "actor": "agent",
@@ -4188,6 +4775,26 @@
       ]
     },
     {
+      "id": "web-video",
+      "family": "display",
+      "actor": "agent",
+      "title": "A video from the web",
+      "what": "Finds a video or page and opens it in its own window",
+      "how": {
+        "tool": "show_web",
+        "say": "find a YouTube video about stomata and open it"
+      },
+      "evidence": [
+        "services/tests/test_workspace_display.py"
+      ],
+      "roles": [
+        "fixed:retrieval"
+      ],
+      "parts": [
+        "reference-photos"
+      ]
+    },
+    {
       "id": "saved-tabs",
       "family": "display",
       "actor": "agent",
@@ -4199,6 +4806,159 @@
       },
       "parts": [
         "workspace-tabs"
+      ]
+    },
+    {
+      "id": "find-workflows",
+      "family": "researchers",
+      "actor": "agent",
+      "title": "Find saved workflows",
+      "what": "Reads personal methods and retained workflow runs",
+      "how": {
+        "tool": "find_workflows",
+        "say": "find my saved workflows"
+      },
+      "roles": [],
+      "parts": [
+        "scientific-workflows"
+      ]
+    },
+    {
+      "id": "workflow",
+      "family": "researchers",
+      "actor": "agent",
+      "title": "Run a saved workflow",
+      "what": "Runs a frozen method on explicitly selected Project inputs",
+      "how": {
+        "tool": "workflow",
+        "say": "run this workflow on these images"
+      },
+      "roles": [],
+      "parts": [
+        "scientific-workflows"
+      ]
+    },
+    {
+      "id": "experiment",
+      "family": "researchers",
+      "actor": "agent",
+      "title": "Plan and run experiments",
+      "what": "Plans model comparisons or a design's plan; runs on your yes",
+      "how": {
+        "tool": "experiment",
+        "say": "compare Cellpose and micro-sam on this footage and have a researcher audit it"
+      },
+      "roles": [
+        "cells",
+        "research"
+      ],
+      "evidence": [
+        "services/tests/test_experiment_design.py",
+        "services/tests/test_experiments.py"
+      ],
+      "parts": [
+        "scientific-workflows",
+        "runner",
+        "comparison",
+        "model-comparison",
+        "research-worker",
+        "resources",
+        "workspace-tabs"
+      ]
+    },
+    {
+      "id": "experiment-status",
+      "family": "researchers",
+      "actor": "agent",
+      "title": "How an experiment goes",
+      "what": "Says how an experiment is going, from its records",
+      "how": {
+        "tool": "experiment_status",
+        "say": "how is the experiment going?"
+      },
+      "roles": [],
+      "evidence": [
+        "services/tests/test_experiments.py"
+      ],
+      "parts": [
+        "scientific-workflows"
+      ]
+    },
+    {
+      "id": "propose-experiments",
+      "family": "researchers",
+      "actor": "agent",
+      "title": "Design experiments with you",
+      "what": "Drafts two or three experiment designs from the Project, as plan cards",
+      "how": {
+        "tool": "propose_experiments",
+        "say": "help me design an experiment on whether light opens these stomata"
+      },
+      "roles": [
+        "vision"
+      ],
+      "evidence": [
+        "services/tests/test_experiment_design.py"
+      ],
+      "parts": [
+        "brain",
+        "resources",
+        "workspace-tabs",
+        "scientific-workflows"
+      ]
+    },
+    {
+      "id": "revise-design",
+      "family": "researchers",
+      "actor": "agent",
+      "title": "Change a design",
+      "what": "Makes your change to one design as its next version",
+      "how": {
+        "tool": "revise_design",
+        "say": "three replicates, add a dark control"
+      },
+      "roles": [
+        "vision"
+      ],
+      "evidence": [
+        "services/tests/test_experiment_design.py"
+      ],
+      "parts": [
+        "brain",
+        "resources",
+        "workspace-tabs"
+      ]
+    },
+    {
+      "id": "study-plan",
+      "family": "researchers",
+      "actor": "agent",
+      "title": "Keep a Study plan",
+      "what": "Saves a design as a Study plan, approves it, or proposes assignments",
+      "how": {
+        "tool": "study_plan",
+        "say": "save the second design as a plan"
+      },
+      "roles": [],
+      "evidence": [
+        "services/tests/test_experiment_design.py"
+      ],
+      "parts": [
+        "scientific-workflows",
+        "research-worker"
+      ]
+    },
+    {
+      "id": "experiment-card",
+      "family": "researchers",
+      "actor": "you",
+      "title": "Run an experiment's plan",
+      "what": "Run it, Stop, Continue or Open results on an experiment's card",
+      "how": {
+        "command": "experiment"
+      },
+      "parts": [
+        "scientific-workflows"
       ]
     }
   ],
@@ -4256,8 +5016,8 @@
       "id": "voice",
       "kind": "model",
       "title": "Talking",
-      "purpose": "Hears you and speaks, handing requests to the brain",
-      "hint": "it hands what you ask to the same mind you type to"
+      "purpose": "Hears you and speaks; acts itself or hands requests to the brain",
+      "hint": "GPT-Live hands what you ask to the same mind you type to; the one brain sees and acts"
     },
     {
       "id": "research",
@@ -4284,10 +5044,10 @@
       "id": "fixed:video",
       "kind": "model",
       "title": "Video",
-      "label": "Veo 3.1 Fast",
+      "label": "Gemini Omni 1.1 Flash",
       "purpose": "Makes researchers' videos",
-      "source": "research_worker.researcher:VIDEO_MODEL",
-      "model": "veo-3.1-fast",
+      "source": "research_worker.video:MODEL",
+      "model": "gemini-omni-flash",
       "uses": [
         "gemini-api"
       ]
@@ -4438,6 +5198,102 @@
       "title": "Voice link",
       "purpose": "How the voice reaches OpenAI",
       "hint": "through the app, or directly (WebRTC)"
+    },
+    {
+      "id": "talk",
+      "kind": "method",
+      "title": "Turn taking",
+      "purpose": "How the one-brain voice knows you spoke",
+      "hint": "hold a key or the Talk button, or an open mic (headphones)"
+    },
+    {
+      "id": "talk_key",
+      "kind": "policy",
+      "title": "Talk key",
+      "purpose": "The key you hold to talk",
+      "hint": "Control+Option, or Right Option with VoiceOver on"
+    },
+    {
+      "id": "partner_acts",
+      "kind": "policy",
+      "title": "How it acts",
+      "purpose": "Whether Hooke's brain or the voice itself does what you ask by voice",
+      "hint": "The voice uses tools directly by default. Choose Hooke's brain to delegate requests."
+    },
+    {
+      "id": "partner_speaks",
+      "kind": "policy",
+      "title": "When it speaks",
+      "purpose": "Whether the voice decides silently before it speaks, says at once that it is on work it hands over, or speaks as it decides",
+      "hint": "The voice speaks as it decides by default. It can also wait for a decision or acknowledge a handoff."
+    },
+    {
+      "id": "handoff_acts",
+      "kind": "policy",
+      "title": "Work handed over",
+      "purpose": "Whether work the voice hands to Hooke shows each step with Hooke's cursor and is checked against Hooke's own state",
+      "hint": "shows and checks each step (the default), or acts without showing as before"
+    },
+    {
+      "id": "look_after",
+      "kind": "policy",
+      "title": "Seeing what it did",
+      "purpose": "When the voice is given a picture of Hooke's window after work it handed over changed the screen",
+      "hint": "only when a change was not confirmed (the default; otherwise the screen as text), or after every change"
+    },
+    {
+      "id": "naming_model",
+      "kind": "policy",
+      "title": "Naming model",
+      "purpose": "Which model names what is outlined",
+      "hint": "the close look (most exact) or the quick look (fastest)"
+    },
+    {
+      "id": "heard_cue",
+      "kind": "policy",
+      "title": "Heard you",
+      "purpose": "The sign it heard you as you let go of the talk key",
+      "hint": "the ring settles with a soft tone, or the ring alone"
+    },
+    {
+      "id": "think",
+      "kind": "model",
+      "title": "Thinking behind the voice",
+      "purpose": "Takes hard questions and many steps from the one-brain voice",
+      "hint": "the frontier mind the voice hands work to"
+    },
+    {
+      "id": "look_hard",
+      "kind": "model",
+      "title": "Looking closely",
+      "purpose": "Names a thing exactly for the voice when a few seconds is fine",
+      "hint": "the voice says what it found once; the screen shows it thinking meanwhile"
+    },
+    {
+      "id": "watch",
+      "kind": "policy",
+      "title": "Speaking up",
+      "purpose": "What it says unasked when the view changes",
+      "hint": "quiet: focus and counted cells; chatty: the slide's moves too; or off"
+    },
+    {
+      "id": "guide",
+      "kind": "policy",
+      "title": "Guiding your hands",
+      "purpose": "Decides each line that guides your hands to a thing",
+      "hint": "which model says which way to move the slide and the focus"
+    },
+    {
+      "id": "fixed:voice-words",
+      "kind": "model",
+      "title": "Your spoken words",
+      "label": "GPT-4o mini Transcribe",
+      "purpose": "Writes down what you say to the one-brain voice",
+      "source": "orchestrator.voice.openai_realtime:TRANSCRIBE_MODEL",
+      "model": "gpt-4o-mini-transcribe",
+      "uses": [
+        "openai-api"
+      ]
     },
     {
       "id": "lesson_check",
@@ -4930,11 +5786,32 @@
       "source": "services/orchestrator/watcher.py"
     },
     {
+      "id": "view-watch",
+      "title": "Noticing changes",
+      "kind": "algorithm",
+      "purpose": "Notices slide moves, focus drift and counted cells changing",
+      "source": "services/orchestrator/view_watch.py"
+    },
+    {
       "id": "slidemap",
       "title": "Slide map",
       "kind": "algorithm",
       "purpose": "Pastes each steady view where it is on the slide",
       "source": "services/orchestrator/slidemap.py"
+    },
+    {
+      "id": "guide",
+      "title": "Guide",
+      "kind": "app",
+      "purpose": "Measures where a thing is and what each move did, and keeps the lines short and timely",
+      "source": "services/orchestrator/guide.py"
+    },
+    {
+      "id": "scope-bridge",
+      "title": "Scope bridge",
+      "kind": "app",
+      "purpose": "The one process that drives the microscope, inside your limits, with a receipt each time",
+      "source": "services/scope_bridge/bridge.py"
     },
     {
       "id": "bookmarks",
@@ -5019,6 +5896,13 @@
       "kind": "app",
       "purpose": "Background work in its own process: web, pictures, video, lessons",
       "source": "services/research_worker/researcher.py"
+    },
+    {
+      "id": "outside-agents",
+      "title": "Outside agents",
+      "kind": "app",
+      "purpose": "Codex, Claude Code and Grok Build, started by Hooke with your sign-in",
+      "source": "services/orchestrator/agents/conductor.py"
     },
     {
       "id": "ledger",
@@ -5273,6 +6157,20 @@
       "source": "services/orchestrator/comparing.py"
     },
     {
+      "id": "model-comparison",
+      "title": "N-model comparison",
+      "kind": "app",
+      "purpose": "Compares two to six models' runs on the same input from their records: one table",
+      "source": "services/orchestrator/model_comparison.py"
+    },
+    {
+      "id": "classify",
+      "title": "Classifying",
+      "kind": "app",
+      "purpose": "Each vision model or MedSigLIP names a population's cells from the same classes",
+      "source": "services/orchestrator/classify.py"
+    },
+    {
       "id": "resources",
       "title": "Session index",
       "kind": "app",
@@ -5313,6 +6211,13 @@
       "kind": "app",
       "purpose": "Runs the app's operations a researcher asks for, off screen",
       "source": "services/orchestrator/research/hands.py"
+    },
+    {
+      "id": "measurement-charts",
+      "title": "Charts of saved tables",
+      "kind": "app",
+      "purpose": "Draws a chart or animation from a saved table's own values",
+      "source": "services/research_worker/measurement_charts.py"
     },
     {
       "id": "library",
@@ -5376,6 +6281,13 @@
       "kind": "app",
       "purpose": "Acknowledges named Tab actions in the original Studio opening",
       "source": "services/orchestrator/workspace_tabs.py"
+    },
+    {
+      "id": "scientific-workflows",
+      "title": "Scientific workflows",
+      "kind": "app",
+      "purpose": "Versioned reusable methods and Project-owned execution receipts",
+      "source": "services/orchestrator/workflow_service.py"
     }
   ],
   "preferences": [

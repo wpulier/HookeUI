@@ -181,7 +181,7 @@ enum SetupWords {
 
     /// The one question of a first launch, before the required download (Will, 2026-10-26). Only measured facts: with no
     /// measurement in this build, no number is said.
-    static func consent(_ runtime: RuntimeDownload?) -> Consent {
+    static func consent(_ runtime: RuntimeDownload?, withAgent: Bool = false) -> Consent {
         var text: String
         if let runtime {
             let such = runtime.notable.prefix(3)
@@ -191,6 +191,9 @@ enum SetupWords {
                 + "\(megabytes(runtime.bytes)) to download, about \(gigabytes(runtime.diskBytes)) on disk."
         } else {
             text = "Hooke runs on Python and open-source scientific packages. They are downloaded once and kept in your Library."
+        }
+        if withAgent {
+            return Consent(title: "Connect", text: text + " No account needed. This download sends no research files.", accept: "Connect", quit: "Quit")
         }
         text += " Later versions reuse them. No account is needed, and downloading sends none of your files or pictures. "
             + "Models are separate: you choose them in the workspace."

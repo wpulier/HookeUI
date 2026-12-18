@@ -23,7 +23,7 @@ import { openAddKey, sourceWords, keyForm, type KeyForm } from './addkey';
 import { downloadControl, type Downloader } from './capabilities';
 import { needs as volumeNeeds, volumesSection, type VolumeCommands, type VolumeEntry } from './volumespanel';
 import { newsSection, yourControl, type ShelfCommands } from './capabilityshelf';
-import type { DraftReview, OwnComparison, OwnTrial, CapabilitiesWire, ChannelRow, DownloadRow, InstallRow, KeyFacts, ModelFact, ModelRow, ToolSetup } from './protocol';
+import type { DraftReview, OwnComparison, OwnTrial, CapabilitiesWire, ChannelRow, DownloadRow, InstallRow, KeyFacts, ModelFact, ModelRow, Role, ToolSetup } from './protocol';
 import { cardKindWords, cardLook, faceState, firstStepWords, licenceName, type CardLook, type FaceState } from './model-status';
 import { keyOf, MODEL_SECTIONS, modelSection, type ModelSection } from './run-spec';
 import { litCell } from './lit-cell';
@@ -100,18 +100,35 @@ export function usedForWords(row: ModelRow): string {
   return row.usedFor.map((u) => u.current ? `${u.title} (${u.fixed ? 'in use' : 'your choice'})` : u.title).join(' · ');
 }
 
+/** On is not chosen (capability_shelf.on_words): the first job an entry serves whose own choice can't run here, offered
+ * the entry now ("Look-alikes uses DINOv3 small, which can't run here. Use BioCLIP 2 for Look-alikes now?"); null when
+ * every job it serves runs its own model (it stays on, not chosen) or it is already a job's choice. */
+export function useForJob(row: ModelRow, roles: Role[]): { role: string; option: string; title: string; current: string; recipe: string; says: string } | null {
+  for (const s of row.setups ?? []) {
+    if (s.role.startsWith('model:') || !s.recipe) continue;
+    const role = roles.find((r) => r.id === s.role);
+    if (!role || role.fixed || role.current === s.option) continue;
+    const current = role.options?.find((o) => o.id === role.current);
+    if (current?.readiness?.status === 'ready') continue;
+    const title = s.title || role.title;
+    return { role: s.role, option: s.option, title, current: s.current ?? role.current ?? '', recipe: s.recipe,
+      says: `${title} uses ${current?.label ?? role.current}, which can’t run here. Use ${row.name} for ${title} now?` };
+  }
+  return null;
+}
+
 /** ✓, ✗ or · for a fact. */
 export function mark(f: ModelFact): '✓' | '✗' | '·' {
   return f.ok === true ? '✓' : f.ok === false ? '✗' : '·';
 }
 
-/** "3 need you · 21 ready · 2 not checked · 6 can be set up": the sections' own counts (run-spec.ts `modelSection`, the
+/** "3 need you · 21 ready · 2 ready, not checked yet · 6 can be set up": the sections' own counts (run-spec.ts `modelSection`, the
  * same ones Tools By model says), so the line, the sections and Tools never name the same rows three ways. */
 export function summary(rows: ModelRow[]): string {
   const n = (section: ModelSection) => rows.filter((r) => modelSection(r) === section).length;
   const needs = n('needs'), ready = n('ready'), unchecked = n('unchecked'), setup = n('setup'), away = n('away');
   return [needs ? `${needs} need${needs === 1 ? 's' : ''} you` : '', ready ? `${ready} ready` : 'none ready yet',
-    unchecked ? `${unchecked} not checked` : '', setup ? `${setup} can be set up` : '', away ? `${away} not on this Mac` : ''].filter(Boolean).join(' · ');
+    unchecked ? `${unchecked} ready, not checked yet` : '', setup ? `${setup} can be set up` : '', away ? `${away} not on this Mac` : ''].filter(Boolean).join(' · ');
 }
 
 /** The downloads your current choices are waiting on, for "Get what your choices need". */
@@ -609,8 +626,8 @@ export class ModelsPage {
     const body = el('div', { class: 'models-page-body' });
     if (wire) body.append(this.starter ??= starterOffer('row'));
     // The sections are run-spec.ts's `modelSection`, the ones Tools By model and a task's model list use (Needs you, Ready,
-    // Not checked, Can be set up, then Not on this Mac folded), so the summary, the side's counts, these sections and Tools
-    // agree exactly (one meaning of Ready: face on or obtained; Not checked is its own state).
+    // Ready, not checked yet, Can be set up, then Not on this Mac folded), so the summary, the side's counts, these sections
+    // and Tools agree exactly (one meaning of Ready: face on or obtained; Ready, not checked yet is its own state).
     const bySection = new Map<ModelSection, ModelRow[]>();
     for (const row of rows) { const section = modelSection(row); bySection.set(section, [...(bySection.get(section) ?? []), row]); }
     for (const [section, title] of MODEL_SECTIONS) {
@@ -1640,6 +1657,16 @@ export class ModelsPage {
           }
         }
       }
+      // An entry turned on from its own card is on, not chosen: the jobs it serves keep their models. When one of them
+      // can't run its own choice, the first is offered it now ("Use it for Look-alikes now?"; capability_shelf.on_words).
+      if (ready && !working && setup.role.startsWith('model:') && this.commands.selectCapability) {
+        const job = useForJob(row, this.wire?.roles ?? []);
+        if (job) {
+          body.append(el('div', { class: 'tool-setup-select-row' }, el('p', {}, job.says),
+            press(`Use it for ${job.title}`, () => this.commands.selectCapability!({ job: job.role, option: job.option,
+              session: open.session ?? '', current: job.current, recipe: job.recipe }), 'mm-primary tool-setup-select')));
+        }
+      }
       // Ready, and it serves a task here: its primary becomes Use it here ("Try it on Human cells"), landing on that task's
       // run page with it chosen (the run page whose step opened the sheet, when it serves that task; else its first); the
       // last row is that and Done. Choosing it for the job stays the primary only while the job's current choice can't run.
@@ -1813,7 +1840,8 @@ export class ModelsPage {
       el('p', {}, 'Prepare this package on this computer, then return to your data to review it. Preparation does not enable or independently qualify the tool.'),
       this.facts(row, keys, preparationFacts, 'details')));
     // Tasks: one row per task a person can run here (by its name, once), each with Try it on <specimen> when the model can
-    // run (Ready or Not checked): its run page with this model chosen. Capabilities only the Assistant uses are not tasks.
+    // run (Ready, or Ready, not checked yet): its run page with this model chosen. Capabilities only the Assistant uses are
+    // not tasks.
     const runnable = ['ready', 'unchecked'].includes(modelSection(row)) && !row.execution;
     const seen = new Set<string>();
     const tasks = (this.servedTasks(row.id) ?? []).filter((t) => !seen.has(t.title) && !!seen.add(t.title));
@@ -1827,10 +1855,10 @@ export class ModelsPage {
       }
       return item;
     })));
-    // Not checked, said as what it means beside Try it on: Hooke's own check is a record of its own (contract/AGENTS.md
-    // "The app's own check"), which a run of yours on your picture does not make, so a model that just worked stays here.
+    // Ready, not checked yet, said as what it means beside Try it on: it can run, and nothing of it is recorded here yet,
+    // neither a run that worked (observed.py "use") nor Hooke's own check (contract/AGENTS.md "The app's own check").
     if (modelSection(row) === 'unchecked' && !row.execution) pane.append(el('p', { class: 'tool-check-note' },
-      'Not checked: Hooke’s own check of it (one run on the public example) is not recorded on this Mac yet. Trying it here runs it on your picture, which does not record that check; Check it here in its setup does.'));
+      'Ready, not checked yet: it can run here, and no run of it on this Mac is recorded yet. Once a run of it works here it shows as working here; Check it here in its setup runs Hooke’s own check (one run on the public example).'));
     const cloud = row.runs === 'cloud';
     const fact = (term: string, value: string) => el('div', {}, el('dt', {}, term), el('dd', {}, value));
     pane.append(el('dl', { class: 'tool-details-facts' },

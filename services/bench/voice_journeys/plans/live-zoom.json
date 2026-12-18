@@ -1,0 +1,42 @@
+{
+  "id": "live-zoom",
+  "about": "Resolve a visible target, then change the magnification of that same outline. Confirm both visible effects.",
+  "minMs": 10000,
+  "quietMs": 4500,
+  "voices": {
+    "user": "Samantha"
+  },
+  "camera": {
+    "still": "assets/examples/human_mitosis.png",
+    "footage": "human_mitosis-noise.mp4"
+  },
+  "steps": [
+    {
+      "id": "target",
+      "kind": "act",
+      "say": "Find and outline only the bright oval closest to the center of the picture.",
+      "expect": {
+        "tools": [
+          "find",
+          "do_in_hooke"
+        ],
+        "visible": "a single outlined target",
+        "outcome": true
+      }
+    },
+    {
+      "id": "magnify",
+      "kind": "act",
+      "say": "Zoom in on that same outlined object at two times magnification.",
+      "expect": {
+        "tools": [
+          "zoom",
+          "do_in_hooke",
+          "present"
+        ],
+        "visible": "the outlined object at two times magnification",
+        "outcome": true
+      }
+    }
+  ]
+}

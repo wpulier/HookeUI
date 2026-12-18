@@ -6,10 +6,12 @@ cumulative voice usage idempotent, including reconnects (each session has its ow
 """
 from __future__ import annotations
 
+import contextlib
 from contextlib import asynccontextmanager, contextmanager
 import contextvars
 import math
 from pathlib import Path
+import re
 import sqlite3
 import threading
 import time
@@ -51,6 +53,11 @@ MOST_IN_TOKENS = 200_000  # what a call may take in, at most, when its caller sa
 MOST_OUT_TOKENS = 16_000
 VOICE_BOUND_MIN = 2  # a voice session holds its next minutes ahead, renewed at each usage update, ended before they don't fit
 VOICE_USD_PER_MIN = 0.05
+# Voices billed by the tokens each response reports (voice/route.py records them): their open time writes no charge of
+# its own, and their minutes ahead are held at this estimate (audio both ways, the pictures and the context re-read).
+TOKEN_BILLED_USD_PER_MIN = {"gpt-realtime-2.1": 0.30, "gpt-realtime-2.1-mini": 0.15, "gemini-live-1": 0.15}
+VOICE_DURATION_RATES = {"gpt-live-1": VOICE_USD_PER_MIN, "gpt-live-1.1": VOICE_USD_PER_MIN,
+                        "gemini-live-duplex-1": 0.105}
 _settling: contextvars.ContextVar = contextvars.ContextVar("api-usage-settling", default=None)
 
 
@@ -69,6 +76,10 @@ def tokens_in(prompt: str, pictures: int = 0, per_picture: int = 2_000, extra: s
 # Each says where its price was read and when, in every ledger row it prices, so a stale price is visible; the same
 # price is in its service's `costs` (catalog/services/fal.toml). Read again: GET api.fal.ai/v1/models/pricing?endpoint_id=
 CALL_PRICES = {"fal-ai/sam-3-1/image-rle": (0.01, "fal's pricing API", "2026-10-20")}  # 0.01 USD per unit (one call)
+
+
+def has_ledger() -> bool:
+    return _active is not None
 
 
 def call_price(model: str) -> float | None:
@@ -92,6 +103,19 @@ def counted_unknown(model: str) -> tuple[float, bool]:
     return UNKNOWN_USD, False
 
 
+# OpenAI's service tiers as multiples of the standard list price (OpenAI's pricing page, read 2026-11-03: Fast, which
+# Priority was renamed on 30 July 2026, is twice standard for gpt-6.1-sol and gpt-5.6-luna; Ultrafast is six times it
+# for gpt-6.1-sol, $12 in and $60 out a million; Flex is half). A tier not named here is priced as unknown, never as
+# standard.
+TIER_FACTORS = {"priority": 2.0, "fast": 2.0, "ultrafast": 6.0, "flex": 0.5}
+STANDARD_TIERS = (None, "default", "auto")
+
+
+def tier_factor(tier: str | None) -> float | None:
+    """What a call on `tier` costs against its model's list price: 1 for standard, None when unknown."""
+    return 1.0 if tier in STANDARD_TIERS else TIER_FACTORS.get(tier)
+
+
 def bound(model: str, in_tokens: int | None = None, out_tokens: int | None = None) -> float | None:
     """The most one call to `model` can cost, from its list price (None: no price known here, so it can't be bounded).
     `out_tokens` is the call's own output limit, which the provider enforces and which counts thinking with the visible
@@ -112,13 +136,40 @@ class CapReached(RuntimeError):
     """The monthly cloud cap the user set is reached: said, never a silent failure."""
 
 
-def configure(ledger: UsageLedger | None, *, provider_allowed=None) -> None:
-    global _active, _provider_allowed
+def configure(ledger: UsageLedger | None, *, provider_allowed=None, outcome=None) -> None:
+    """`outcome(model, ok, why)`: told how each call through `attempt` ended, as the running app's record of each model's
+    real use (orchestrator/observed.call_used); never in a process that does not set it (the research worker's)."""
+    global _active, _provider_allowed, _outcome
     _active = ledger
     _provider_allowed = provider_allowed
+    _outcome = outcome
+
+
+_outcome = None
+# How a call ended that says nothing about the model: the app's own doing (its deadline or a newer request cancelled it;
+# the cap kept it from being sent). Every other failure is the model's or its provider's, said with its reason.
+NOT_THE_MODELS = ("cut-off", "capped")
+
+
+def _told(model: str, ok: bool, outcome: str = "", exc: BaseException | None = None) -> None:
+    hook = _outcome
+    if hook is None or (not ok and outcome in NOT_THE_MODELS):
+        return
+    why = ""
+    if not ok:  # why in a person's words with what to do (refusal), the provider's own words beside it
+        words = " ".join(str(exc or "").split())
+        found = refusal(exc, model=model)
+        why = ((words or type(exc).__name__) if found["reason"] == "failed"
+               else refusal_words(found) + (f" ({words[:120]})" if words else ""))
+    try:
+        hook(model, ok, why)
+    except Exception:  # noqa: BLE001 - keeping the record never breaks the call
+        pass
 
 
 def provider_for(model: str) -> str:
+    """Who serves a model, by its API id or its one name ("Claude Opus 5.5")."""
+    model = str(model or "").lower()
     if model.startswith(('gemini', 'veo')) or model == 'google_search':
         return 'Google'
     if model.startswith('claude'):
@@ -382,12 +433,174 @@ def outcome_of(exc: BaseException) -> str:
     return "failed"
 
 
+# Why a model could not be used, as a reason a person understands and what they can do about it: the one mapping every
+# surface reads (the researcher's steps and result, the brain's answer through brain/dispatch.refusal, the model cards'
+# last use, the voice's diagnostics, the engines' credit refusal). Will's try-out of 29 Oct: a video failed because
+# Google had retired its model, and the voice said it without the reason. It is read from the error's own HTTP status and
+# provider codes, and from the few fixed refusal texts a provider sends with no code of its own (Anthropic's credit
+# refusal is a 400 whose only sign is its words); the provider's own words stay beside it as the detail, never instead.
+CREDIT_CODES = frozenset({"insufficient_quota", "insufficient_credits", "billing_not_active", "credit_balance_exhausted"})
+CREDIT_TEXTS = ("credit balance is too low", "you have no credits remaining", "prepayment credits are depleted")
+RETIRED_CODES = frozenset({"model_not_found"})
+RETIRED_TEXTS = ("has been deprecated", "is no longer available", "has been shut down", "has been retired")
+KEY_CODES = frozenset({"invalid_api_key", "api_key_invalid", "permission_denied", "unauthenticated", "authentication_error"})
+KEY_TEXTS = ("api key not valid", "invalid api key", "incorrect api key", "invalid x-api-key")
+# (what happened, what to do): {provider} is the provider's name ("the provider" when not known), {your} "your Google"
+# (else "your"), {key} its key's name with a space ("Gemini ", else ""), {model} the model's one name (names.py).
+KEY_NAMES = {"Google": "Gemini"}  # a provider whose key is called after its API (Models › Keys says "Gemini")
+REASONS = {
+    "retired": ("{provider} has retired {model}", "use its successor, or choose another model"),
+    "no-credit": ("{your} account is out of credit", "add credit to {your} account, or choose another model"),
+    "no-key": ("no {key}key is set here", "add your {key}key in Models › Keys"),
+    "key-refused": ("your {key}key was refused", "check your {key}key in Models › Keys"),
+    "rate-limit": ("{provider} is limiting requests right now", "try again in a minute, or choose another model"),
+    "server": ("{provider} had an error on its side", "try again in a moment"),
+    "connection": ("{provider} could not be reached", "check this Mac's internet connection, then try again"),
+    "cut-off": ("it took too long and was cut off", "try again"),
+    "capped": ("the monthly cap you set for cloud models is reached", "raise or remove it in Spending"),
+    "failed": ("{provider} could not run {model}", "try again, or choose another model"),
+}
+# Where an adapter's kept words give the HTTP status: "HTTP 404", "Error code: 429", "ClientError: 404 NOT_FOUND",
+# "'code': 404", "Anthropic 400: …", or the words starting with it.
+_STATUS = re.compile(r"(?:\bHTTP|\bError code:|\bstatus(?: code)?:?|['\"]code['\"]:|\b[A-Za-z]*Error:"
+                     r"|\b(?:Anthropic|OpenAI|Google|Gemini|fal))\s*(\d{3})\b|^\s*(\d{3})\b", re.I)
+
+
+def _error_parts(error) -> tuple[int | None, str, set[str]]:
+    """(its HTTP status, its words in lower case, its provider codes) from an exception, an operation's error dict
+    ({code, status, message}) or the words an adapter kept ("RuntimeError: Anthropic 400: Your credit balance…")."""
+    import json as _json
+
+    codes: set[str] = set()
+    if isinstance(error, dict):
+        status = error.get("code") if isinstance(error.get("code"), int) else None
+        for key in ("status", "code", "type"):
+            if isinstance(error.get(key), str):
+                codes.add(error[key].lower())
+        words = " ".join(str(error.get(k) or "") for k in ("status", "message", "type", "code"))
+    elif isinstance(error, BaseException):
+        status = next((s for s in (getattr(error, "status_code", None), getattr(error, "code", None),
+                                   getattr(getattr(error, "response", None), "status_code", None))
+                       if isinstance(s, int) and 100 <= s < 600), None)
+        for key in ("status", "code", "type"):
+            if isinstance(getattr(error, key, None), str):
+                codes.add(getattr(error, key).lower())
+        body = getattr(error, "body", None)
+        if isinstance(body, str):
+            with contextlib.suppress(ValueError):
+                body = _json.loads(body)
+        if isinstance(body, dict):
+            inner = body.get("error") if isinstance(body.get("error"), dict) else body
+            codes |= {str(inner.get(k)).lower() for k in ("code", "type", "status") if isinstance(inner.get(k), str)}
+        words = f"{type(error).__name__} {error} {getattr(error, 'message', '') or ''} {body if body else ''}"
+    else:
+        status, words = None, str(error or "")
+    if status is None:
+        found = _STATUS.search(words)
+        status = int(found.group(1) or found.group(2)) if found else None
+    return status, " ".join(words.split()).lower(), codes
+
+
+def reason_of(error, *, keys: tuple[str, ...] = ()) -> str:
+    """Why a model call failed: one of REASONS, from the error itself. `keys`: the environment keys the call needs, any
+    one of which is enough; with none set here, an error that never reached the provider (no HTTP status) is "no-key"."""
+    import asyncio
+    import os
+
+    if isinstance(error, BaseException):
+        if getattr(error, "outcome", None) in ("cut-off", "capped"):
+            return error.outcome
+        if isinstance(error, CapReached):
+            return "capped"
+        if isinstance(error, (asyncio.CancelledError, TimeoutError)):
+            return "cut-off"
+    status, words, codes = _error_parts(error)
+    if keys and status is None and not any(os.environ.get(k) for k in keys):
+        return "no-key"  # it never reached the provider, and none of the keys it needs is set here
+    if words.startswith(("capreached", "cap reached")):
+        return "capped"
+    if codes & CREDIT_CODES or any(c in words for c in CREDIT_CODES) or any(t in words for t in CREDIT_TEXTS):
+        return "no-credit"
+    if codes & RETIRED_CODES or "model_not_found" in words or any(t in words for t in RETIRED_TEXTS) or (
+            status in (404, 410) and "model" in words):
+        return "retired"
+    if status == 429 or "resource_exhausted" in codes or "resource_exhausted" in words or "rate_limit" in words:
+        return "rate-limit"
+    if status in (401, 403) or codes & KEY_CODES or any(c in words for c in (*KEY_CODES, *KEY_TEXTS)):
+        return "key-refused"
+    if status is None and ("api key" in words or "api_key" in words or "missing key" in words):
+        return "no-key"  # the client refused before sending: no key it could use (google-genai's ValueError)
+    if isinstance(status, int) and 500 <= status < 600:
+        return "server"
+    if isinstance(error, BaseException) and outcome_of(error) in ("connection", "cut-off"):
+        return outcome_of(error)
+    if any(w in words for w in ("connecterror", "connectionerror", "connecttimeout", "apiconnectionerror")):
+        return "connection"
+    return "failed"
+
+
+def refusal(error, *, model: str = "", provider: str = "", keys: tuple[str, ...] = (), successor: str = "") -> dict:
+    """{reason, said, todo}: why `model` (its one name) could not be used, in a person's words, and what they can do.
+    `successor`: the model's successor, when its catalog names one, said as what to use instead of a retired one."""
+    reason = reason_of(error, keys=keys)
+    who = provider or (provider_for(model) if model else "")
+    if who in ("", "Unknown provider"):  # else who its own words name ("Anthropic 400: …"), when they name one
+        _, words, _ = _error_parts(error)
+        who = next((name for name, said in (("Anthropic", "anthropic"), ("OpenAI", "openai"), ("Google", "gemini"),
+                                            ("Google", "google")) if said in words), "")
+    said, todo = REASONS[reason]
+    fields = {"provider": who or "the provider", "model": model or "this model", "your": f"your {who}" if who else "your",
+              "key": f"{KEY_NAMES.get(who, who)} " if who else ""}
+    said, todo = said.format(**fields), todo.format(**fields)
+    if reason == "retired" and successor:
+        todo = f"use {successor}, its successor"
+    return {"reason": reason, "said": said[:1].upper() + said[1:], "todo": todo}
+
+
+def refusal_clause(found: dict) -> str:
+    """Its "said" to follow other words ("… couldn't be used: your Anthropic account is out of credit"): a name keeps
+    its capital."""
+    said = found["said"]
+    first = said.split(" ", 1)[0]
+    return said[:1].lower() + said[1:] if first in ("Your", "No", "It", "The") else said
+
+
+def refusal_words(found: dict) -> str:
+    """One sentence of a refusal: what happened, then what to do ("Google has retired Veo 3.1 Fast; use …")."""
+    return f"{found['said']}; {found['todo']}" if found.get("todo") else found["said"]
+
+
 def _seen(provider: str, area: str, outcome: str) -> None:
     now = time.monotonic()
     with _recent_lock:
         _recent.append((now, provider, area, outcome))
         while _recent and now - _recent[0][0] > RECENT_S:
             _recent.pop(0)
+
+
+# How long each model took lately (models_in_use.py: who's powering what, with its speed): a call's seconds by the name
+# it was made under (a cloud model's API name in `attempt`; an operation's runs by "<setting>:<option>",
+# operations.Runner), only calls that returned. The last RECENT_S, at most LATENCY_MAX in all.
+LATENCY_MAX = 2000
+_latency: list[tuple[float, str, float]] = []  # (monotonic, name, ms)
+
+
+def note_latency(name: str, ms: float) -> None:
+    now = time.monotonic()
+    with _recent_lock:
+        _latency.append((now, str(name), float(ms)))
+        while _latency and (now - _latency[0][0] > RECENT_S or len(_latency) > LATENCY_MAX):
+            _latency.pop(0)
+
+
+def latency(name: str, window_s: float = RECENT_S) -> dict | None:
+    """{"p50Ms", "calls"} of `name`'s calls that returned in the last `window_s`, or None when there were none."""
+    now = time.monotonic()
+    with _recent_lock:
+        took = sorted(ms for at, n, ms in _latency if n == name and now - at <= window_s)
+    if not took:
+        return None
+    return {"p50Ms": round(took[(len(took) - 1) // 2], 1), "calls": len(took)}
 
 
 def recent(window_s: float = RECENT_S) -> dict:
@@ -425,6 +638,7 @@ async def attempt(model: str, *, provider: str | None = None, area: str = 'Live'
         raise
     if token is not None:
         _settling.set((token, model))
+    began = time.monotonic()
     try:
         yield
     except BaseException as exc:
@@ -434,8 +648,11 @@ async def attempt(model: str, *, provider: str | None = None, area: str = 'Live'
             record(model, 0.0, provider=provider, area=area, basis=f'Refused before it ran: {OUTCOMES[outcome]}; nothing billed')
         else:
             record(model, provider=provider, area=area, basis=f'Interrupted or failed: {OUTCOMES[outcome]}; usage unavailable')
+            _told(model, False, outcome, exc)
         raise
     _seen(provider, area, "ok")
+    note_latency(model, (time.monotonic() - began) * 1000)
+    _told(model, True)
 
 
 def search_queries(result) -> list[str]:
@@ -470,12 +687,18 @@ def response(model: str, result, *, provider: str, area: str = 'Live', tier: str
         usage = getattr(result, 'usage', None)
         incoming = getattr(usage, 'input_tokens', None)
         outgoing = getattr(usage, 'output_tokens', None)  # includes reasoning
+    # The tier the provider says it served is what is billed (a request for one it can't give falls back to another).
+    served = getattr(result, 'service_tier', None)
+    if isinstance(served, str) and served:
+        tier = served
     price = PRICES.get(model)
-    known = isinstance(price, dict) and 'in' in price and tier in (None, 'default', 'auto')
-    usd = ((incoming * price['in'] + outgoing * price['out']) / 1e6
+    factor = tier_factor(tier)
+    known = isinstance(price, dict) and 'in' in price and factor is not None
+    usd = ((incoming * price['in'] + outgoing * price['out']) / 1e6 * factor
            if known and incoming is not None and outgoing is not None else None)
+    tiered = '' if tier in STANDARD_TIERS else f' · {tier} tier'
     record(model, usd, provider=provider, area=area,
-           basis='Reported tokens · list price before discounts' if usd is not None else 'Usage or price unavailable')
+           basis=f'Reported tokens · list price before discounts{tiered}' if usd is not None else 'Usage or price unavailable')
     if search:
         queries = search_queries(result)
         record('google_search', len(queries) * PRICES['google_search'] if queries else None,
@@ -502,6 +725,7 @@ class VoiceUsage:
     def __init__(self, model: str, clock=None, wall=None):
         require_provider()
         self.model, self.key = model, uuid.uuid4().hex
+        self.provider = 'Google' if model.startswith('gemini-') else 'OpenAI'
         self.clock = clock or (lambda: time.monotonic())  # looked up at each call: a test's clock patches the module's
         self.wall = wall or (lambda: time.time())
         self.lock = threading.RLock()
@@ -545,7 +769,7 @@ class VoiceUsage:
         nxt, begins = self._next_month()
         if begins - self.wall() > VOICE_BOUND_MIN * 60:
             return True
-        return self.ledger.renew(self._hold_of(nxt), VOICE_BOUND_MIN * VOICE_USD_PER_MIN, self.model, 'OpenAI', 'Voice', nxt)
+        return self.ledger.renew(self._hold_of(nxt), VOICE_BOUND_MIN * self.per_min, self.model, self.provider, 'Voice', nxt)
 
     def used(self) -> float:
         """Its seconds so far: what the provider reported, or the time it has been open, whichever is more."""
@@ -568,7 +792,7 @@ class VoiceUsage:
     def _hold_ahead(self) -> bool:
         if self.ledger is None:
             return True
-        return self.ledger.renew(self.hold, VOICE_BOUND_MIN * VOICE_USD_PER_MIN, self.model, 'OpenAI', 'Voice', self.month)
+        return self.ledger.renew(self.hold, VOICE_BOUND_MIN * self.per_min, self.model, self.provider, 'Voice', self.month)
 
     def renew(self) -> bool:
         """Its next minutes held again and its spend counted so far, in one transaction against the cap now; False when
@@ -595,12 +819,20 @@ class VoiceUsage:
                 self._roll()
                 self._record(self.used(), 'Provider-reported seconds')
 
+    @property
+    def per_min(self) -> float:
+        """Its minutes ahead are held at this rate: GPT-Live's per-minute price, or a token-billed voice's estimate."""
+        return TOKEN_BILLED_USD_PER_MIN.get(self.model, VOICE_DURATION_RATES.get(self.model, VOICE_USD_PER_MIN))
+
     def _record(self, seconds: float, basis: str) -> None:
         here = max(0.0, seconds - self.month_from)  # this month's seconds only
+        if self.model in TOKEN_BILLED_USD_PER_MIN:  # its charges are its responses' tokens, recorded as they come
+            self.seen_used, self.seen_wall = max(self.seen_used, seconds), self.wall()
+            return
         if self.ledger is not None:  # its own ledger's row, as record() would write the app's
             try:
-                self.ledger.record(self.model, here * VOICE_USD_PER_MIN / 60 if self.model == 'gpt-live-1' else None,
-                                   provider='OpenAI', area='Voice', basis=basis, units=here, key=f"{self.key}:{self.month}",
+                self.ledger.record(self.model, here * self.per_min / 60 if self.model in VOICE_DURATION_RATES else None,
+                                   provider=self.provider, area='Voice', basis=basis, units=here, key=f"{self.key}:{self.month}",
                                    day=self.day)
             except (OSError, sqlite3.Error, ValueError, TypeError):
                 self.ledger.failures += 1  # tracking must never break the actual interaction; panel exposes gaps

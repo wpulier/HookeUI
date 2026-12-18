@@ -14,10 +14,12 @@ from __future__ import annotations
 
 import argparse
 import copy
+from datetime import datetime, timedelta
 from functools import wraps
 import asyncio
 import hashlib
 import json
+import math
 import os
 import signal
 import struct
@@ -48,6 +50,21 @@ def default_video() -> Path:
     return store().real_file(DEFAULT_VIDEO_ID)
 
 
+def next_local_midnight(now: float) -> float:
+    """Calendar boundary used by the isolated session-continuity scenario."""
+    tomorrow = datetime.fromtimestamp(now).date() + timedelta(days=1)
+    # Resolve tomorrow's local offset: a calendar day can be 23, 24 or 25 hours.
+    return time.mktime(datetime.combine(tomorrow, datetime.min.time()).timetuple())
+
+
+def reported_time_is_near(label: str, observed: float, seconds: int = 3) -> bool:
+    """Compare a displayed clock to nearby instants without guessing a DST fold."""
+    first = math.ceil(observed - seconds)
+    last = math.floor(observed + seconds)
+    return any(label == time.strftime('%H:%M:%S', time.localtime(stamp))
+               for stamp in range(first, last + 1))
+
+
 RESULTS = SERVICES / "sim" / "results"
 MEDIA_COPIES = 60  # recordings in each run's footage folder (scenario media-load)
 LIVE_DEVICE = "iPhoneWild Camera"
@@ -63,18 +80,35 @@ def overlay_opacity(recent_speeds: list[float]) -> float:
     return 1.0 - min(1.0, max(0.0, t))
 
 
+def simulation_environment(inherited: dict[str, str], paths: Paths, *, cloud: bool) -> dict[str, str]:
+    """Isolate run data and, unless explicitly opted in, every provider credential source."""
+    from orchestrator.keys import APPLIED, KNOWN_KEYS
+
+    env = {k: v for k, v in inherited.items() if k not in OVERRIDES.values() or k == "MICROMIND_KEYS_FILE"}
+    env.update(MICROMIND_HOME=str(paths.home), MICROMIND_RECORDINGS_DIR=str(paths.recordings),
+               MICROMIND_CATALOG_AUTO="0")
+    if not cloud:
+        for name in (*KNOWN_KEYS, APPLIED, "HOOKEUI_RESEARCH_EXTENSION"):
+            env.pop(name, None)
+        env.update(MICROMIND_KEYS_FILE=str(paths.home / "no-provider-keys"), MICROMIND_KEYCHAIN="off")
+    return env
+
+
 # --- stack -----------------------------------------------------------------------------
 
 class Stack:
     """The bridge (simulated phone) and orchestrator as separate processes."""
 
-    def __init__(self, video: Path, bridge_port: int, orch_port: int, start_frame: int, attach: bool) -> None:
+    server_module = "orchestrator.server"
+
+    def __init__(self, video: Path, bridge_port: int, orch_port: int, start_frame: int, attach: bool, *, cloud: bool = False) -> None:
         self.video = video
         self.bridge_url = f"http://127.0.0.1:{bridge_port}"
         self.orch_url = f"http://127.0.0.1:{orch_port}"
         self.ws_url = f"ws://127.0.0.1:{orch_port}/ws"
         self.start_frame = start_frame
         self.attach = attach
+        self.cloud = cloud
         self.procs: list[subprocess.Popen] = []
         self.teardown: list[dict] = []
         self.http = httpx.AsyncClient(timeout=15.0)
@@ -102,25 +136,26 @@ class Stack:
             # datasets or recordings (the bridge's recordings go there too).
             self.home = tempfile.mkdtemp(prefix="micromind-sim-")
             paths = self.paths = Paths.under(self.home)
+            from .catalog_fixture import prepare as prepare_catalog
+
+            inherited = dict(os.environ)
+            resources = prepare_catalog(inherited, paths)
+            env = {**simulation_environment(inherited, paths, cloud=self.cloud), **resources}
             self._bridge_args = dict(
                 args=["python3", str(BRIDGE_SCRIPT), "--port", bridge_port, "--simulate", str(self.video),
                       "--simulate-start-frame", str(self.start_frame), "--footage-dir", str(self.footage),
                       "--recording-dir", str(paths.recordings), "--datasets-dir", str(paths.datasets),
                       # The run's own snapshots and clearer pictures, playable as a session's sources (source=asset).
                       "--media-root", str(paths.snapshots), "--media-root", str(paths.results)],
-                stderr=subprocess.STDOUT,
+                stderr=subprocess.STDOUT, env=env,
             )
             self.procs.append(subprocess.Popen(**self._bridge_args, stdout=open(self.log_dir / "sim-bridge.log", "w")))
             global INTERACTIONS
             INTERACTIONS = paths.interaction_log
-            # A path override left in the shell must not send the run's files elsewhere; keys still load.
-            env = {k: v for k, v in os.environ.items() if k not in OVERRIDES.values() or k == "MICROMIND_KEYS_FILE"}
             self._orch_args = dict(
-                args=[sys.executable, "-m", "orchestrator.server", "--port", orch_port, "--bridge-url", self.bridge_url],
+                args=[sys.executable, "-m", self.server_module, "--port", orch_port, "--bridge-url", self.bridge_url],
                 cwd=SERVICES, stderr=subprocess.STDOUT,
-                # The catalog is never checked online from a run (catalog_news.py): it reads this Mac's catalog only.
-                env={**env, "MICROMIND_HOME": str(paths.home), "MICROMIND_RECORDINGS_DIR": str(paths.recordings),
-                     "MICROMIND_CATALOG_AUTO": "0"},
+                env=env,
             )
             self.procs.append(subprocess.Popen(**self._orch_args, stdout=open(self.log_dir / "sim-orchestrator.log", "w")))
         await self.wait(lambda h: h.get("state") == "live" and h["gpu"]["ready"], timeout=120, what="stack ready")
@@ -272,6 +307,7 @@ class Viewer:
     url: str
     frames: list[tuple[float, dict, bytes]] = field(default_factory=list)
     scene: dict[str, dict] = field(default_factory=dict)
+    trial_openings: dict[str, dict] | None = None  # first visible contours, before either blind arm can move
     scene_version: int | None = None  # the delivered scene's public revision, not the server's latest one
     candidates: list[dict] = field(default_factory=list)
     candidates_frame: int = -1
@@ -329,7 +365,10 @@ class Viewer:
             raise ConnectionError(self._connection_error)
 
     async def _run(self) -> None:
-        async with websockets.connect(self.url, max_size=None) as ws:
+        # The viewer stands in for the studio, so it connects as a browser's studio does: with its loopback Origin
+        # (a source checkout has no studio token; origin.socket_kind, ADR 0026).
+        origin = self.url.replace("ws://", "http://", 1).split("/ws", 1)[0]
+        async with websockets.connect(self.url, max_size=None, origin=origin) as ws:
             self.ws = ws
             await ws.send(json.dumps({"type": "debug", "candidates": True}))
             self._connection_settled.set()
@@ -352,6 +391,10 @@ class Viewer:
                     if data["type"] == "scene":
                         self.scene = {o["id"]: o for o in data["objects"]}
                         self.scene_version = data.get("version")
+                        if self.trial_openings is not None:
+                            for obj in data["objects"]:
+                                if obj.get("trial") and obj.get("polygons"):
+                                    self.trial_openings.setdefault(obj["id"], obj)
                     elif data["type"] == "candidates":
                         self.candidates, self.candidates_frame = data["items"], data["frameId"]
                     elif data["type"] == "result":
@@ -472,6 +515,36 @@ class Outcome:
         return all(c.ok for c in self.checks)
 
 
+async def prepare_timing(stack: Stack, out: Outcome, *, following_since: float | None = None) -> bool:
+    """Admit steady-state measurements on observed residency, never on latency or a sleep.
+
+    Cold-model phases remain measured separately. A preparation timeout fails the scenario;
+    it cannot turn a slow measurement into a retry or discard a measured sample.
+    """
+    required = {"micromind-gpu": {"edgetam"}, "micromind-gpu-follow": {"edgetam-video"},
+                "micromind-gpu-heavy": {"dinov2-small"}}
+    if licences.edition() == "research":
+        required["micromind-gpu-heavy"].add("cellpose-sam")
+    observed = {}
+
+    def ready(health):
+        observed.update(workers=health.get("workers", []), follow=health.get("follow", {}))
+        workers = {w["name"]: w for w in observed["workers"]}
+        for name, models in required.items():
+            worker = workers.get(name, {})
+            if (not worker.get("ready") or worker.get("hung") or worker.get("loading")
+                    or not models.issubset(worker.get("resident", []))):
+                return False
+        follow = observed["follow"]
+        return following_since is None or (follow.get("steps", 0) > 0
+                                           and follow.get("lastStepAt", 0) >= following_since)
+
+    ok, elapsed = await stack.wait(ready, 120, "default models and follower ready for timing")
+    out.observations.append({"kind": "timing-preparation", "elapsedS": round(elapsed, 3),
+                             "ready": ok, "followingSince": following_since, **observed})
+    return out.check("default models and requested follower ready before timing", ok, f"{elapsed:.1f} s")
+
+
 async def scenario_live_feed(stack: Stack, viewer: Viewer) -> Outcome:
     out = Outcome("live feed looks like the phone")
     bridge = await stack.bridge_health()
@@ -499,6 +572,12 @@ async def scenario_media_load(stack: Stack, viewer: Viewer) -> Outcome:
     library, every thumbnail is made at once and a recording is uploaded, the browser still gets the
     live frame rate and delay, and clicks stay as fast as they were just before."""
     out = Outcome("media work never slows the live view")
+    from . import media_timing
+    if not await prepare_timing(stack, out):
+        return out
+    window = await media_timing.prepare(stack, out)
+    if window is None:
+        return out
 
     async def measure(phase: str, seconds: float, clicks: int) -> tuple[float, float, list[float]]:
         t0 = time.time()
@@ -588,6 +667,7 @@ async def scenario_media_load(stack: Stack, viewer: Viewer) -> Outcome:
     out.check("every thumbnail made", made == len(names), f"{made} of {len(names)} in {load_s:.0f} s")
     out.check("the upload is listed under Added here", upload.get("ok") and (upload.get("item") or {}).get("group") == "Added here",
               f"{upload.get('status')} {upload.get('error') or (upload.get('item') or {}).get('name')} ({upload.get('megabytes', 0):.0f} MB)")
+    await media_timing.finish(stack, window, out)
     return out
 
 
@@ -804,6 +884,8 @@ async def _model_load(stack: Stack, viewer: Viewer, spots: list[dict]) -> Outcom
     at its priority); one real model loaded cold, micro-sam where it is installed, else SAM 2.1, for one click,
     while the clicks around it use the default outline model."""
     out = Outcome("nothing freezes while a model loads")
+    if not await prepare_timing(stack, out):
+        return out
     ok, _ = await stack.wait(lambda h: h["state"] == "live" and h["motion"] and h["motion"]["tracked"], 15, "live")
     await asyncio.sleep(1.0)
     if not out.check("labelled structures on the held view", len(spots) >= 2, f"{len(spots)}"):
@@ -813,7 +895,8 @@ async def _model_load(stack: Stack, viewer: Viewer, spots: list[dict]) -> Outcom
         _, header, _ = viewer.latest()
         await viewer.send({"type": "click", "frameId": header["id"], "x": c["x"], "y": c["y"], "identify": False})
         await viewer.result_for("click", since)
-    await asyncio.sleep(3.0)  # the follower's worker starts and loads EdgeTAM's video model
+    if not await prepare_timing(stack, out, following_since=time.time()):
+        return out
 
     ids = iter(range(1, 10**6))
 
@@ -843,15 +926,22 @@ async def _model_load(stack: Stack, viewer: Viewer, spots: list[dict]) -> Outcom
         reply = await reply_to(request, 20)
         return (time.perf_counter() - start) * 1000 if reply and reply.get("ok") else None
 
-    async def measure(phase: str, seconds: float, clicks: int, watch=None) -> dict:
-        """The view, clicks, the loop and the follower over `seconds`; `watch(health)` sees health each second."""
+    async def measure(phase: str, seconds: float, clicks: int, watch=None, switch_sample=None) -> dict:
+        """Keep the boundary samples and one health poll per second of workload."""
         h0 = await stack.orch_health()
+        if watch is not None:
+            if switch_sample is not None:
+                watch(switch_sample)
+            watch(h0)
         t0 = time.time()
         times = []
         seen: list[dict] = []
 
         async def poll() -> None:
-            while time.time() - t0 < seconds:
+            # The cold click already spent one poll during the model switch.
+            # Keep the end boundary at t0 + seconds and all original timing gates.
+            duration = seconds - int(switch_sample is not None)
+            while time.time() - t0 < duration:
                 await asyncio.sleep(1.0)
                 try:
                     health = await stack.orch_health()
@@ -871,6 +961,8 @@ async def _model_load(stack: Stack, viewer: Viewer, spots: list[dict]) -> Outcom
         await asyncio.sleep(max(0.0, seconds - (time.time() - t0)))
         await polling
         h1 = await stack.orch_health()
+        if watch is not None:
+            watch(h1)
         b1, m1 = (await stack.bridge_health()).get("frameCount", 0), time.monotonic()
         got = viewer.frames_since(t0)
         arrivals = [t for t, _, _ in got]
@@ -885,6 +977,7 @@ async def _model_load(stack: Stack, viewer: Viewer, spots: list[dict]) -> Outcom
             "phase": phase, "startedAt": t0, "requestedSeconds": seconds,
             "monotonicBefore": m0, "monotonicAfter": m1,
             "bridgeFramesBefore": b0, "bridgeFramesAfter": b1,
+            **({"healthDuringSwitch": switch_sample} if switch_sample is not None else {}),
             "healthBefore": h0, "healthSamples": seen, "healthAfter": h1,
             "clickMs": list(times),
             "frames": [{"receivedAt": t, "header": h} for t, h, _ in got],
@@ -918,6 +1011,7 @@ async def _model_load(stack: Stack, viewer: Viewer, spots: list[dict]) -> Outcom
     def held(name: str, m: dict, quiet: bool, base: dict | None = None) -> None:
         """What the app controls, in every phase; the frame rate and delay only with no outside load."""
         out.check(f"{name}: the event loop never stalls past 200 ms", not m["lags"], said(m))
+        out.check(f"{name}: all clicks answered", m["answered"] == CLICKS, f"{m['answered']}/{CLICKS}")
         out.check(f"{name}: click p95 under 300 ms", m["clicks"] < 300, f"p95 {m['clicks']:.0f} ms")
         out.check(f"{name}: frames never stop for a second", m["gap"] < 1.0, f"largest gap {m['gap'] * 1000:.0f} ms")
         out.check(f"{name}: the follower keeps stepping, never marked hung", m["steps"] > 0 and not m["hung"],
@@ -939,10 +1033,10 @@ async def _model_load(stack: Stack, viewer: Viewer, spots: list[dict]) -> Outcom
         for p in processes:
             p.wait()
 
-    def watcher(found: list[str]):
+    def watcher(found: list[str], expected: str | None = None):
         def watch(health: dict) -> None:
             for w in (health.get("machine") or {}).get("ours") or []:
-                if w.get("loading"):
+                if w.get("loading") and (expected is None or expected in w["loading"]):
                     found.append(f"{w.get('name')} {w.get('cpu')}%")
         return watch
 
@@ -996,19 +1090,31 @@ async def _model_load(stack: Stack, viewer: Viewer, spots: list[dict]) -> Outcom
         print(f"  (micro-sam is {why}: SAM 2.1 tiny instead)", flush=True)
     before = "edgetam"  # the default outline model (options.OUTLINE), which the sim's stack runs with
 
-    async def cold_click(c: dict) -> tuple[str, dict | None]:
+    async def cold_click(c: dict, *, observe=False) -> tuple[str, dict | None, dict | None]:
         """A click outlined by `model` (chosen in the settings for it, then put back)."""
         switched = await reply_to(await send({"type": "settings", "settings": {"outline": model}}), 10)
         _, header, _ = viewer.latest()
         request = await send({"type": "click", "frameId": header["id"], "x": c["x"], "y": c["y"], "identify": False})
-        await asyncio.sleep(1.0)  # the click has taken the model it was made with
+        # A cold SAM 2.1 tiny load can finish in 300 ms. Observe the actual meter
+        # during the existing one-second switch, before the default is restored.
+        restore_at = time.monotonic() + 1.0
+        sample = None
+        if observe:
+            await asyncio.sleep(0.2)
+            try:
+                sample = await asyncio.wait_for(stack.orch_health(), timeout=0.6)
+            except (TimeoutError, httpx.HTTPError):
+                pass
+        await asyncio.sleep(max(0.0, restore_at - time.monotonic()))
         await send({"type": "settings", "settings": {"outline": before}})
-        return request, switched
+        return request, switched, sample
 
+    from orchestrator.loads import model_name
     real_loading: list[str] = []
     cold_t0 = time.perf_counter()
-    request, switched = await cold_click(spots[1])
-    cold = await measure(f"{model} loading", 10.0, CLICKS, watch=watcher(real_loading))
+    request, switched, sample = await cold_click(spots[1], observe=True)
+    cold = await measure(f"{model} loading", 10.0, CLICKS, watch=watcher(real_loading, model_name(model)),
+                         switch_sample=sample)
     reply = await reply_to(request, 300)
     cold_s = time.perf_counter() - cold_t0
     # What this checks is that a cold model answers (loaded, ran, replied), never hung or timed out: the model's own
@@ -1028,7 +1134,7 @@ async def _model_load(stack: Stack, viewer: Viewer, spots: list[dict]) -> Outcom
     try:
         await asyncio.sleep(1.0)
         test = await send({"type": "gpu-test", "worker": "analysis", "sleep": 1.0, "seconds": 10.0})
-        request, _ = await cold_click(spots[0])
+        request, _, _ = await cold_click(spots[0])
         both = await measure("all at once", 12.0, CLICKS)
     finally:
         stop(outside_load)
@@ -1392,35 +1498,60 @@ async def scenario_outline_across_outage(stack: Stack, viewer: Viewer) -> Outcom
     return out
 
 
+def follow_click_candidates(viewer: Viewer) -> tuple[int, list[dict]]:
+    """A candidate's coordinates belong to its delivered frame, not the latest image."""
+    frame_id, candidates = viewer.candidates_frame, list(viewer.candidates)
+    frame = next((header for _, header, _ in reversed(viewer.frames) if header['id'] == frame_id), None)
+    if frame is None:
+        raise ValueError('candidate frame is unavailable; no click was sent')
+    fov = frame['fov']
+    inner = [c for c in candidates if fov is None or np.hypot(c['x'] - fov[0], c['y'] - fov[1]) < 0.6 * fov[2]]
+    return frame_id, inner
+
+
+def follow_click_target(viewer: Viewer, index: int) -> dict:
+    frame_id, inner = follow_click_candidates(viewer)
+    if len(inner) < 4:
+        raise ValueError('fewer than four candidates in the observed view; no click was sent')
+    candidate = inner[index % len(inner)]
+    return {'type': 'click', 'frameId': frame_id, 'x': candidate['x'], 'y': candidate['y']}
+
+
 async def scenario_follow_clicks(stack: Stack, viewer: Viewer) -> Outcome:
     """Option TRACK "objects" (the default): with four outlines being followed by EdgeTAM's video
     model on the heavy GPU worker, clicks stay fast (the main worker serves them), and the
     follower really ran."""
     out = Outcome("clicks stay fast while outlines are followed")
+    if not await prepare_timing(stack, out):
+        return out
     ok, _ = await stack.wait(lambda h: h["state"] == "live" and h["motion"] and h["motion"]["tracked"], 15, "live")
     await asyncio.sleep(1.0)
-    _, header, _ = viewer.latest()
-    fov = header["fov"]
-    inner = [c for c in viewer.candidates if fov is None or np.hypot(c["x"] - fov[0], c["y"] - fov[1]) < 0.6 * fov[2]]
+    _, inner = follow_click_candidates(viewer)
     if not out.check("candidate spots inside the view", len(inner) >= 4, f"{len(inner)}"):
         return out
-    for c in inner[:4]:  # four outlines to follow
+    for index in range(4):  # four outlines to follow
         since = len(viewer.results)
-        _, header, _ = viewer.latest()
-        await viewer.send({"type": "click", "frameId": header["id"], "x": c["x"], "y": c["y"]})
+        await viewer.send(follow_click_target(viewer, index))
         await viewer.result_for("click", since)
-    await asyncio.sleep(3.0)  # the follower starts on the heavy worker (model load) and steps
+    if not await prepare_timing(stack, out, following_since=time.time()):
+        return out
     measured_from = time.time()
-    times = []
-    for c in (inner * 3)[4:14]:
-        _, header, _ = viewer.latest()
+    times, observations = [], []
+    for index in range(4, 14):
+        target = follow_click_target(viewer, index)
         since = len(viewer.results)
+        sent_at = time.time()
         t0 = time.perf_counter()
-        await viewer.send({"type": "click", "frameId": header["id"], "x": c["x"], "y": c["y"]})
+        await viewer.send(target)
         reply = await viewer.result_for("click", since)
+        elapsed = (time.perf_counter() - t0) * 1000
         if reply and reply.get("ok"):
-            times.append((time.perf_counter() - t0) * 1000)
+            times.append(elapsed)
+        observations.append({"sentAt": sent_at, "receivedAt": time.time(), **target,
+                             'error': reply.get('error') if reply else 'no reply',
+                             "ok": bool(reply and reply.get("ok")), "roundTripMs": round(elapsed, 3)})
         await asyncio.sleep(0.4)
+    finished = time.time()
     times.sort()
     p95 = times[min(len(times) - 1, int(0.95 * len(times)))] if times else None
     out.check("clicks answered", len(times) >= 8, f"{len(times)} of 10")
@@ -1440,6 +1571,11 @@ async def scenario_follow_clicks(stack: Stack, viewer: Viewer) -> Outcome:
     # The leaf does not swim: a trail that says it went somewhere is a still thing reported as moving.
     said = [f"{t['id']}: {t['words']}" for t in trails if t.get("words")]
     out.check("no trail says the still leaf moved on its own", not said, "; ".join(said) or f"own paths {paths} px")
+    observation = {"kind": "follow-clicks", "clicks": observations}
+    if os.environ.get("MICROMIND_CLICK_DIAGNOSTICS") == "1":
+        from .click_diagnostics import collect
+        observation.update(await collect(stack, observations, measured_from, finished))
+    out.observations.append(observation)
     return out
 
 
@@ -1580,6 +1716,8 @@ async def scenario_cells_clicks(stack: Stack, viewer: Viewer) -> Outcome:
     loaded, _ = await stack.wait(lambda h: resident_worker(h, model) is not None, 120, "Cellpose resident")
     if not out.check("selected Cellpose is resident before admission", loaded):
         return out
+    if not await prepare_timing(stack, out):
+        return out
     _, header, _ = viewer.latest()
     fov = header["fov"]
     spots = [c for c in viewer.candidates if fov is None or np.hypot(c["x"] - fov[0], c["y"] - fov[1]) < 0.6 * fov[2]]
@@ -1590,7 +1728,8 @@ async def scenario_cells_clicks(stack: Stack, viewer: Viewer) -> Outcome:
         since = len(viewer.results)
         await viewer.send({"type": "click", "frameId": header["id"], "x": c["x"], "y": c["y"], "identify": False})
         await viewer.result_for("click", since)
-    await asyncio.sleep(2.0)
+    if not await prepare_timing(stack, out, following_since=time.time()):
+        return out
     since_cells = len(viewer.results)
     started = time.time()
     steps_before = ((await stack.orch_health()).get("follow") or {}).get("steps", 0)
@@ -2014,9 +2153,8 @@ async def scenario_identity(stack: Stack, viewer: Viewer) -> Outcome:
     out.check("continuity was lost", lost, f"epoch {viewer.latest()[1].get('epoch')}, theirs {epoch0}")
     out.check("while away, where they are is said to be unknown, never guessed",
               all(f"({i})" in words for i in ids) and words.count("can't tell: continuity was lost") == 2, words[:240])
-    told = [time.mktime(time.strptime(time.strftime("%Y-%m-%d ", time.localtime(jumped)) + t, "%Y-%m-%d %H:%M:%S"))
-            for t in re.findall(r"continuity was lost at (\d\d:\d\d:\d\d)", words)]
-    out.check("the loss is said at when the view left their epoch", bool(told) and all(abs(t - jumped) <= 3 for t in told),
+    told = re.findall(r"continuity was lost at (\d\d:\d\d:\d\d)", words)
+    out.check("the loss is said at when the view left their epoch", bool(told) and all(reported_time_is_near(t, jumped) for t in told),
               f"said {told}, the jump seen at {round(jumped)}")
     rejoined = False
     async def return_to_place(deadline):
@@ -2054,10 +2192,14 @@ async def scenario_identity(stack: Stack, viewer: Viewer) -> Outcome:
     again = Viewer(stack.ws_url)
     task = asyncio.create_task(again.run())
     try:
-        await _until(lambda: hasattr(again, "ws"), 15)
-        await asyncio.sleep(2.0)
+        await again.ready()
+        # The socket can connect long before the first frame after a cold restart.
+        # Require fresh clickable evidence before trying to reuse outline IDs.
+        ready = await _until(lambda: again.frames and again.candidates, 15)
+        if not out.check("a camera frame and candidates reached the reopened Studio", ready):
+            return out
         _, header, _ = again.latest()
-        for c in (again.candidates or [])[:3]:  # new outlines, numbered from o1 again
+        for c in again.candidates[:3]:  # new outlines, numbered from o1 again
             since = len(again.results)
             await again.send({"type": "click", "frameId": header["id"], "x": c["x"], "y": c["y"]})
             await again.result_for("click", since)
@@ -2085,6 +2227,7 @@ async def scenario_arena(stack: Stack, viewer: Viewer) -> Outcome:
         return out
     try:
         viewer.keep_jpegs = True
+        viewer.trial_openings = {}
         _, header, jpeg = viewer.latest()
         fov = header["fov"]
         inner = [c for c in viewer.candidates if fov is None or np.hypot(c["x"] - fov[0], c["y"] - fov[1]) < 0.6 * fov[2]]
@@ -2105,7 +2248,17 @@ async def scenario_arena(stack: Stack, viewer: Viewer) -> Outcome:
         gray = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_GRAYSCALE)
         templates = {}
         for letter, obj in arms.items():
-            pts = np.array(obj["polygons"][0])
+            # The faster arm may already have followed the pan when the colder
+            # worker returns. Take the template from the actual click, never
+            # from a later position cropped out of that older JPEG.
+            first = viewer.trial_openings[obj["id"]]
+            if not out.check(f"outline {letter} has a contour in the clicked epoch",
+                             first["anchorEpoch"] == header["epoch"]):
+                return out
+            shift = [header["dx"] - first["anchorOffset"][0], header["dy"] - first["anchorOffset"][1]]
+            out.observations.append({"kind": "arena-template", "arm": letter, "clicked": header["id"],
+                                     "firstShift": shift, "afterBoth": obj["anchorOffset"]})
+            pts = np.array(first["polygons"][0]) + np.rint(shift)
             x0, y0 = (pts.min(axis=0) - 10).astype(int)
             x1, y1 = (pts.max(axis=0) + 10).astype(int)
             templates[letter] = gray[max(0, y0) : y1, max(0, x0) : x1].copy()
@@ -2141,6 +2294,7 @@ async def scenario_arena(stack: Stack, viewer: Viewer) -> Outcome:
             out.check("only the winner remains, as an ordinary outline",
                       len(left) == 1 and left[0]["id"] == arms["B"]["id"] and left[0]["trial"] is None)
     finally:
+        viewer.trial_openings = None
         viewer.keep_jpegs = False
         await viewer.send({"type": "arena", "arena": {"enabled": False}})
     return out
@@ -2220,7 +2374,8 @@ async def scenario_voice(stack: Stack, viewer: Viewer, model: str = "") -> Outco
     before = set(viewer.scene)
     events: list[tuple[float, dict]] = []
     audio_at: list[float] = []
-    async with websockets.connect(stack.ws_url + "/voice" + (f"?model={model}" if model else ""), max_size=None) as ws:
+    async with websockets.connect(stack.ws_url + "/voice" + (f"?model={model}" if model else ""), max_size=None,
+                                  origin=stack.ws_url.replace("ws://", "http://", 1).split("/ws", 1)[0]) as ws:
         async def mic() -> None:
             chunk = 640  # 40 ms at 16 kHz, like the studio
             silence = np.zeros(chunk, np.int16).tobytes()
@@ -2548,7 +2703,8 @@ class Talk:
         self.queue: asyncio.Queue = asyncio.Queue()
 
     async def __aenter__(self) -> "Talk":
-        self.ws = await websockets.connect(self.stack.ws_url + "/voice", max_size=None)
+        self.ws = await websockets.connect(self.stack.ws_url + "/voice", max_size=None,
+                                           origin=self.stack.ws_url.replace("ws://", "http://", 1).split("/ws", 1)[0])
         self.tasks = [asyncio.create_task(self._mic()), asyncio.create_task(self._listen())]
         return self
 
@@ -2891,8 +3047,7 @@ async def scenario_sessions(stack: Stack, viewer: Viewer) -> Outcome:
             if not out.check("the labelled structure has an outline before midnight", bool(reply and reply.get("ok")), str(reply)):
                 return out
             mark = reply["objectId"]
-            today = time.strftime("%Y-%m-%d")
-            midnight = time.mktime(time.strptime(today, "%Y-%m-%d")) + 86400
+            midnight = next_local_midnight(time.time())
             (home / "clock-offset").write_text(str(midnight - 2.0 - time.time()))
             cleared = again.cleared
             await asyncio.sleep(3.5)  # the clock is read again at most twice a second
@@ -3555,6 +3710,8 @@ async def scenario_dataset(stack: Stack, viewer: Viewer) -> Outcome:
         return test()
 
     await stack.wait(lambda h: h["state"] == "live", 15, "live")
+    if not await prepare_timing(stack, out):
+        return out
     since = len(viewer.results)
     await viewer.send({"type": "dataset", "on": True})
     reply = await viewer.result_for("dataset", since)
@@ -4232,7 +4389,10 @@ async def scenario_research_lesson(stack: Stack, viewer: Viewer) -> Outcome:
     return out
 
 
-CLOUD_SCENARIOS = {"ask": scenario_ask_and_point, "voice": scenario_voice, "dissect-clicks": scenario_dissect_clicks,
+from .guided import scenario_guide, scenario_guide_words  # noqa: E402  (guiding the user's hands; sim/guided.py)
+from .scoped import scenario_scope_move  # noqa: E402  (the scope bridge's moves in the live view; sim/scoped.py)
+
+CLOUD_SCENARIOS = {"guide-words": scenario_guide_words, "ask": scenario_ask_and_point, "voice": scenario_voice, "dissect-clicks": scenario_dissect_clicks,
                    "brain-chat": scenario_brain_chat, "voice-tools": scenario_voice_tools, "cross-channel": scenario_cross_channel,
                    "voice-while-researching": scenario_voice_while_researching, "research-image": scenario_research_image,
                    "descriptions": scenario_descriptions, "research-video": scenario_research_video,
@@ -4258,6 +4418,8 @@ SCENARIOS = {
     "arena": scenario_arena,
     "magnifier": scenario_magnifier,
     "slide-map": scenario_slide_map,
+    "guide": scenario_guide,
+    "scope-move": scenario_scope_move,
     "research": scenario_research_fake,
     "lesson-walkthrough": scenario_lesson_walkthrough,
     "revise-lesson": scenario_revise_lesson,
@@ -4322,9 +4484,11 @@ async def main() -> int:
 
     all_scenarios = {**SCENARIOS, **CLOUD_SCENARIOS, **LONG_SCENARIOS}
     chosen = [s for s in args.only.split(",") if s] or list(SCENARIOS) + (list(CLOUD_SCENARIOS) if args.cloud else [])
+    if not args.cloud and any(name in CLOUD_SCENARIOS for name in chosen):
+        parser.error("Cloud scenarios require explicit --cloud and authorized provider credentials/spending.")
     outcomes: list[Outcome] = []
     started = time.time()
-    async with Stack(Path(args.video), args.bridge_port, args.orch_port, args.start_frame, args.attach) as stack:
+    async with Stack(Path(args.video), args.bridge_port, args.orch_port, args.start_frame, args.attach, cloud=args.cloud) as stack:
         viewer = Viewer(stack.ws_url)
         viewer_task = asyncio.create_task(viewer.run())
         try:
@@ -4342,7 +4506,10 @@ async def main() -> int:
                     outcome = await all_scenarios[name](stack, viewer)
                 except Exception as exc:
                     outcome = Outcome(name)
-                    outcome.check("scenario ran", False, f"{type(exc).__name__}: {exc}")
+                    import traceback
+                    site = traceback.extract_tb(exc.__traceback__)[-1]
+                    outcome.check("scenario ran", False, f"{type(exc).__name__}: {exc} "
+                                  f"({Path(site.filename).name}:{site.lineno})")
                 try:
                     await stack.sim("plug")
                     settled, _ = await stack.wait(lambda h: h["state"] == "live", 20, "settle")

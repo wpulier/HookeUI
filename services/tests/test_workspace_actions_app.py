@@ -614,10 +614,10 @@ def test_a_picture_retained_between_two_opens_is_one_source_for_both_windows(tmp
     results = app.hub.resources.results
     release, write = threading.Event(), results._write
 
-    def held(day, name, data, *, durable=False):
+    def held(day, name, data, *, durable=False, session=None):
         if threading.current_thread() is not threading.main_thread():
             assert release.wait(HANG_S)
-        return write(day, name, data, durable=durable)
+        return write(day, name, data, durable=durable, session=session)
 
     results._write = held  # the background picture write, held until the first window is open
     record = results.add('compare', {}, 'Synthetic retained picture', picture_bytes=[jpeg()])
@@ -1396,6 +1396,14 @@ def test_native_confirmation_uses_four_second_origin_and_request_policy(tmp_path
             assert item['phase'] == 'drawn' and item['drawRef']
             assert item['sourceToken'] == wire['fence']['targets'][item['id']]['sourceToken']
             assert item['payloadBinding']['servedDigest'] == digest(jpeg())
+        elif mode == 'wrong-origin':
+            # No report from the originating studio since the command (it was asked for one): neither done nor failed.
+            # The receipt says it was sent and not confirmed on screen, never "ask again" (2026-10-29).
+            assert captured['transport']['ok'] is False and captured['transport']['code'] == 'CLIENT_MISMATCH'
+            assert captured['origin_report']['seq'] <= wire['fence']['afterReportSeq']
+            assert app.hub.screen.observation(peer) is None
+            assert outcome['status'] == 'unobserved' and outcome['failure']['code'] == 'STUDIO_UNREPORTED'
+            assert 'not confirmed on screen' in run.summary and 'ask again' not in run.summary and run.next is None
         else:
             assert run.ok is False and outcome['status'] != 'confirmed'
             if mode == 'after-four-seconds':
@@ -1512,10 +1520,14 @@ def test_canceled_committed_split_compensates_only_untouched_children_on_origina
     (1000, 'right', None, 1440), (20, 'left', None, 1440), (540, None, 'right', 1440),
     (340, None, None, 700),
 ])
-def test_arrange_omitted_side_uses_available_space_without_resizing_or_moving_anchor(tmp_path, anchor_x, side, expected, width):
+def test_arrange_omitted_side_uses_available_space_without_resizing_or_moving_anchor(tmp_path, monkeypatch, anchor_x, side, expected, width):
     import json
     app, studio = built(tmp_path)
     studio.presentation_area = [0, 0, width, 1000]
+    # This exercises geometry, not renderer latency. Keep the server observation
+    # domain deterministic; the separate before/after-deadline cases test policy.
+    observed_at = time.monotonic()
+    monkeypatch.setattr(app.hub.screen, '_observation_clock', lambda: observed_at)
     entry, _ = saved_picture(app)
     async def go():
         target, _, _ = await open_window(app, entry)

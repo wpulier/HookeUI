@@ -1,4 +1,164 @@
+Owner relocation tests exercise moved working folders, unchanged grants/history, both-copy writer exclusion, unknown origins and malformed choices. The synthetic dialog test retains the explicit choice after refusal. These are distinct from an actual browser relocation journey.
+
+test_project_open_command uses synthetic retained Projects with real stores to qualify owner-only registration without navigation or grants, stale requests and disabled-host refusal. project-open.test.ts checks synthetic dialog retries, close/navigation races and delegation to normal unsaved-work navigation. These tests do not establish native chooser or full collection acceptance.
+
+`test_project_source_preflight.py` uses synthetic journals and copied media over the
+real Project stores. It checks removed-source history, exact retained choices,
+origin mismatch, interrupted/changed journals and bounded refusal. This is source
+inclusion preflight, not full collection or playback/browser acceptance.
+
 # Checks
+
+`test_machine.py` exercises macOS sampling, child identity and job accounting
+with multi-PID ps forbidden. It also checks CPU normalization, PID reuse and
+partial group readings. Run the model-load and maintenance-during-live simulations
+for the performance panel, real model loading and worker shutdown together.
+
+`test_gpu_client.py` checks the CPU recovery path with a failing Metal probe
+and checks that default device discovery stays untouched.
+`test_cellpose_device.py` checks the CPU recovery precision, its required probe
+and refusal on mismatch, and the ordinary reference precision. Use the
+`identity` and `cells-clicks` scenarios for worker timing and results.
+
+`test_frames.py` checks that local camera operations never query system proxy
+settings. Its remote control case exercises proxy discovery without sending data.
+
+`test_threads.py` checks that the macOS frame executor sets the OpenCV preference
+on its own worker before analysis and honors the opt-in to driver discovery.
+Use the simulated restart and motion scenarios to verify actual frame delivery.
+
+Catalog notice snapshot regressions reproduce an update-card filesystem read through
+the real display projection. Real synthetic channel histories check changed/missing
+notices, exact manifest/profile separation, and live execution refusal even inside
+an older display scope. These are functional checks; simulated model latency remains
+a separate qualification with unchanged thresholds.
+
+`test_vcc_packaging.py` checks independent raw-count/axis/group/resource refusals,
+bounded HDF5 input and package inspection, and separate runtime discovery. Its
+optional pinned-runtime roundtrip invokes real official prep on synthetic final
+dimensions with only one stored value per cell. This produces and independently
+checks a `.vcc`; it is not a candidate, realistic-density resource measurement,
+confined-provider qualification, submission or organizer acceptance.
+
+`test_count_output_space.py` checks the 32-bit sparse-index transition and refuses
+the former disk envelope before prediction or count assembly. Its large dimensions
+use synthetic metadata and empty sparse inputs, not full-density computation;
+passing does not qualify full-shape memory, disk use or packaging time.
+
+`test_matrix_execution.py` uses synthetic provider transport over real workflow
+attempts and FileIntake to test original-job recovery, lost replies, cancellation,
+reserved allowance, local-only/disk refusal and bounded explicit worker resources.
+It also qualifies exact-generation recovery after active-profile changes and
+revocation, separate startup recovery transports, and retained reservations after
+removing a Project from admission. Unreadable ownership refuses new execution.
+It does not establish live cloud execution, Linux environment compatibility,
+predictive quality or submission acceptance.
+
+Fixed-admission scoped-client tests use synthetic door responses and the real MCP
+SDK to check exact input/key allowances, startup immutability, lost-reply recovery
+across fresh clients, invalid configuration and no execution under an empty
+allowance. Existing server idempotency still owns actual run deduplication. These
+checks do not establish token/time limits, real agent use or scientific quality.
+
+`test_bounded_matrix_rows.py` and projection regressions exercise wide synthetic
+CSR inputs under the unchanged allocation allowance, exact row/value preservation,
+empty rows, cancellation and an individually oversized row. These are bounded
+reader checks, not full-size research, runtime confinement or predictive quality.
+
+`test_sim_calendar.py` checks the session simulation's next local midnight across
+ordinary dates, year rollover, and whole/half-hour daylight-saving transitions.
+It also compares displayed loss clocks to nearby observed instants without
+re-parsing ambiguous local times; the three-second tolerance is unchanged.
+It qualifies clock injection, not actual session retention; the real session
+simulation still checks unchanged Project, outlines and the next recorded day.
+
+`test_scoped_agent_research.py` checks the optional Project client's frozen workflow
+scope over synthetic door records: exact pins and inputs, fresh-client recovery
+from the original Study, no replay, original attribution, revocation, stop intent
+and evidence-linked claims. The actual MCP SDK is exercised when installed. This
+is not worker confinement, real computation or blind scientific quality evidence.
+
+`test_scoped_agent_client.py` uses synthetic transport and subprocesses to check
+Project-bound reads, exact references, default refusals, bounded complete replies
+and unchanged operation/request identities. `test_scoped_agent_mcp.py` uses the
+official optional MCP SDK over that synthetic door (CI installs all groups).
+Neither qualifies an external model, Keychain connection or blind scientific run.
+
+`test_matrix_annotation_counts.py` qualifies exact full-column annotation counts
+on synthetic files, missing versus empty labels, unused categories, refusal bounds
+and cancellation. It does not establish biological group identity, actual agent
+use or real-data split quality.
+
+`test_cell_evaluation_space.py` checks opt-in full-context median/log1p views,
+exact control attachment, unchanged raw input hashes, explicit configuration,
+ambiguity/cancellation and unchanged memory admission on synthetic data. These
+checks are not historical metric parity, full-size qualification or prediction
+quality. Tests requiring the separately prepared evaluator report a skip if absent.
+
+`test_project_operation_storage` uses synthetic work through real operation stores
+and Project folders: admission-before-work, relocation to a new host, attribution,
+unchanged read-only receipts, duplicate-history refusal, no replay and uncertain
+sync retries retaining one admission ID. It imports no credentials or grants. These
+tests do not establish full Project collection, real connected-agent restoration or
+read-only application UX.
+
+`test_project_folder_commands` qualifies the owner folder inspector against the
+shared connector storage projection: captured-generation reads, missing-location
+refusal and host-resolved Finder targets. `project-folder.test.ts` covers stale
+responses and retry rendering with a synthetic DOM. These do not certify complete
+collection, a real Finder action or portable restoration.
+`test_project_launch` also exercises explicit known-folder relocation recovery,
+including unknown origins, conflicting legacy owners, active writers, unchanged
+accepted journal bytes and ordinary server argument/environment entrances.
+
+`test_project_record_dependencies.py` uses synthetic inputs with real accepted
+Studies, workflows and revision stores. It checks historical links, digest/missing
+failures, external-owner non-access, prose exclusion and bounded cancellation.
+This qualifies a declared-record preflight, not complete collection or browser use.
+
+`test_project_snapshot_integrity.py` uses synthetic accepted records and actual
+copy admission to reject damaged historical revisions, missing/changed file chunks,
+and a recomputed outer seal over corrupt evidence. These are integrity checks,
+not complete collection or real Project portability evidence.
+
+`test_project_server_routing.py` runs the ordinary FastAPI server and lifespan in
+separate processes, with synthetic consent and text. Studio creates the Project;
+the connector contributes copied evidence and a Study. Shutdown, folder move or explicit snapshot restoration, and
+restart retain the exact documents and shared inventory after original deletion.
+No public portable-mode switch, real browser/client, model, microscopy decoder or
+complete dependency collection is qualified by this test.
+The child probe emits lifecycle checkpoints and a thread traceback before the
+unchanged 60-second hang limit. These diagnose a timeout, not a performance pass.
+
+`test_project_record_collection.py` retains a synthetic shared Record folder through
+real immutable intake and reads it after deleting the synthetic original and moving
+the Project. It checks unchanged warnings/cross-Project records, mutable source hard
+links, missing parts, changed files/folders, cancellation, disk admission and event-loop
+refusal. This qualifies storage only: no owner inclusion UI, media decoder, actual
+recording, complete Project dependency closure or live App activation is implied.
+
+`test_project_media.py` copies synthetic media through actual immutable intake,
+moves its owning Project, deletes the original, and reads the exact retained bytes.
+It checks changed/replaced originals, cancellation, writer exclusion, origin/digest
+refusal, Record-part refusal and shared inventory meaning. It does not qualify a
+decoder, full Library history, Record collection or ordinary media playback.
+
+Folder-copy completion tests inject final sync/removal failures and reopen the
+destination independently. Incomplete markers survive and original data remains;
+successful publication performs no post-completion storage verification that could
+report failure after making the copy visible. These are isolated storage checks.
+
+`test_project_table_routing.py` uses synthetic measurements through real table
+publication, journal revisions and analysis. It checks relocated historical
+snapshots, read-only access by a second host, closed/missing/replaced destinations
+and redirected-folder refusal. Ordinary UI, complete dependency collection and
+live App portability remain separate acceptance gates.
+
+`test_scientific_text.py` checks literal pages, exact ownership, bounds, damaged chunks,
+empty files and unchanged accepted records through real HTTP/storage with synthetic
+payloads. Studio text-preview tests check literal markup, pagination, mismatched
+responses and same-range retries. These do not qualify a scientific reader or an
+ordinary browser; actual retained-document inspection is recorded separately.
 
 `scientific_pick_units_probe.py` runs with a prepared integration's Python and `PYTHONPATH=services`.
 It uses real napari ViewerModel/Labels without Qt, a canvas, GPU or worker: the retained MT6 mixed-unit
@@ -80,7 +240,20 @@ with cancellation and a failed send. Another live endpoint must retain its held 
 disconnect must clear it. These deterministic lifecycle probes complement the two-Studio TestClient
 case; they do not establish the cause of an earlier uninstrumented CI failure or installed-app acceptance.
 
-The `model-load` scenario retains its existing per-phase frame headers/receipt times, raw click times,
+Owned non-cloud simulations isolate provider environment keys, file/Keychain lookup and
+research extensions in both child processes. Explicit cloud scenarios require `--cloud`;
+`--attach` cannot isolate an externally managed stack. Steady-state timing admission
+waits for actual default-model residency before seeding outlines, then a fresh follower
+step after the final seed reply when requested, with a bounded timeout that fails. It never waits for a favorable latency sample.
+Preparation is recorded separately from the unchanged cold/load timing phases.
+Cells-clicks uses the same default-residency and fresh-follower boundaries before
+its existing cells RPC; all measured clicks and exact-RPC overlap checks remain.
+Following tests retain chronological click round trips and optional existing worker
+diagnostics after measurement; slow samples remain failures.
+`test_sim_admission.py` covers synthetic credential isolation and readiness refusals;
+those tests are not model-performance evidence.
+
+The `model-load` scenario samples the selected model during the existing switch interval and records `healthDuringSwitch` in place of a redundant end poll. It retains the per-phase frame headers/receipt times, raw click times,
 before/after bridge counts and orchestrator health samples in `Outcome.observations`, including failed gates.
 These expose source sequence gaps, skipped/reconnect counters and analysis tails without extra polling,
 JPEG retention or changed workloads/thresholds. They do not identify internal analysis substep cost or
@@ -238,6 +411,10 @@ The production worker's thread guard is unchanged and native tests do not use
 this fixture. Synthetic catalog suppliers must declare real input ports when
 testing cards, including each active generation's own input contract.
 
+When a matrix row starts research, wait for the stand-in worker to receive the matching attempt's
+spawn request or the attempt to end. Chat admission can return before the worker is ready. The row
+still fails if dispatch never happened or named the wrong model.
+
 The capability matrix (`services/tests/test_capability_matrix.py`, the user's Q13 and Q20) runs every capability of
 `contract/capabilities.json`, by every actor that can ask for it (chat through `Brain.turn`, the voice's hand-off through
 the spoken-request handling, a researcher through its hands' `run`), with every model option of its roles, through the
@@ -262,6 +439,17 @@ frozen hash of the cases and scoring, `--report` for the table (`docs/bench/acti
 request is answered are chosen there. The maintainers' live cases are their own words and pictures from live
 sessions, kept privately: the run takes `live_cases.json` beside `run.py` (ignored by Git) or `--cases FILE`, and
 without either says so and skips.
+The voice journeys bench (`services/bench/voice_journeys/`, `docs/bench/voice-journeys.md`) measures the live
+partner against its acceptance standard for both voices (GPT-Live and the one brain, hold or open): one command
+(`bench.voice_journeys.run`) reserves the worst case in the budget, starts an isolated second stack, plays a plan's
+recorded words in a real Chromium N times and writes `result.json` and a pass/FAIL scoreboard; `compare` puts the two
+voices side by side; `acoustic` replays through the speakers into the microphone. Its scoring and runner are in the
+Python tests with synthetic event logs that pass and fail each line (`test_voice_journeys_standard.py`,
+`test_voice_journeys_run.py`); the paid runs are the coordinator's.
+Keep each journal line ID in the window where it began. For a planned interruption
+the last visible caption before the cut supplies any missing words. Page audio remains
+the independent measure of stopping and resuming. The manual local speaker and
+microphone check in `docs/bench/voice-journeys.md` stays outside the automated gate.
 
 The testing reference for the end of an effort is the maintainers' Human Interaction Testing Playbook, kept
 privately. In short: agents test as the user does, the live app by voice and typing in the user's casual wording,
@@ -269,6 +457,8 @@ comparing at each step what was asked, what the workspace shows and what the rec
 retesting. It is a tester's document: never put it into the app's prompts. When and how: the partner plan's "The end
 of the effort" (`docs/design/2026-10-07-the-partner.md`).
 The user's live cases of 2026-10-07 are crucial acceptance cases there (the partner plan's §5 lists them).
+The Part 2.5 journey (`docs/testing/part-2.5-journey.md`) is the public form of that check for one Project across
+voice, the manual UI, a researcher and a connected agent; its cases from the 2026-10-28 session are on the benches.
 
 Isolated-profile browser checks (`tests/scientific_browser.py`) build the production Studio from the tree when its
 build is stale, start the real orchestrator on a fresh home (own assets, empty keys file, no camera, no keychain,
@@ -571,3 +761,335 @@ transport/snapshot are inert; it claims no researcher/model or ordinary-UI accep
 `test_comparison_datatables.py` uses synthetic population metadata/rows with real workspace journals and table
 publication to check exact comparison selection, Method values, warning/reopen and stale/foreign/input/method
 refusals. It does not establish an actual A/B/C UI workflow or scientific independence.
+
+`test_workflows.py` covers synthetic exact references with real Project storage, frozen definitions, sequential batches, named inputs, actor continuation, review/correction, uncertain recovery and shared HTTP/researcher admission. `test_workflow_entrances.py` runs one saved definition on one retained input from the brain's `workflow` tool, the studio's command route, a researcher's hands and the door's Study operation, through the real steps, and checks the same definition, input and result in the one history (and asserts the gap that a studio-saved workflow is not reachable from the door). The capability matrix and voice/chat parity checks discover the actual catalog descriptors and save a frozen definition through the shared registry, with scripted provider transport; those rows execute no scientific model. Managed report execution is explicitly unavailable in standalone core; private provider-deadline qualification remains in its service repository. Workflow Studio tests use synthetic forms/transport. None establishes actual external-agent interoperability, full-size fitting, packaged UI or biological accuracy.
+
+`test_study_workflows.py`, `test_study_door.py` and `test_study_local_researcher.py` cover retained
+Study/operation identities, lost admission without replay, stop/restart observation, exact evidence,
+connection attribution, Project-switch refusal, original-attempt accounting and late usage receipts.
+Local harness tests use synthetic manager receipts and do not call a model provider. Workflow tests
+include actual tiny numerical computation where the pinned scientific runtime is prepared; that
+is distinct from official benchmark scoring, full-size matrices, biological accuracy, browser use,
+two actual agent families and the hosted runtime assembled from its accepted core pin.
+
+`test_matrix_research_capabilities.py`, `test_matrix_capability_retention.py` and
+`test_cell_evaluation_capability.py` use tiny synthetic matrices and actual retained files.
+Numerical tests use optional installed AnnData/upstream evaluation libraries or explicitly
+skip their unavailable cases. Default retention tests substitute only runtime admission;
+`HOOKE_MATRIX_TEST_CATALOG` selects an actually prepared isolated catalog and its confined
+interpreter instead. Neither establishes full-size inference, biological accuracy, sealed
+labels, actual agent reasoning or competition acceptance. See
+`docs/architecture/scientific-matrices.md` for the scientific and execution boundaries.
+`test_aggregate_profiles.py` checks weighted-mean equivalence to explicit cells,
+normalization independent of selected output genes, explicit coverage, legacy
+categorical axes, merge compatibility and a prepared-runtime confined operation chain.
+The evaluator tests refuse malformed sparse pointer layouts and oversized categorical
+or string metadata before upstream decoding. These are synthetic fixtures, not source
+data conversion or a biological validation result.
+
+`test_matrix_projection.py` uses synthetic dense/CSR sources to check exact reordered
+counts, cell/gene identities, multi-chunk assembly, identity-keyed sampling, ignored
+auxiliary arrays and explicit resource/metadata/count refusals. Its opt-in prepared
+catalog test runs the confined worker and retains both exact inputs with idempotent
+retry. This does not qualify full-size reference preparation or biological accuracy.
+
+Workspace arrangement geometry checks inject only the server observation clock;
+separate before/after-deadline tests preserve confirmation policy. Scientific stack
+cleanup tests replace their module clock, never the shared Python time module, so
+unrelated writer threads keep their own clocks. Reservation tests exercise queued
+ownership and cancellation without asserting scheduling speed.
+
+`test_agent_transport.py` compiles the shared Swift transport and exercises real
+loopback HTTP servers with synthetic credentials: redirects never reach another
+endpoint in either JSON or streamed-download mode, and direct responses still work.
+This is transport qualification, not real Keychain access or a connected-agent journey.
+
+`test_matrix_assembly.py` checks tiny AnnData count assembly, unchanged sources, exact identities/values and
+annotation/precision/resource refusals. `test_count_effect_conversion.py` uses analytical compositions to check
+pseudocount inversion, normalization subsets, explicit negative projection and legacy interpretation. The optional
+prepared-runtime retention probe runs the actual confined concatenation operation with synthetic count inputs;
+none establishes full-shape packaging, generator distribution quality or competition performance.
+
+`test_project_evidence_routing.py` uses real journals and synthetic image/mask bytes.
+It checks immutable population saves through correction/link, relocation, inactive
+Project reading, origin/digest refusal, closed/replaced storage, second-host writer
+exclusion and failed directory syncing. It does not qualify a real segmentation
+model, Library collection or complete live Project portability.
+
+`test_project_tracks_routing.py` checks real track publication/reopen using synthetic
+points and images, including relocation, prior saves, inactive-Project previews,
+writer ownership, corrupt archives and workspace completion recovery. It shares the
+population evidence resolver; full microscopy collection is a separate gate.
+
+`test_project_bookmark_routing.py` exercises real isolated Project journals with synthetic camera images: relocation, inactive-Project reads, delayed capture across a switch, second-host refusal, changed media and interrupted publication. These are persistence tests, not live-camera or complete collection qualification.
+
+`test_project_snapshot_routing.py` uses synthetic camera bytes through the real tool, journal and index. It checks owner capture, clean/annotated retention, relocation, second-host reads, interrupted publication and changed folders/bytes. It does not qualify Library collection or a live microscopy experiment.
+
+`test_project_volume_routing.py` uses isolated real journals and job execution with a synthetic registration adapter. It covers relocation, copied-source independence, metadata history, owner changes, writer refusal and restart without replay. It is not brain-registration accuracy or ordinary UI qualification.
+The loop-stall regression holds its deliberate real event-loop block until the monitor has captured its stack, then awaits actual log delivery under HANG_S. Production thresholds and monitor behavior are unchanged; synthetic timing fixtures do not establish live p95.
+
+`test_project_identity_routing.py` uses synthetic observations with real Project journals and identity replay. It covers move/reopen, merged-ID retention, independent writer refusal, replaced storage and interrupted tails. It is storage evidence, not biological identity accuracy or live portability acceptance.
+
+`test_project_media_history.py` uses real Library edits and immutable file intake
+with synthetic pixels. It checks retained calibration revisions, unrelated-item
+exclusion, stable retries, change-during-copy refusal and bounded history recovery.
+It does not qualify playback, live capture or complete Project collection.
+
+`test_project_research_storage.py` uses real journals and files with synthetic
+researcher records: moved-folder readback, retained prior interpretations, output
+and transcript paths, interrupted read-only recovery, conflicting identities,
+writer exclusion, replaced storage and durable failed-publication markers. These
+checks do not run a provider or certify complete dependency collection. Legacy
+research lifecycle checks remain required alongside the adapter tests.
+Snapshot publication failure probes retain the pending marker after complete output bytes, directory-sync failures and failed acceptance. A fresh host refuses the uncertain result and preserves it on retry; no process-local fallback is needed. These are synthetic payloads through real storage, not complete Project restoration.
+
+Study evidence regressions exercise multiple retained workflow runs through one inventory read, then change original control and confirm the next read reflects it without replay. Unreadable receipt and foreign-Project checks remain explicit. These controlled execution/storage tests do not establish production latency or scientific quality.
+
+Project-folder copy bounds each stream to its captured byte count plus a one-byte growth probe, and refuses excessive directory depth before destination admission. Growth regressions assert bounded reads/output; copy failure keeps the ordinary incomplete marker.
+
+`test_project_app_routing.py` uses a real App and connector HTTP services with synthetic
+confirmed connections. It creates a separate folder, imports copied bytes, creates a
+Study, stops the host, relocates the folder and reopens the same exact research. It
+checks startup failure and a real delayed evidence save at shutdown: a second
+process cannot acquire the writer until the stopped host process actually exits. No real client confirmation, ordinary UI
+session switch, provider, media decoder or complete collection is implied.
+
+`test_project_storage_status` exercises real isolated journals/locations and
+synthetic-consent door requests. It covers missing/mismatched owners, no writer
+acquisition, shared contract validation, discovery/default-deny and unrelated
+Project refusal. These are not live hosted storage or complete collection proofs.
+
+`test_project_owned_snapshot` uses real isolated journals and synthetic workflow
+observations to check copying under the existing host lease, continued writer
+exclusion, concurrent bundle publication exclusion, pending transaction refusal,
+source-change/shutdown refusal and unchanged historical running state.
+It is folder-byte evidence, not complete collection, live execution or UI proof.
+
+Project material parity checks include a fresh Study with no findings: the owner,
+a synthetically granted reader and the resource index expose the same assignment
+metadata and exact revision. This is contract/storage evidence, distinct from
+actual client reconnection and browser inspection of a populated Project.
+
+`test_project_identity_lifecycle.py` uses actual isolated Project journals with
+synthetic identities and worker barriers. It checks asynchronous opening, stale
+read suppression, retained writes across UI switches, cancellation serialization,
+uncertain-history refusal and shutdown admission. This is storage/lifecycle
+evidence, not actual microscopy tracking or full portable UI qualification.
+
+`test_project_media_decoder.py` decodes synthetic retained pixels with real Pillow
+after removing the original and relocating the Project. It checks origin collisions,
+ambiguous historical Library IDs, disk/allowance/cancellation refusals and cleanup.
+This is actual decoder evidence on synthetic input, not browser playback, recording
+seek qualification or a complete mixed-Project restoration claim.
+
+The mixed `test_project_server_routing.py` case combines ordinary connector imports
+and Studies with synthetic microscopy accepted/corrected through real evidence
+services, retained media decoded by Pillow, conversation lines, note revisions and
+saved workspace layout. After host exit, it snapshots, relocates, restarts the full
+server and compares retained evidence. A new resume notice is expected; historical
+conversation lines remain identical. It does not certify live playback or complete
+dependency collection. The delayed image-inspection regression waits for actual
+worker admission after the inline response; scheduler speed is not a prerequisite
+for the late-answer contract.
+
+Project material tests use synthetic inspection receipts to qualify exact-reference joins, historical pins, conflicting reports and UI/agent contract parity. They do not establish a matrix computation; real connector/worker and browser evidence is recorded separately.
+
+Retained media tests distinguish synthetic PNG/transport bytes through actual HTTP/storage from renderer fixtures and real browser codec qualification. Mixed server relocation also reads original image pixels through the media HTTP route after restart. No live camera or full Project collection is established by those tests.
+
+`test_project_dependency_access.py` checks the shared inspection contract, exact
+basis preservation, concurrent revision refusal and door discovery/default-deny,
+request retry and grant revocation. Inputs and consent are synthetic, with actual
+accepted stores and door operation transport; this does not qualify a live agent,
+complete collection or public portable-folder UX.
+
+Source inspection through `project.dependencies` reads the captured Project's
+journal and historical retained media bindings. Synthetic-consent door checks
+cover shared schema, unchanged visible Project, cancellation and bounded owner
+reads. This is inclusion preflight, not a complete collection certificate.
+
+`test_project_stage_media.py` exercises actual App/journal/retained-file paths with
+synthetic pixels and a stand-in bridge transport. It checks exact source reopening
+after relocation and original deletion, frozen scientific reads after decoder-cache
+cleanup, overlay revision identity, legacy Library mutation refusals, uncertain
+bridge replacement and repeated cancellation. It is not live camera, actual bridge
+playback, browser or complete collection qualification.
+
+`test_project_source_intake.py` uses real App/Library/storage over synthetic pixels. It verifies copy-before-selection, retry after original deletion, captured Project/actor during switching and cancellation without a source binding. Studio source-intake tests cover deferred navigation and reopened-Project races; they are not actual browser or camera evidence.
+
+`test_workspace_layout_schema7.py` checks exact retained-media references through real journal save/reopen, foreign and malformed refusal, and explicit refusal to downgrade a newer layout. Source-intake/browser-model regressions include late response ordering, lost-reply keys, later-source preservation and distinct Tabs for distinct retained revisions. These remain synthetic UI/storage tests until the isolated mixed-media browser journey passes.
+
+`test_project_launch.py` checks the normal server entry point's explicit operator
+selection using an isolated profile and transport stand-in. It verifies folder-backed
+creation, no implicit activation, refusal to forget a registered profile, and invalid
+parent refusal without overwriting files. It does not replace the actual browser and
+supported-connector qualification or establish complete collection.
+
+`test_project_native_integrity.py` verifies synthetic microscope saves through real
+journals, evidence readers and folder-copy admission. Historical manifest/file
+damage refuses even with a recomputed outer seal. This is retained-byte integrity,
+not biological accuracy, complete collection or an actual browser proof.
+
+`test_project_export.py` exercises shared preparation and tracked folder exports through
+real isolated stores/door transport with synthetic consent. It checks contributor
+authority, explicit partial scope, retries, navigation, cancellation ownership,
+linked destinations and disk refusal. `project-export.test.ts` checks the matching
+UI lifecycle with synthetic transport. Neither establishes complete collection,
+real connected-agent export or browser quality; record those separately.
+
+`test_project_owner_open` checks explicit owner startup on retained synthetic folders,
+accepted-history integrity, handle/permission collisions, writer refusal, snapshot
+immutability and no imported grants. Server-main argument/environment tests use a
+transport stand-in: they do not qualify the native chooser or full read-only UI.
+
+`test_project_historical_attribution` copies, restores and renames a synthetic Project through real immutable intake, then reads its shared resource maker with an empty host label cache. It checks preserved exact revisions/actor/label, host-cache isolation and legacy fallback. This is storage/index proof; actual portable browser authorship is recorded separately.
+
+# Retained researcher integrity
+
+Maintenance display regressions exercise the real update-warning path with an old selected generation and a newer
+candidate, refusing synchronous maintenance-file stats after collection. Isolated records check refreshed/deleted
+observations, profile separation and live mutations inside a stale display scope. These are synthetic disk/lifecycle
+checks; full model-load latency is qualified separately with unchanged thresholds.
+
+`test_prediction_panel` validates explicit per-target counts and refuses ambiguous labels/counts. Synthetic
+AnnData emission checks actual per-context output rows, sparse whole counts and unchanged cell prefixes when panel
+order, count and processing blocks change. It does not establish real-data prediction quality or full-size emission.
+
+`test_project_research_integrity.py` uses synthetic researcher output through real
+metadata publication and folder-copy verification. It checks archived bytes,
+finding digests, owner mismatch, incomplete publication, bounded cancellation and
+recomputed outer seals. This is storage evidence, not provider or complete-collection
+acceptance.
+
+Moved-folder resume regression reaches SessionStore.resume with its remembered
+location absent, checks an available fallback and offline listing, then explicitly
+relocates/reopens without shadow storage or replay. The red trace and actual
+isolated browser startup are recorded separately from synthetic checks.
+
+`matrix-inspect` depth-summary tests use tiny dense/sparse counts with uneven and zero depths. They distinguish the mean reciprocal from the reciprocal mean, preserve every observation, check chunk invariance and refuse count semantics for transformed inputs. Real research measurements remain separate evidence.
+
+
+`test_file_clone` exercises the native macOS clone on an isolated filesystem: replacing the source path cannot retarget its captured descriptor, and later writes/deletion remain independent. Unsupported-platform tests and injected native errors distinguish fallback from failed publication. Folder-copy tests preserve normal stream fallback, hashes and incomplete recovery; they do not certify complete collection.
+
+`test_project_numeric_integrity.py` uses synthetic measurements through actual table/derivative publication and Project snapshots. It checks superseded and current revisions, missing/changed values, relocated copies, resource/cancellation refusal and rejection of recomputed outer seals. This is retained-value integrity, not statistical accuracy or complete collection.
+
+`test_table_accepted_io.py` covers bounded refusal of FIFOs and root/descendant symlinks, replacement at open, mutation during reading and cancellation, preserving the accepted journal. These are isolated synthetic filesystem regressions.
+
+Data reader inspection-link regressions use synthetic retained sources: same-revision reports remain distinct, author/time labels require exact Project/revision/hash metadata, and opening keeps the original source and pinned report route. Actual populated browser evidence is separate.
+
+Execution-locator dependency tests preserve original workflow records while reporting their observed current revision. Later progress changes a new review, not an earlier receipt; missing or external locators cannot borrow another observed revision. These fixture tests do not certify complete collection.
+
+Working-copy restoration tests use actual isolated Project stores and immutable snapshots with synthetic material. They verify preserved identity/history, pinned export manifests, no access/registry import, stale ownership, cancellation/disk failures and same-key admission. These do not establish native chooser or complete dependency collection.
+
+test_project_record_inclusion covers owner scope confirmation, hashed shared Record membership, changed identity/bytes and symlink/path refusal, exact retained references, request retries and Project switching using real stores with synthetic capture bytes. project-record-inclusion.test.ts checks review-before-admission and lost-reply/status recovery in the synthetic DOM. Actual recording/browser and full dependency collection remain separate evidence gates.
+
+Material overview regressions distinguish bounded synthetic previews, exact-reference projection, and real connected-agent/browser evidence. Material-question tests cover changed revisions, foreign Projects and lost-reply identity. The manual capability test exercises both standalone and Study-linked admission against the same workflow/output stores.
+
+Owned simulations also use a fresh catalog containing independent copies of the
+bundled models' available published weights and verification/device cache records.
+On macOS these are APFS clones. Source symlinks are refused; personal entries and
+channel catalogs are excluded. Missing weights remain missing and the production
+pinned legacy-cache resolver remains available. Prepared Python environments and
+tools are reused at their installed paths, including ordinary interpreter/dependency
+cache writes; this isolates saved scientific state, not the whole filesystem.
+No new model installation or provider request is made by this preparation.
+`test_sim_catalog.py` uses synthetic files to check these boundaries; it does not
+qualify model performance.
+
+Compact projection-label regressions use a synthetic 100,000-row annotation axis,
+modern/legacy categories, nullable and plain strings. They preserve selected Unicode
+labels and enforce missing/oversized/allocation refusals. Passing these tests is not
+evidence of successful full-size public-source projection; that remains a connector
+workflow qualification with its own retained attempt.
+
+Control-only projection fixtures retain exact selected count values and cell identities
+and refuse hidden perturbation mappings or an empty gene axis. They qualify explicit
+conditioning-input preparation, not a reduced evaluation panel or count-generator quality.
+
+The steady-state media-load scenario qualifies its source window before measuring:
+models are resident, the recording is explicitly positioned away from its loop,
+and the observed source/clock frame leaves at least 30 seconds. The existing 6-second
+baseline, 8-second media workload and all latency/cadence limits are unchanged.
+Crossing the recording boundary still fails; no slow sample is retried or removed.
+This separates media contention from the finite simulated recording's decoder-loop
+pause. The loop pause is not repaired or qualified as live hardware behavior.
+`test_media_timing_window.py` covers synthetic source admission and refusal; actual
+near-end/safe-position probes and full-sequence results are separate evidence.
+
+`test_matrix_projection.py` also checks version-2 complementary observation partitions: disjoint/full membership, exact counts and source identities, source-order/expression independence, bounded partition schema, sampling within a fold, explicit exclusions and refusal of empty declared groups. These are synthetic partition mechanics, not evidence of a sealed holdout or scientific validation.
+
+Scope process-wide filesystem mocks to the operation under test so pytest can clean up temporary trees. Wait for the original query-answer journal entry before checking its receipt contents. Closing a provider ticket can precede logging.
+
+The repository CLI tests require one start invocation to link before local analysis, pin the Project, keep retry keys independent and avoid reading unnamed checkout files.
+
+Research coordination regressions use synthetic inputs with real immutable stores and authenticated HTTP: concurrent claims, stale plans, dependencies, expiry, contributor/read/revocation boundaries, experiment allowance and cross-contributor operation reuse. Studio initiation tests use a synthetic DOM for draft/review safeguards. These are not actual agent continuation, browser quality or a budget-qualified scientific comparison.
+
+`test_agent_approved_diagnostic.py` checks imported diagnostic discovery, explicit
+approval, fresh readiness, queue-time changes and trusted generation propagation
+with synthetic boundaries. `test_own_comparison.py` verifies acceptance against the
+actual retained comparison records. Neither substitutes for private-package proof,
+actual UI activation or a genuine named connector run.
+
+Research-navigation regressions cover exact-revision page reuse, preserved work tabs, owner-only review/recovery, collaboration counts and lost-reply reconciliation through real isolated stores. These are synthetic lifecycle checks; actual Project/browser/connector evidence is retained separately.
+
+`test_development_protocol.py` checks declared context/target separation against
+synthetic prepared effects, signed-effect normalization, complete panels, and the
+missing-target zero-prior failure without rejecting measured zero effects. Its
+six-metric ranking oracles cover directions, midranks, equal context weights,
+simplicity ties, missing/nonfinite measurements and mismatched reference hashes.
+The optional upstream-catalog check requires cell-eval2 0.20.0. These tests do not
+qualify a biological fold, fit resources, full-panel scoring or a real decision.
+
+`test_development_bundle.py` checks joint two-to-six-candidate midranks, fixed-set
+identity, simplicity ties, exact report hashes, duplicate/extra ZIP members,
+duplicate JSON keys and bounded reads. Synthetic raw metric rows retain legitimate
+null/omitted reference support, including derived numerator/denominator counts;
+unexplained candidate support differences refuse. No test result is a contest
+metric, real fold qualification or proof of a winning candidate.
+
+Comparison-display regressions prohibit synchronous marker stats in the model-card path,
+preserve live execution approval during a stale display scope, and check changed generations,
+profiles, removal and recollection. Follow-clicks simulation sends each candidate's coordinates
+with that candidate's observed frame and records refusals. Synthetic moving-frame tests protect
+that pairing and preserve slow samples; real model latency remains a separate measured gate.
+
+Tests that script the worker and require optional micro-sam availability declare the microsam_ready fixture. It replaces only the installation probe in those tests. Missing-environment and execution tests retain their own setup.
+
+### Interaction regression checks
+
+Run `make test-interactions` for both sides of a request.
+`test_studio_processes.py` checks that restarting the dev server leaves Vitest
+and Vite builds running in the same checkout.
+
+Actual availability and real model execution are separate checks.
+
+The [live and research audit](../../docs/architecture/live-research-audit.md) lists
+the focused commands for voice approvals, replay during snapshot capture, Study
+reservations, tab adoption and draft recovery. Synthetic DOM checks exercise event
+order. The offline research sim uses a scripted worker. Neither verifies live speech,
+hardware performance, external agents or paid execution.
+
+## Live regression checks
+
+Use `make test-interactions` to exercise the provider event fixtures,
+the playback gate, proposal and request ownership, and recovery. The
+`live-recovery` voice journey uses generated speech and the bundled nuclei sample.
+It involves real providers and a Quick researcher, requires an authorized budget,
+and is separate from the offline gate. Confirm the saved researcher after reopening
+as well as the interruption timing and screen receipts. An interrupted worker's
+resume is tested separately with a synthetic worker.
+
+For the simulated restart, wait for a fresh frame with candidate positions before
+issuing any click. For a blind comparison keep the first visible contour from each
+worker and measure it on the original click frame. A faster worker can already be
+following the slide by the time a cold model returns. Preserve every later sample,
+the original latency limits and the scenario logs. A contended measurement is
+reported separately when rerunning in isolation. If another checkout owns the
+default ports, pass SIM_BRIDGE_PORT and SIM_ORCH_PORT to make check or make
+sim-test. These only select the private listeners. Other GPU workloads still
+affect the timings.
+
+Keep tests/test_live_experience.py in make test-interactions. The offline
+browser journey, camera walkthrough, scheduling comparison and paid
+live-multitask plan are described in docs/bench/voice-journeys.md. Run
+timing gates separately from the simulation. The journey scorer requires
+a usable preview even if the starting baseline was already slow.

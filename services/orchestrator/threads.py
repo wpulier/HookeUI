@@ -18,10 +18,10 @@ MICROMIND_ORCH_CV_THREADS and MICROMIND_FRAME_QOS override them (the measurement
 Measured 2026-10-11 (sim `model-load`'s phases, quiet and under one and three busy processes per core): no cap
 and no scheduling class helped. Under one per core every setting gave 30 fps and frame analysis p50 19-21 ms; under
 three, 17-18 fps and p50 29-37 ms for all but one OpenCV thread, which was worse (14.8 fps, p50 57 ms) and slower
-when quiet (13 ms against 10). So both stay off (OpenCV's default, the threads as they start): kept as settings so
-the live app can be measured with them if its stall comes back. The frame analysis needs no other priority: under
-three busy processes per core it stayed about 30 ms at p50 while the frame rate fell, so the analysis thread is not
-what limits the view there.
+when quiet (13 ms against 10). OpenCV keeps its default. Both settings remain overridable so
+the live app can be measured with them if its stall comes back. Under three busy processes per core analysis
+stayed about 30 ms at p50 while the frame rate fell. The December live path requests interactive scheduling
+for the frame and click threads together. The earlier CPU-only comparison did not cover concurrent MPS work.
 """
 from __future__ import annotations
 
@@ -30,7 +30,9 @@ import os
 import sys
 
 CV_THREADS: int | None = None  # None: OpenCV's own default (one per core)
-FRAME_QOS = ""
+# The camera and click worker are latency-sensitive. Keep background analysis
+# and follow workers at their existing scheduling class.
+FRAME_QOS = "interactive" if sys.platform == "darwin" else ""
 QOS = {"interactive": 0x21, "initiated": 0x19, "default": 0x15}  # <sys/qos.h>
 
 
@@ -72,3 +74,15 @@ def raise_this_thread() -> str:
         return how if libc.pthread_set_qos_class_self_np(ctypes.c_uint(QOS[how]), ctypes.c_int(0)) == 0 else ""
     except (OSError, AttributeError):
         return ""
+
+
+def init_frame_analysis() -> None:
+    """Set up only the executor that analyses live frames, before the first ORB descriptor."""
+    raise_this_thread()
+    if sys.platform == "darwin" and os.environ.get("MICROMIND_FRAME_OPENCL", "").strip().lower() != "auto":
+        # ORB can probe OpenCL even for CPU-backed NumPy input. A stalled
+        # driver then holds the only analysis slot forever on frame one.
+        # OpenCV stores this flag per thread. Leave other pools and MPS alone.
+        import cv2
+
+        cv2.ocl.setUseOpenCL(False)

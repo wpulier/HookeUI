@@ -13,10 +13,12 @@ other files.
   - the scale's calibrations, datasets and recordings.
 - **It reads each store where it is,** and never copies it.
 - **Every reader reads it the same way:**
-  - the brain, through the `resources` tool (`what data do we have?` gets the summary; `id=` gets one entry in full);
+  - the brain, through the `resources` tool (`what data do we have?` gets the Project's one view, below; `id=` gets one
+    entry in full);
   - researchers, through their read-only `session` tool, at `/for-researchers/api/resources…` (`server.main` sets
     `ResearchManager.resources_url` to it): the same entries as they read before ticket 66, with no Data fields, and a
-    researcher's sources, tables, charts and other work only when it asks for that kind;
+    researcher's sources, tables, charts and other work only when it asks for that kind. Its `summary` also carries
+    `project`: the first 12 data items, the researchers and the Studies of the one view;
   - the studio and programs, through `GET /api/resources`, `/summary`, `/{id}`, `/{id}/picture` and `/{id}/masks.npz`.
   - Made in this session's cards, through `/{id}/thumbnail` (`orchestrator/thumbnails.py`): every product's small picture,
     made from what it keeps (cell outlines on their captured view with the cells drawn, motion with its tracks, a
@@ -24,6 +26,68 @@ other files.
     time on a background-priority thread (ffmpeg as a background process), kept in memory only by the version the
     studio asks for; none (the kind's icon) when there is nothing to make one from. A source's (a Record video, a
     snapshot, a clearer picture) is the library's, `GET /api/library/{id}/thumbnail`.
+- **The Project's one view: `project.state`** (`orchestrator/project_state.py`; its contract is
+  `contract/agent/project-state.schema.json`, `contract/AGENTS.md`). Project context lived in four places (the journal,
+  this index, the scientific ProjectStore with its Studies, the studio's own storage) and was read three ways; on
+  28 Oct the Assistant answered "only the original image, no measurements" beside a measurements table and three
+  researchers' findings, and called the running Researcher 3 cancelled. Every reader now shares one projection:
+  - **What it is:** a scoped, read-only projection of existing records, never a store. It reads this index (one pass:
+    `Index.one_pass`), the researchers (`Index.researchers_of`), each Study through `research/efforts.summary` (the read
+    under `Studies.list`, from the index's own scan of the ProjectStore; `Studies.read` is not used, as it can settle
+    receipts), the door's admission snapshots (in memory; the door's own reads are not listed as work), with linked workflow
+    status projected by the existing Study operation observer after a bounded off-loop batch read. Completed work
+    never remains merely admitted because its door receipt delegates execution. Reads neither settle Study state
+    nor replay work; read-only hosts retain the explicit execution-unobserved label, and unavailable workflow
+    histories say unavailable. The operation revision key includes the observed status. It also reads the saved Tab arrangement
+    (`workspace_layout`, read, never migrated) and the studio's latest report. Nothing is written and nothing is kept on
+    disk; it is never an instruction source.
+  - **What it carries:** the Project's identity (as `project.read` names it) and the revision of each source it was built
+    from; `observedAt` and a consistency statement (the reads are not atomic); its stage (`stage`: what it has on stage
+    and the specimen it last saw, from its journal's `on_stage` and subjects); data, newest first, each item with its
+    exact reference (kind, id, revision; a Project document's digest), category (table, measurement, outline layer,
+    import, researcher's findings, Study result, workflow result, analysis, note, other), source store and whether its
+    words are trusted, its maker (`resources.maker_of`, "not recorded" when the record cannot tell) and model; a page
+    of at most 50 with a cursor bound to the data's revisions only (the index's and the Studies', as this role reads
+    them): data that changed refuses an old cursor, so pages never mix two states, while a window opening or a
+    researcher's next step does not; researchers in one order, `project_state.ordered` (running first with its step, then finished, then
+    stopped, labelled "stopped before it finished; not running"; newest first in each); Studies; agents' operations;
+    the saved Tabs; the app's model choices (role -> model, from `options.Settings`, only for the Project open now:
+    never inferred for another); and the studio's state.
+  - **The studio's state** comes only from its latest report (`screen.latest`): the Tab open, the windows of this
+    Project and the one in front (`screen.frontmost`). With no studio reporting it is `unavailable` ("no-studio"),
+    never empty; a studio showing another Project, or a report that does not say which, is `unavailable` too, and the
+    other Project is never named. Its revision is what the report shows, never when it said so: the studio reports
+    again every few seconds unchanged, and that changes neither the cache nor a cursor.
+  - **Permissions first, then the cache:** the in-app Assistant, the studio and the app's researchers read as the owner
+    (`project_state.OWNER`); an outside agent reads by the door's registry (`door/projects.py`: creator or an explicit
+    grant), checked before anything is read. The cache is one entry per actor and Project, keyed on every source's
+    revision and the role, so no owner's projection is served to a contributor, and a revoked grant is refused while
+    its projection is still cached. The revisions are read from the stores on every call (several change in memory
+    without a write), so the cache saves the projection's building, never a read.
+  - **Untrusted facts are kept, labelled:** a researcher's, an imported file's or an agent's words stay in the
+    projection with `source.trusted: false`. The brain's text and the brief put them, the Project's name, a source's
+    title and every agent's label only inside one `untrusted.block`; their lines say "titled below", "its name is below"
+    or "by a connected agent". `Index.summary_text` says a saved Project document by its id, never its title.
+  - **The owner's own:** what a researcher asks the user for and the conversations it belongs to are the owner's view
+    only. Any other reader gets a researcher's row without `asking`, and its report as a data item summarised by its
+    public line (`_public_line`: name, subject, status, the step while it runs, its finding), never `Session.line()`.
+  - **A store that cannot be read is said, never fatal:** the researchers (`researchers' work (OSError)` in
+    `unreadable`, as the index says it), the Project's journal and the app's model choices each degrade alone. If the
+    view still cannot be built, the brain's `resources` says so and gives the index's summary.
+  - **Readers:** the brain's `resources` with no id, kind or query (`project_state.text`: each item's line, the
+    researchers, Studies, agents' work and the studio, then the index's own summary by kind, `Index.summary_text`, with
+    each kind's count and newest, what is live and what could be made); `research_status` with no researcher
+    (the running one first, else the one last spoken of in the conversation: the newest turn filed about it, `refs.rid`;
+    then the rest in the one order); the voice roster (`brain/context.py` `_roster`, the first 4 in the one order, so a
+    stopped researcher is last or left out); the researchers' `session` summary (its `project`, only for a session a
+    researcher of this app is working in: `ResearchManager.working`); the door's `project.state`.
+  - **The brief for the realtime voice and researchers** (`project_state.brief(state, max_chars=3000)`): the owner's
+    view as one compact text, injected whole as one replaced item, never written to disk or kept as an editable file.
+    At most `BRIEF_MAX` (3000) characters whatever the Project holds; sections in a fixed order, each in its own share
+    of the cap (`BRIEF_SHARES`) of whole lines then how many more: the Project and its stage and specimen, data newest
+    first, researchers running first, the Tabs with the Tab open and the window in front, the models in use. Then the
+    words that are not the app's in one untrusted wrapper cut to what is left, so it always closes. It holds no time of
+    reading, so an unchanged Project gives the same brief.
 - **Pulled, never pushed into a prompt.** Entries lead with a plain title ("Motion · 18:10"); the id is one step away.
   The brain's `resources` tool lists, and its summary counts, every kind but a researcher's sources, tables, charts,
   lessons, videos and pictures (`produces.ASKED_FOR_ONLY`): those are many entries of the researcher's own words, so
@@ -93,6 +157,11 @@ other files.
   change in memory without a write, so a marker that missed one would say unchanged when it was not. The build is
   cheap: one collect's nested reads are shared (the researchers, and the collects the read badges' documents make),
   so a listing reads each store once plus each researcher-read entry's document.
+- **A document** (`write_document`, documents.py; on-screen.md "Documents") is a result entry with `media` "document":
+  role "writeup" (`produces.RESULT_ROLES`), a product, untrusted (its words are a model's from records partly not the
+  app's), `shown` its own title, its line made from what it keeps (`documents.summary_of`, never the receipt of the
+  request that made it, which says where it was shown then), and its text read from its file (`documents.text_of`, the
+  entry's detail; its values are not read twice). In `project.state` it is category "other", not a measurement.
 - **Saved scientific measurements** (`measure_saved_objects`) publish a typed table in the accepted Project,
   exposed by the index as `project`. They do not duplicate that table as a legacy `result` entry.
 - **Results are built from the tool run itself.** No tool has storage code of its own:
@@ -164,3 +233,50 @@ not independent samples. Method groups do not establish matched object pairs.”
 still uses the shared path and rechecks each source's captured input and implementation. The table's accepted
 source revisions remain authoritative if later corrections differ from the original Compare Tab selection.
 Display and exports must carry the warning; the method column is not an inferred pair key.
+
+Imported source documents expose the intake publisher’s retained `sourceImport` actor
+and operation as Data’s `madeBy`. Older documents without recorded provenance stay
+unattributed; the active connection never becomes the inferred author.
+
+Project material metadata comes from `project_material.describe`: declared document kinds and accepted output summary formats, never titles. Both resource wires and project.state carry that same projection. Metadata listing does not claim to have verified all payload bytes or qualified a reader. Unknown imports remain Files; matrix result formats distinguish retained response models from analysis output. Workflow attempts carry the original run ID for grouping.
+
+Workflow history items expose their own recorded author through the same maker projection:
+the definition's `createdBy`, the run's initial `actor`, or the attempt's executing `actor`.
+Later controls, reviews and recovery never replace that identity. Legacy records without
+an author stay unattributed; a display label does not authenticate a connection. Reading
+history performs no migration or execution and leaves accepted revisions unchanged.
+The shared author contract distinguishes `system` work as Hooke system. A legacy
+`agent:researcher` is a researcher with identity not recorded, not an external
+connection or an invented researcher ID.
+
+Material organization is an accepted exact-reference membership record, published by
+`project_material_edit.organize` from Studio or the declared `material.organize`
+agent action. It records the role/group, input selection, organizing actor and exact
+basis. The input’s scientific head does not change, including for a historical Study pin.
+Scientific kind, producing provenance, original bytes and historical revisions
+remain unchanged. Runtime/resource checks and revision conflicts stay with ProjectStore.
+Study-pinned dependencies remain Inputs even when a later revision is not selected.
+Group names are human/agent-supplied context, never inferred scientific classifications.
+
+## Portable result storage adapter
+
+Results resolve their original Project before retaining values or image bytes.
+The optional ProjectLocations resolver stores the existing date layout under that
+Project's artifacts/results; legacy Projects keep paths.results. Background writes
+capture the original session, pending saves are scoped to their store, and saved
+reads follow the journal owner after relocation. Changed/missing result folders
+refuse rather than recreating evidence. App activation still waits for the other
+legacy asset/research stores; this adapter does not certify complete collection.
+
+Study assignments are working material from creation, before findings exist.
+`project.state` joins each authoritative Study once into its data list with the
+same material metadata as the resource index and its exact Study reference. The
+separate Studies summary remains navigation/status for that same object, not a
+second output. No finding or scientific completion is inferred from an assignment.
+
+Retained Project media has one scientific inventory entry. `_sources` omits the
+legacy Library alias for an exact `source_references` binding, including inactive
+Project reads. Inputs/Data join the source’s retained metadata to that exact record;
+a matching host Library ID cannot contribute another item or replace its identity.
+
+Accepted agent-import provenance supplies its recorded display label to the shared maker projection. It takes precedence over a current host label and remains available after folder restoration without connections. This is historical authorship only; reading it never registers or authenticates an agent. Legacy records without a label keep the host/unknown fallback.

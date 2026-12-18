@@ -109,12 +109,14 @@ def _installed_studio_tab_capture(client, _pending, metadata) -> bool:
                for actual, value in zip(metadata["workspaceToImage"], expected))
 
 
-def create_app(bridge_url: str, use_gpu: bool = True, paths: Paths | None = None) -> FastAPI:
+def create_app(bridge_url: str, use_gpu: bool = True, paths: Paths | None = None, *, project_locations=None) -> FastAPI:
     from .build_info import identity, runtime_identity
     build = identity()  # backend source identity is fixed at process startup
-    built = App.build(bridge_url, paths, use_gpu=use_gpu)
+    built = App.build(bridge_url, paths, use_gpu=use_gpu, project_locations=project_locations)
     built._workspace_capture_authority = _installed_studio_tab_capture
     hub = built.hub
+    from .matrix_execution import install as install_matrix_execution
+    install_matrix_execution(hub)
     hub.execution.context_provider = lambda: {
         'build': dict(build),
         'settings': {key: getattr(hub.settings, key, None)
@@ -129,32 +131,57 @@ def create_app(bridge_url: str, use_gpu: bool = True, paths: Paths | None = None
         ledger = api_usage.UsageLedger(built.paths.research / "api-usage")
         ledger.seed_research(built.research.today(), built.research.spending.spent())
         app.state.usage = ledger
-        api_usage.configure(ledger, provider_allowed=lambda: not built.day.local_only)
+        from . import observed
+        # Each model's real use is kept (observed.py "use"): a model that ran here is working here on its card, one that
+        # failed says why, and every studio is sent the Models page again when one turns.
+        api_usage.configure(ledger, provider_allowed=lambda: not built.day.local_only, outcome=observed.call_used)
+        observed.record_use(built.paths.checks.parent / observed.USES,
+                            changed=lambda: built.hub.broadcast(built.capabilities_wire()))
         lifecycle = app.state.research_lifecycle
+        warming = None
         try:
             await built.start()
             lifecycle.start()
+            warm = getattr(app.state, 'project_library_warm', None)  # project_front.py: Open Project's covers
+            if warm is not None:
+                warming = asyncio.get_running_loop().create_task(warm[0]())
             yield
         finally:
+            if warming is not None:
+                warm[1].set()
+                warming.cancel()
             try:
-                await lifecycle.stop()
+                experiments = getattr(built.hub, 'experiments', None)
+                if experiments is not None:
+                    await experiments.close()  # its jobs end with the app; their records stay
+                await app.state.workflow_service.close()
             finally:
                 try:
-                    await built.stop()
+                    await lifecycle.stop()
                 finally:
-                    api_usage.configure(None)
                     try:
-                        ledger.close()
+                        await built.stop()
                     finally:
-                        await asyncio.to_thread(archive.close)
+                        api_usage.configure(None)
+                        observed.record_use(None)
+                        try:
+                            ledger.close()
+                        finally:
+                            await asyncio.to_thread(archive.close)
 
     app = FastAPI(lifespan=lifespan)
+    from .launcher_assistant import register as add_launcher_assistant
+    add_launcher_assistant(app, built, studio_origin, ARCHIVE_HEADER)
+    from .research_starter import register as add_research_starter
+    add_research_starter(app, built, studio_origin, ARCHIVE_HEADER)
     from .capability_journey_api import register as add_capability_journey_routes
     add_capability_journey_routes(app, built, studio_origin, ARCHIVE_HEADER)
     from .scientific_project_api import register as add_scientific_project_routes
     add_scientific_project_routes(app, built, studio_origin, ARCHIVE_HEADER)
     from .door.api import register as add_agent_door  # outside agents' one door (ADR 0026)
     add_agent_door(app, built, studio_origin, ARCHIVE_HEADER)
+    from .agents.api import register as add_agents_panel  # outside agents Hooke starts (ADR 0029)
+    add_agents_panel(app, built, studio_origin, ARCHIVE_HEADER)
     from .scientific_import_transaction import ImportPending
 
     @app.exception_handler(ImportPending)
@@ -176,7 +203,8 @@ def create_app(bridge_url: str, use_gpu: bool = True, paths: Paths | None = None
     add_recording_routes(app, built.paths.recordings, keep=built.datasets.keep_screen if built.datasets else None,
                          made=lambda pid: built.day.made("recording", pid),
                          resolve=lambda rid, sid: resources_of(hub).get(rid, sid), library=getattr(hub, "library", None))
-    add_voice_route(app, hub, built.brain, built.dialogue, built.workspace_transport)
+    add_voice_route(app, hub, built.brain, built.dialogue, built.workspace_transport, home=built.paths.home,
+                    prepare_auto=built.prepare_auto_voice)
 
     @app.get("/api/presentation-sources/{token}")
     async def presentation_source(token: str, request: Request) -> Response:
@@ -256,7 +284,9 @@ def create_app(bridge_url: str, use_gpu: bool = True, paths: Paths | None = None
         runtime = await asyncio.to_thread(runtime_identity, build)
         # The running look's own looks (failed ones too): none while the view is held (commands.py `view`; sim sessions).
         sight = {"looks": built.sight.looks} if getattr(built, "sight", None) is not None else None
-        return JSONResponse({**hub.health(), 'build': runtime, 'sight': sight}, headers={"Cache-Control": "no-store"})
+        # Snapshot on the owner loop. Serialize the potentially large health report off it.
+        report = {**hub.health(), 'build': runtime, 'sight': sight}
+        return await asyncio.to_thread(JSONResponse, report, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/spending")
     async def spending() -> JSONResponse:
@@ -836,11 +866,30 @@ def create_app(bridge_url: str, use_gpu: bool = True, paths: Paths | None = None
                             headers={"Cache-Control": "no-store"})
         return resources
 
-    def _summary():
+    def _summary(researcher: bool):
         async def resources_summary(day: str | None = None) -> JSONResponse:
             if not _day_ok(day):
                 return JSONResponse({"error": "day is a session id"}, status_code=400)
             summary = await asyncio.to_thread(built.hub.resources.summary, day)
+            if researcher:
+                # A researcher's summary also names the Project's data, its researchers and its Studies, as every reader
+                # sees them (project_state.py). Only for its own session: one a researcher of this app is working in
+                # (research_worker/session_index.py always sends it), read as the owner. Never fatal to the summary.
+                from . import project_state
+
+                research = getattr(built, "research", None)
+                working = day is not None and research is not None and any(
+                    s.purpose == "research" and s.sitting == day and research.working(s)
+                    for s in list(research.sessions.values()))
+                if not working:
+                    summary["project"] = {"unavailable": "only a researcher working in this Project reads its view here"}
+                else:
+                    try:
+                        state = await project_state.state_of(built.hub).read(day, project_state.OWNER, limit=12)
+                        summary["project"] = {k: state[k] for k in ("project", "observedAt", "consistency", "stage",
+                                                                    "data", "researchers", "studies", "untrusted")}
+                    except Exception as exc:
+                        summary["project"] = {"unavailable": f"the Project's view could not be read ({type(exc).__name__})"}
             return JSONResponse(summary, headers={"Cache-Control": "no-store"})
         return resources_summary
 
@@ -857,7 +906,7 @@ def create_app(bridge_url: str, use_gpu: bool = True, paths: Paths | None = None
     RESEARCHER_VIEW = "/for-researchers"
     for prefix, researcher in (("", False), (RESEARCHER_VIEW, True)):
         app.add_api_route(f"{prefix}/api/resources", _listing(researcher), methods=["GET"])
-        app.add_api_route(f"{prefix}/api/resources/summary", _summary(), methods=["GET"])
+        app.add_api_route(f"{prefix}/api/resources/summary", _summary(researcher), methods=["GET"])
         app.add_api_route(f"{prefix}/api/resources/{{eid}}", _resource(researcher), methods=["GET"])
 
     async def _read_resource(eid: str, day: str | None, offset: int | None, revision: str | None,
@@ -1118,11 +1167,14 @@ def create_app(bridge_url: str, use_gpu: bool = True, paths: Paths | None = None
 
     @app.websocket("/ws")
     async def ws(websocket: WebSocket) -> None:
-        if not allowed_origin(websocket.headers.get("origin")):
+        from .origin import socket_kind
+        kind = socket_kind(websocket.headers, websocket.query_params, built.paths.home)  # ADR 0026: no Origin alone
+        if kind is None:
             await websocket.close(code=1008)
             return
         await websocket.accept()
         client = Client(websocket)
+        client.kind = kind  # "studio" or "script": the door's status counts only the studio
         snapshot = built.snapshot(client)  # taken before joining, so nothing arrives twice
         hub.clients.add(client)
         sender = None
@@ -1177,8 +1229,20 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8770)
     parser.add_argument("--bridge-url", default="http://127.0.0.1:8765")
     parser.add_argument("--no-gpu", action="store_true")
+    parser.add_argument('--project-folders', default=os.environ.get('HOOKE_PROJECTS_DIR'),
+                        help='Explicit staged Project-folder parent; existing Projects stay in place')
+    parser.add_argument('--reopen-project', default=os.environ.get('HOOKE_REOPEN_PROJECT'),
+                        help='Explicitly recover the new location of a registered inactive Project; does not import or grant access')
+    parser.add_argument('--open-project', default=os.environ.get('HOOKE_OPEN_PROJECT'),
+                        help='Explicit owner opening of a working Project folder; does not import agent access or replay work')
     args = parser.parse_args()
-    server = create_app(args.bridge_url, use_gpu=not args.no_gpu)
+    # Where a development `hooke` started for an outside agent finds this door (agents/hooke_side.py, ADR 0029); the
+    # Mac app's own `hooke` reads its app's state file instead.
+    os.environ.setdefault("HOOKE_DOOR_URL", f"http://127.0.0.1:{args.port}")
+    from .project_launch import configured_locations
+    paths = Paths.from_env()
+    locations = configured_locations(paths, args.project_folders, reopen=args.reopen_project, opening=args.open_project)
+    server = create_app(args.bridge_url, use_gpu=not args.no_gpu, paths=paths, project_locations=locations)
     # Where researchers read the session's index (their session tool; resources.py, Amendment 2.7): its researchers'
     # view, which reads as it did before ticket 66 (RESEARCHER_VIEW in create_app).
     server.state.app.research.resources_url = f"http://127.0.0.1:{args.port}/for-researchers"

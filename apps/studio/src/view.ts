@@ -1,8 +1,8 @@
-import { CLICK_RADIUS, fitWindow, hitObject, isFresh, isVisible, overlayOpacity, TINY_PX, scaleBar, sizeWords, SPEED_WINDOW, statusWords, taughtWords, fitWords } from './overlay';
+import { CLICK_RADIUS, fitWindow, guideArrow, hitObject, isFresh, isVisible, overlayOpacity, TINY_PX, scaleBar, sizeWords, SPEED_WINDOW, statusWords, taughtWords, fitWords } from './overlay';
 import { FrameTiming } from './frametiming';
 import { categoryColour, categoryWords, drawable, heat, keepPopulation, memberAt, memberLook, type LayerWire, type LegendCategory, type PopulationMember, type PopulationWire } from './population';
 import { notesBeside, type Reserved } from './panels';
-import type { Candidate, CoachState, Frame, FrameHeader, Point, ScaleState, SceneObject, ServerMessage } from './protocol';
+import type { Candidate, CoachState, Frame, FrameHeader, GuideState, Point, ScaleState, SceneObject, ServerMessage } from './protocol';
 import { labelled, trailDrawing, type TrailsMessage, type TrailWire } from './trail';
 import { keepTracks, tracksDrawing, tracksLabel, type MotionTracksWire, type TracksLayerWire } from './motiontracks';
 /** How long a new result's outlines take to ramp in (once, the first time they are drawn). */
@@ -37,6 +37,8 @@ const INK = '#09090a';
 const WELL = '#000';
 
 const DRAW_IN_MS = 650;
+const GUIDE_ZONE = 0.1; // the centre zone the target is guided into, a share of the eyepiece radius (guide.py CENTRED_SAID)
+const GUIDE_DONE_MS = 2500; // how long "centred" stays on the view after the guidance ends done
 // How outlines fade while the slide moves and where they are drawn: overlay.ts (the contract
 // the server and services/sim/harness.py read too).
 const LABEL_DELAY_MS = 260;
@@ -123,6 +125,7 @@ export class View {
   readonly timing = new FrameTiming(); // camera-to-screen time per stage (frametiming.ts)
   scale: ScaleState | null = null; // how big things are (orchestrator/scale.py)
   coach: CoachState | null = null; // the focus meter while the knob turns (orchestrator/coach.py)
+  guide: (GuideState & { at: number }) | null = null; // the guidance line now and its target (orchestrator/guide.py)
   // How outlines are drawn (option STYLE): "classic" (a light fill, the stroke on the edge) or
   // "edge" (no fill, the stroke just outside, so the edge itself stays visible; LYNA, 2018).
   outlineStyle = 'classic';
@@ -133,7 +136,7 @@ export class View {
   outlinesOpacity = 1;
   private objects: SceneObject[] = [];
   private firstSeen = new Map<string, number>();
-  private offsets = new Map<number, Point>(); // frame id -> offset, for mapping candidates
+  private offsets = new Map<number, [number, number, number]>(); // frame id -> offset and motion epoch, for mapping candidates and marks
   private candidates: { frameId: number; items: Candidate[] } | null = null;
   cornerNotes: { x: number; y: number; w: number; h: number }[] = [];
   private placement: Placement = { scale: 1, ox: 0, oy: 0 };
@@ -230,19 +233,24 @@ export class View {
   /** No picture: another session is opening (session-view.ts StageGate), so nothing of the last one stays on the stage.
    * The view draws its empty eyepiece until the next frame comes. */
   clearFrame(): void {
+    this.advancing = false;
     this.frame?.bitmap.close();
     this.frame = null;
     this.recentSpeeds = [];
   }
 
+  // A single frame after a switch cannot establish that video is moving.
+  advancing = false;
+
   setFrame(frame: Frame): void {
+    this.advancing = !!this.header && this.header.boot === frame.header.boot && this.header.id < frame.header.id;
     this.frame?.bitmap.close();
     this.frame = frame;
     if (frame.header.motionTracks) this.setMotionTracks(frame.header.motionTracks);
     // Fresh means a frame arrived recently. A still picture is the normal state of a microscope
     // (a slide at rest), so how long it has not changed (`still`) is logged, never dimmed.
     this.frameAt = performance.now();
-    this.offsets.set(frame.header.id, [frame.header.dx, frame.header.dy]);
+    this.offsets.set(frame.header.id, [frame.header.dx, frame.header.dy, frame.header.epoch]);
     this.recentSpeeds.push(frame.header.speed ?? 0);
     if (this.recentSpeeds.length > SPEED_WINDOW) this.recentSpeeds.shift();
     if (this.offsets.size > 300) {
@@ -543,6 +551,94 @@ export class View {
     return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   }
 
+  /** The outlines drawn on the live view now (tracking, this epoch, in the eyepiece), with their kind: what Hands'
+   * verifier checks a highlight or a clear against (screen.ts verifierLegacy). */
+  drawnOutlines(): { id: string; kind: string }[] {
+    const h = this.header;
+    if (!h || !this.outlinesVisible || this.hideOverlays) return [];
+    return this.objects.filter((o) => isVisible(o, h)).map((o) => ({ id: o.id, kind: String(o.kind || 'part') }));
+  }
+
+  /** The shown population's members, and how many are drawn on this frame (outline(model, target)'s check). */
+  layerMembers(): { count: number; drawn: number } | null {
+    const h = this.header, pop = this.population;
+    if (!pop) return null;
+    return { count: pop.count, drawn: h ? drawable(pop, this.layer, h).members.filter((m) => !memberLook(m, this.layer?.style).hidden).length : 0 };
+  }
+
+  /** Whether the scene has the outline `id` at all (drawn or not). */
+  hasObject(id: string): boolean {
+    return this.objects.some((o) => o.id === id);
+  }
+
+  /** A shown population member's bounding box on the canvas now (CSS px), or why it is not drawn: its population is
+   * not the one shown, it is not verified in place on this frame, or there is no such member. */
+  memberCanvasBox(population: string, member: string): [number, number, number, number] | 'not-found' | 'hidden' | 'out-of-view' {
+    const h = this.header;
+    const pop = this.population;
+    if (!h || !pop || pop.id !== population) return this.populations.has(population) ? 'hidden' : 'not-found';
+    if (!pop.members.some((m) => m.id === member)) return 'not-found';
+    const { members, matrix: [a, b, c, d, e, f] } = drawable(pop, this.layer, h);
+    const m = members.find((m) => m.id === member);
+    if (!m || memberLook(m, this.layer?.style).hidden) return 'out-of-view';
+    const p = this.placement;
+    const pts = m.polygons.flat().map(([x, y]) => [p.ox + (a * x + b * y + c) * p.scale, p.oy + (d * x + e * y + f) * p.scale]);
+    if (!pts.length) return 'out-of-view';
+    const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  }
+
+  /** A shown population's members drawn now, as one box on the canvas (CSS px), clipped to the canvas; or why not. The
+   * members' own box is worked out once per population and layer (a mark resolves its target every animation frame:
+   * 344 members' polygons each frame cost the live view frames, the partner bench of 2026-10-29); only its corners are
+   * placed each frame. */
+  populationCanvasBox(population: string): [number, number, number, number] | 'not-found' | 'hidden' | 'out-of-view' {
+    const h = this.header;
+    const pop = this.population;
+    if (!h || !pop || pop.id !== population) return this.populations.has(population) ? 'hidden' : 'not-found';
+    const { members, matrix: [a, b, c, d, e, f] } = drawable(pop, this.layer, h);
+    const key = `${pop.id}|${members.length}|${JSON.stringify(this.layer?.style ?? null)}`;
+    if (this.populationBoxKey !== key) {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const m of members) {
+        if (memberLook(m, this.layer?.style).hidden) continue;
+        for (const [x, y] of m.polygons.flat()) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+      }
+      this.populationBoxKey = key;
+      this.populationBox = Number.isFinite(x0) ? [x0, y0, x1, y1] : null;
+    }
+    const box = this.populationBox;
+    if (!box) return 'out-of-view';
+    const p = this.placement;
+    const corners = [[box[0], box[1]], [box[2], box[1]], [box[0], box[3]], [box[2], box[3]]]
+      .map(([x, y]) => [p.ox + (a * x + b * y + c) * p.scale, p.oy + (d * x + e * y + f) * p.scale]);
+    const r = this.canvas.getBoundingClientRect();
+    const x0 = Math.max(0, Math.min(...corners.map(q => q[0]))), y0 = Math.max(0, Math.min(...corners.map(q => q[1])));
+    const x1 = Math.min(r.width, Math.max(...corners.map(q => q[0]))), y1 = Math.min(r.height, Math.max(...corners.map(q => q[1])));
+    return x1 - x0 < 2 || y1 - y0 < 2 ? 'out-of-view' : [x0, y0, x1, y1];
+  }
+  private populationBoxKey = '';
+  private populationBox: [number, number, number, number] | null = null;
+
+  /** The slide's place (dx, dy, motion epoch) when frame `id` was shown, or the frame shown now's without an id; null
+   * when that frame is too old to know. A mark anchored to it moves with the specimen from there. */
+  frameOffset(id?: number): [number, number, number] | null {
+    const h = this.header;
+    if (!h) return null;
+    if (id === undefined || id === h.id) return [h.dx, h.dy, h.epoch];
+    return this.offsets.get(id) ?? null;
+  }
+
+  /** Points in a camera frame's own pixels on the canvas now (CSS px), moved with the slide since `anchor` (frameOffset);
+   * null without a picture, while the slide is not tracked, or after a re-find (another motion epoch). */
+  sourcePointsOnCanvas(points: Point[], anchor: [number, number, number]): Point[] | null {
+    const h = this.header;
+    if (!h || h.tracked === false || anchor[2] !== h.epoch) return null;
+    const sx = h.dx - anchor[0], sy = h.dy - anchor[1];
+    const { scale, ox, oy } = this.placement;
+    return points.map(([x, y]) => [ox + (x + sx) * scale, oy + (y + sy) * scale]);
+  }
+
   /** Where an object's centre is on screen now (client px), or null. */
   objectScreenPoint(id: string): Point | null {
     const h = this.header;
@@ -674,7 +770,67 @@ export class View {
     if (!this.hideOverlays) this.drawTracksLegend(h);
     this.drawScaleBar(h, p);
     this.drawFocusMeter(h, p);
+    this.drawGuide(h, p);
     this.drawDragBox();
+  }
+
+  /** Guiding the user's hands (orchestrator/guide.py): the zone at the eyepiece's centre where the target goes, the
+   * target ringed where the slide has moved it (as its outline is placed), a dashed arrow from it to the zone (the way the
+   * picture has to move), and the line said now under the eyepiece. Drawn only while a guidance runs, and for a moment
+   * after it ends done; the ring and arrow fade with the outlines while the slide moves fast. */
+  private drawGuide(h: FrameHeader, p: { ox: number; oy: number; scale: number }): void {
+    const g = this.guide;
+    if (!g || !h.fov || this.wholeFrame || this.hideOverlays) return;
+    const now = performance.now();
+    const done = g.event === 'done';
+    if (!g.active && (!done || now - g.at > GUIDE_DONE_MS)) {
+      this.guide = null;
+      return;
+    }
+    const ctx = this.ctx;
+    const [fx, fy, fr] = h.fov;
+    const centre: Point = [p.ox + fx * p.scale, p.oy + fy * p.scale];
+    const zone = Math.max(10, fr * GUIDE_ZONE * p.scale);
+    const stroke = (path: () => void, dash: number[], width: number) => {
+      ctx.setLineDash(dash);
+      ctx.lineWidth = width + 2; ctx.strokeStyle = CASING; path(); ctx.stroke(); // dark casing: seen on a pale slide
+      ctx.lineWidth = width; ctx.strokeStyle = PAPER; path(); ctx.stroke();
+    };
+    ctx.save();
+    ctx.globalAlpha = done ? Math.max(0, 1 - (now - g.at) / GUIDE_DONE_MS) : 0.95;
+    stroke(() => { ctx.beginPath(); ctx.arc(centre[0], centre[1], zone, 0, Math.PI * 2); }, done ? [] : [4, 4], done ? 2 : 1.25);
+    // The target where the slide's measured movement puts it (as the guidance itself places it, and where_is): its
+    // outline's own pixel check (isVisible) can lag a moving slide, and the arrow is guidance, not the outline.
+    const obj = this.objects.find((o) => o.id === g.target);
+    if (!done && obj && obj.anchorEpoch === h.epoch && h.tracked !== false) {
+      const pts = obj.polygons.flat();
+      const sx = h.dx - obj.anchorOffset[0], sy = h.dy - obj.anchorOffset[1];
+      const xs = pts.map((q) => q[0] + sx), ys = pts.map((q) => q[1] + sy);
+      const at: Point = [p.ox + (Math.min(...xs) + Math.max(...xs)) / 2 * p.scale,
+        p.oy + (Math.min(...ys) + Math.max(...ys)) / 2 * p.scale];
+      const ring = Math.max(12, Math.hypot(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) / 2 * p.scale) + 6;
+      ctx.globalAlpha = 0.95 * overlayOpacity(Math.max(0, ...this.recentSpeeds));
+      stroke(() => { ctx.beginPath(); ctx.arc(at[0], at[1], ring, 0, Math.PI * 2); }, [6, 5], 1.5);
+      const arrow = guideArrow(at, centre, ring, zone);
+      if (arrow) {
+        stroke(() => { ctx.beginPath(); ctx.moveTo(...arrow.from); ctx.lineTo(...arrow.to); }, [8, 6], 2);
+        stroke(() => { ctx.beginPath(); ctx.moveTo(...arrow.wings[0]); ctx.lineTo(...arrow.to); ctx.lineTo(...arrow.wings[1]); }, [], 2);
+      }
+    }
+    ctx.globalAlpha = done ? Math.max(0, 1 - (now - g.at) / GUIDE_DONE_MS) : 1;
+    const words = (g.say || '').slice(0, 80);
+    if (words) {
+      ctx.setLineDash([]);
+      ctx.font = '600 13px system-ui, sans-serif';
+      const w = ctx.measureText(words).width;
+      const x = centre[0] - w / 2, y = p.oy + (fy + fr * 0.78) * p.scale;
+      ctx.fillStyle = 'rgba(19, 26, 43, 0.78)';
+      ctx.beginPath(); ctx.roundRect(x - 10, y - 18, w + 20, 26, 13); ctx.fill();
+      ctx.fillStyle = PAPER;
+      ctx.textBaseline = 'middle';
+      ctx.fillText(words, x, y - 5);
+    }
+    ctx.restore();
   }
 
   /** The box being dragged to outline what is inside it: dashed, until it is let go. */

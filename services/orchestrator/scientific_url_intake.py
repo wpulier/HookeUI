@@ -170,6 +170,8 @@ def record_of(state):
 INTAKE_RECORDS = {
     'sourceRemote': 'Where a source was downloaded from is written only by Hooke’s download',
     'sourceStack': 'How files were stacked is written only when Hooke imports them as a stack',
+    'sourceDataset': 'Where an acquired dataset file came from is written only by Hooke’s dataset acquisition',
+    'sourceArchive': 'An archive’s verified members are written only when Hooke imports the archive',
 }
 
 
@@ -199,6 +201,7 @@ class Download:
     """One researcher's download request, captured with its Project session before any byte arrives."""
 
     def __init__(self, store, session, request, url, *, sha256=None, name=None, sample=None, size=None):
+        store = store.for_session(session, write=True)
         _identity(session, 'session')
         if type(request) is not str or not REQUEST.fullmatch(request):
             raise RemoteRefused('The download request has an invalid identity.', next='start the download again')

@@ -90,3 +90,44 @@ def test_the_files_of_apps_no_longer_running_are_tidied(tmp_path):
         f.write_bytes(b"\0" * 8)
     assert lanes.tidy(tmp_path) == [dead]
     assert alive.exists() and other.exists() and not dead.exists()
+
+
+def test_mps_limits_background_submission_and_shares_one_wait_budget_per_tile(tmp_path, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+
+    barriers, waits = [], []
+    class Layer:
+        hook = None
+
+        def register_forward_pre_hook(self, hook):
+            self.hook = hook
+
+    lane = Lane(tmp_path / "lane", how="mps", role="heavy")
+    net = Layer()
+    net.encoder = SimpleNamespace(blocks=[Layer() for _ in range(16)])
+    net.device = SimpleNamespace(type="cpu")
+    assert not lane.hook(net) and net.hook is None
+    assert lanes.opened("molmo", {"MICROMIND_CLICK_LANE": "mps"}) is None
+
+    def wait(limit=lanes.WAIT_S):
+        waits.append(round(limit, 3))
+        return min(limit, 0.2)
+
+    monkeypatch.setattr(lane, "wait", wait)
+    fake = SimpleNamespace(mps=SimpleNamespace(synchronize=lambda: barriers.append(1)))
+    monkeypatch.setitem(sys.modules, "torch", fake)
+    net.device.type = "mps"
+    assert lane.hook(net)
+    for _ in range(2):
+        assert net.hook(None, ()) is None
+        for layer in net.encoder.blocks:
+            if layer.hook:
+                assert layer.hook(None, ()) is None
+    assert len(barriers) == 6
+    assert waits == [.3, .1, .3, .1]
+    lane.before_follow()
+    assert waits[-1] == .08
+    lane.how = "cells"
+    lane.before_follow()
+    assert len(waits) == 5

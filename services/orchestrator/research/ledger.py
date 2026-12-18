@@ -26,8 +26,6 @@ CARRIED = "spent-carried.json"  # what a day spent before it was started afresh 
 RUNS = "runs.jsonl"  # runs that day of researchers filed in another day's folder: {"rid", "day" (its folder), "at"}
 
 
-# A provider's refusal for want of credit (research_worker.engines.CREDIT_CODES), said in a retained job's raw words.
-_CREDIT_WORDS = ("insufficient_quota", "insufficient_credits", "billing_not_active", "credit_balance_exhausted")
 
 
 def never_billed(job: dict) -> bool:
@@ -39,7 +37,9 @@ def never_billed(job: dict) -> bool:
     if job.get('providerStatus') == 429:
         return True
     words = f"{job.get('errorDetail') or ''} {job.get('error') or ''}"
-    return words.lstrip().startswith('Error code: 429') or any(code in words for code in _CREDIT_WORDS) \
+    from research_worker.api_usage import CREDIT_CODES  # the one mapping's codes, read in a retained job's raw words
+
+    return words.lstrip().startswith('Error code: 429') or any(code in words for code in CREDIT_CODES) \
         or ' has no credits left' in words
 
 
@@ -102,11 +102,13 @@ class DayLedger:
         self._held: dict[str, tuple[float, float]] = {}  # rid -> (reserved usd, its spend when reserved)
         self._held_day: dict[str, str] = {}  # the day each reservation is charged to (the day its run started)
         self._month_hold: dict[str, str] = {}  # rid -> its run's own row against the monthly cap (api_usage), released at its end
+        # Spend that is not a researcher's, by day: outside agents Hooke started (agents/conductor.py spent_on).
+        self.others: list[Callable[[str], float]] = []
 
     def spent(self, day: str | None = None) -> float:
         day = day or self.today()
         here, cached = self._day(day)
-        return cached[1] + sum(spend_of(s).get(day, 0.0) for s in here)
+        return cached[1] + sum(spend_of(s).get(day, 0.0) for s in here) + sum(other(day) for other in self.others)
 
     def estimated(self, day: str | None = None) -> float:
         """The part of `spent(day)` that is estimated, not billed as such yet: calls that returned no usage and

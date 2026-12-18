@@ -1,3 +1,5 @@
+The origin-checked hookeFolder bridge also offers choose-project: the native directory panel returns only the owner-selected path, with no implicit snapshot, registration or authority. The existing owner service verifies the folder when Open is requested.
+
 # The Mac app and its releases
 
 HookeUI.app is how people get this app: a signed, notarized dmg that runs the studio on a Mac with no developer tools
@@ -32,7 +34,8 @@ and scientific runtime code; the core remains runnable without a Hooke account.
   - The launcher's PATH guards keep `git`, `xcrun` and the like from opening macOS's install dialog.
   - `scripts/studio.sh`'s packaged mode (a `packaged.json` beside it) skips the checks and builds those need.
 - **The snapshot ships only what the running app reads** (`macos/snapshot.py`). A new runtime folder or file the app
-  reads must be added to `RUNTIME`. Managed research provider/scientific runtime modules ship;
+  reads must be added to `RUNTIME`; `services/tests/test_mac_snapshot_imports.py` fails when shipped code imports a
+  first-party module that doesn't ship (Beta 0.7.0's first candidate couldn't start without `scientific_compute`). Managed research provider/scientific runtime modules ship;
   their deployment recipes, setup profiles and developer README do not. Media ships only when listed in `MEDIA`. Its privacy scan must stay clean.
 - **Build numbers grow:** Beta releases from checked dev; Stable uses its accepted source promoted to main; `release-channel.py` allocates `CFBundleVersion` above every
   published build in both channels, including withdrawn releases. A same-source update still gets a larger build.
@@ -63,6 +66,8 @@ and scientific runtime code; the core remains runnable without a Hooke account.
     stake quits; running work asks "Quit Hooke and stop what's running?"; unsaved or unreadable work asks with
     Quit Anyway. No state leaves Hooke unable to quit. A waiting update installs as Hooke quits; in the 0.4.1
     rehearsal (a VM, 4695 → 4696) Sparkle then reopened Hooke on the new build within about a second.
+  - The main window stays ARC-owned after Close (`isReleasedWhenClosed = false`): asynchronous leave checks and
+    their sheets may still need it. Closing the window must not invalidate that reference before termination.
   - A quit that waits for its check (`.terminateLater`) is answered with `Termination.reply` and started from a check's
     completion with `Termination.terminate` (`HookeUI/Termination.swift`), never with `DispatchQueue.main.async`: a
     `terminate` called inside a main-queue block waits in a run loop where the main queue cannot run, so that answer
@@ -110,3 +115,94 @@ transport admission, not reader or full-size workflow qualification. Server acce
 remains the shared immutable Project intake, separate from native selection. The
 snapshot fixture checks small real files, retry reads and refusal/cleanup; it does not
 qualify an installed large-folder workflow.
+
+## Outside agents (ADR 0026)
+
+- **`Contents/Helpers/hooke`** (`macos/hooke/main.swift`, with `macos/HookeUI/AgentShared.swift`): the command a
+  researcher's own coding agent runs.
+  - It reads its own bundle's Info.plist, so it talks only to its own channel's app. It's signed with its own
+    identifier, `<bundle id>.hooke`.
+  - Every command names its agent (`--agent` or `HOOKE_AGENT`). Options may come anywhere on the line.
+  - **Opening Hooke:** it opens this copy by its own path and checks that macOS opened it. It waits on the app's state
+    file, so `status --wait` works on a Mac where Hooke never ran. It waits through `updating` rather than opening over
+    an install.
+  - **Restarts:** door calls ride out a restart (the port is read again) and retry safely with their request key.
+    `follow` keeps finding Hooke and says `interrupted` when that's what happened.
+  - **Connecting:** the researcher confirms once in Hooke's native dialog. The token goes in the Keychain
+    (`org.hookeui.agent.<channel>`, account = agent kind for the existing unnamed connection;
+    `kind:name` for `--connection name` / `HOOKE_CONNECTION`). Named selectors are exact and bounded;
+    they never fall back to the unnamed credential. The server `ac_` identity owns attribution.
+  - **The skill:** it installs or refreshes the Hooke skill (`.agents/skills/hooke/`, in the snapshot). That never
+    touches a connection, and it never replaces a `hooke` folder that lacks Hooke's `.installed-by-hooke` marker.
+  - No scientific logic: everything goes through the orchestrator's door (`services/orchestrator/door/`).
+  - **`HOOKE_DOOR_URL`** (a loopback source checkout's door) works only for a copy built outside an app. A copy inside
+    an app never sends its token anywhere but its own app.
+- **The confirm key and the studio token:** each launch the app makes them in memory, and neither is written down.
+  - CryptoKit generates a fresh P-256 signing key in memory without opening the system security database at launch.
+    The server checks X9.63 public points and DER ECDSA/SHA-256 signatures. An approval expires with this process.
+  - The server gets the confirm key's public half (`HOOKE_CONFIRM_KEY`) and the studio token (`HOOKE_STUDIO_TOKEN`) in
+    the environment it is started with.
+  - The window gets the studio token through a `WKUserScript`.
+  - `AgentConnect` asks in a native dialog ("Don't connect" is the default button) and posts the signed answer.
+  - `AgentAttention` only brings Hooke forward.
+- **State file:** `~/Library/Application Support/<support folder>/agent-state.json`. It holds the channel, version,
+  phase (`asking`, `downloading`, `starting`, `ready`, `failed`, `stopped`, `updating`), what the setup screen says, the
+  port once open, and the pid. A file whose pid isn't this app's executable says nothing about now.
+- **Links:** each channel has its own scheme (`urlScheme` in `channels.json`: `hookeui`, `hookeui-beta`), declared in
+  Info.plist. `hookeui://open?page=#measurements/…` only navigates the workspace to an allowed page and brings Hooke
+  forward; a link never acts.
+- **Releases:** official builds come from hooke-web's `desktop-release` builder. It has to know `urlScheme` and build,
+  sign and notarize `Contents/Helpers/hooke` exactly as `macos/build.sh` here does, before any Beta carries this.
+- **Checks:**
+  - `make native-test`: `macos/tests/agent-links`, and builds `hooke`.
+  - `services/tests/test_agent_confirm_native.py`: the app's own signing code, checked by the server.
+  - `services/tests/test_hooke_command.py`: the real command against a real door (macOS with a login keychain).
+  - `services/tests/test_mac_channels.py`.
+
+
+The connector CLI supports generic `api GET|POST <relative-resource-path> [json]`
+and `download <relative-resource-path> --output <new-file>`. Paths stay inside the
+agent door, never Studio/private routes or another host. Both use the selected named
+connection. Downloads stream through URLSession's temporary file, verify advertised
+length and move to a previously absent destination. Resource contracts and scientific
+semantics stay server-owned; adding a resource needs no new CLI tool-name list.
+
+
+The Project-sharing sheet (`AgentProjectGrant`, `hookeProjectGrant`) obtains its
+canonical choice from the local door, names the Project and stable connection,
+and signs that one-use choice with the same launch-scoped key as connection
+confirmation. Cancel is the default. It grants only read/contribute (or removes
+access), never credentials, spending or membership administration. The source
+browser's development confirmation is not a packaged grant fallback.
+
+The agent CLI uses `AgentDoorTransport` for JSON calls and streamed downloads. All HTTP
+redirects are refused, including same-host redirects; a local response cannot choose
+a new endpoint for a connection credential or request body.
+
+Project-grant preparation carries the existing launch Studio token in `X-Hooke-Studio`;
+it is not an agent credential. This restricts the canonical owner Project catalogue
+and choice metadata to the owner window. Final grants still require the one-use native
+signature; the Studio token alone cannot approve them.
+
+New Project's Dictate button uses speech recognition when the web view provides it and explains Mac Dictation when
+it is unavailable. The microphone and speech recognition usage strings cover this user-initiated input.
+
+## Repository commands
+
+The bundled CLI reads Git locally for `init`, `doctor`, `tools --for`, preparation, analysis, comparison and history. It never writes a repo config or forwards raw remotes. The main-frame `hookeReview` bridge signs the exact one-time choice shown by NSAlert for a link, setup or one provider request. Paired local comparisons retain the common input once and submit two ordinary analyses plus their comparison, with deterministic child request keys. Only the six-file review can reuse an existing comparison by digest. A sandboxed Keychain is a permission error, never evidence of a missing connection. Keep the bundled skill and examples with the matching app (ADR 0032).
+
+The native window reports the current channel for the launcher prompt. The agent helper resolves both executable paths before trusting a running app, including macOS’s /private/tmp alias.
+
+### Starting from a repository
+
+Use the bundled helper's `start` for one invocation from a checkout. It submits an
+ordinary repository link, pins the resulting Project during resolution, then runs
+InstanSeg on the included microscopy image or the explicitly named analyze/compare
+task. Failed links stop before analysis. Setup and analysis have independent retry
+keys. `init` remains available for a link alone, explicit Projects and cloud setup. For the first download it writes an untrusted
+request (no credential or grant) in channel support. While waiting for download
+consent, the Mac can offer one Connect for that agent, repo, local Project and named
+tools. Only the running Mac holds the decision. It can sign the matching scope once
+within 30 minutes. Normal Download and Open, cancellation, different scopes and
+ordinary connection requests cannot substitute for that consent. Exercise this
+with an empty profile, then a second client and a different checkout.

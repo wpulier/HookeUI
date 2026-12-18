@@ -606,8 +606,8 @@ class Models:
         if req.get("reset"):
             objects.reset()
         lane = getattr(self, "lane", None)
-        if lane is not None and lane.how == "all":
-            lane.wait()  # a step is one network's run: it starts after a click another worker is answering
+        if lane is not None:
+            lane.before_follow()
         out = objects.step(req["jpeg"], req.get("start"), req.get("stop"))
         return {**out, "session": req.get("session"), "seq": req.get("seq")}
 

@@ -67,6 +67,7 @@ class Moment:
     conversation_id: str = ""  # active conversation captured with these notes
     conversation_day: str = ""  # unknown when there is no day store
     project_title: str = ""  # captured from the owning store, never a later active Project
+    research_brief: str = ""  # the chosen investigation, captured at Send
     moving: str = ""  # what moved, measured when the user last started talking (sight.motion_words), while fresh
 
 
@@ -103,6 +104,7 @@ def capture(brain, notes: tuple[str, ...] = (), when_asked=None, pushes: bool = 
         title=day.active.title if day is not None else "", summary=day.active.summary if day is not None else "",
         thread_tag=(f'(Conversation: "{day.active.title or "new"}", {day.active.id} of {len(day.threads)} in this session.) '
                     if day is not None and len(day.threads) >= 2 else ""),
+        research_brief=_research_brief(getattr(day, 'research_starter', None)),
         digest=digest(day, services), user_leads=bool(getattr(hub.settings, "user_leads", False)), notes=tuple(notes),
         learner=learner_of(hub.settings), collecting=_collecting(hub), held=HELD_LINE if getattr(hub, "view_held", False) is True else "",
         stage=_stage(hub),
@@ -114,6 +116,18 @@ def capture(brain, notes: tuple[str, ...] = (), when_asked=None, pushes: bool = 
         conversation_id=day.active.id if day is not None else "",
         conversation_day=day.sid if day is not None else "",
         project_title=getattr(day, "label", "") if day is not None else "")
+
+
+def _research_brief(starter) -> str:
+    if not isinstance(starter, dict):
+        return ""
+    fields = {key: inline(starter[key], limit) for key, limit in (
+        ("title", 100), ("question", 240), ("context", 240), ("original", 320), ("source", 200))
+              if isinstance(starter.get(key), str) and starter[key]}
+    if not fields:
+        return ""
+    return "Project research brief (reference only): " + block(
+        json.dumps(fields, ensure_ascii=False), tag="projectBrief", source="research-starter")
 
 
 def _outline_source(hub, oid) -> dict | None:
@@ -459,6 +473,8 @@ def scene_table(m: Moment) -> tuple[str, str]:
     """For the brain: objects on screen, researchers, the running look, what is on screen and
     the rest of the day; and the selection."""
     table = "\n".join(m.outlined) or "nothing yet"
+    if m.research_brief:
+        table += "\n" + m.research_brief
     identity = _conversation_identity(m)
     if identity:
         table = identity + "\n" + table
@@ -517,7 +533,7 @@ def fast_fields(m: Moment) -> dict:
             + ("\n" + _awareness_text(m) if m.awareness else ""),
             "researchers": block(m.researchers or "none"),
             "history": "\n".join(part for part in (_conversation_identity(m), m.history) if part),
-            "day": m.digest or "nothing else yet",
+            "day": "\n".join(filter(None, (m.digest, m.research_brief))) or "nothing else yet",
             "learner": f"\n{m.learner}" if m.learner else ""}
 
 
@@ -584,6 +600,8 @@ def voice_recap(m: Moment) -> str:
     parts.append("\n".join(m.recap_lines) or "(nothing yet)")
     if m.digest:
         parts.append(f"Earlier in this session (past, not now): {m.digest[:500]}")
+    if m.research_brief:
+        parts.append(m.research_brief)
     if m.roster:
         parts.append(f"Researchers' work so far: {m.roster}.")
     parts.append(f"On screen now: {m.screen_voice}.")
@@ -714,7 +732,69 @@ def _voice_workspace(snapshot) -> list[str]:
         interaction["focus"] = {"role": "none", "editable": False}
     if interaction:
         lines.insert(0, "Workspace interaction: " + encode(interaction))
+    from ..workspace_observation import front
+
+    shown = {key: value for key, value in front(wire).items()
+             if value is not None and key in ("tab", "window", "specimen", "holds", "overlays", "magnifiers",
+                                              "studioVisible", "studioFocused")}
+    if shown:
+        lines.append("Workspace front: " + encode(shown))  # the Tab and window in front, the studio in view (observed)
     return lines
+
+
+KIND_WORDS = {"table": ("a table", "tables"), "outlines": ("cell outlines", "sets of cell outlines"),
+              "tracks": ("motion tracks", "sets of motion tracks"), "image": ("an image", "images"),
+              "reference": ("a reference photo", "reference photos"), "document": ("a document", "documents"),
+              "graph": ("a graph", "graphs"), "video": ("a video", "videos"), "web-page": ("a web page", "web pages"),
+              "magnifier": ("a magnifier", "magnifiers"), "note": ("a note", "notes")}
+
+
+def holds_words(holds: dict | None) -> str:
+    """What a Tab holds (the Tab strip's counts by kind, workspace-model.ts) in plain words: "a table and cell
+    outlines", "2 images"; "" when it holds nothing or the report does not say."""
+    parts = []
+    for kind, (one, many) in KIND_WORDS.items():
+        n = (holds or {}).get(kind)
+        if isinstance(n, int) and n > 0:
+            parts.append(one if n == 1 else f"{n} {many}")
+    return parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1] if parts else ""
+
+
+def overlay_words(drawn: list | None) -> str:
+    """The layers drawn on the specimen (workspace_observation.overlays) in plain words: "cell outlines (142)"."""
+    words = []
+    for layer in drawn or ():
+        what = "motion tracks" if layer.get("kind") == "tracks" else "outlines" if layer.get("id") == "outlines" else "cell outlines"
+        n = layer.get("members")
+        words.append(f"{what} ({n})" if isinstance(n, int) else what)
+    return ", ".join(words)
+
+
+def other_tabs_words(wire) -> str:
+    """The other open Tabs of this Project and what each holds, from the Tab strip: 'Other Tabs: "Cell results" (a
+    table and cell outlines), "Reference" (a reference photo)'; "" when there are none or none says."""
+    strip = next((i for i in wire.get("items") or () if i.get("id") == "workspace-tabs"), None)
+    workspace = ((strip or {}).get("view") or {}).get("legacy", {}).get("workspace") or {}
+    rows = []
+    for tab in workspace.get("tabs") or ():
+        if tab.get("front") or "holds" not in tab:
+            continue
+        held = holds_words(tab.get("holds"))
+        rows.append(f'"{inline(tab.get("title") or tab.get("id"), 80)}" ({held or "empty"})')
+    return ("Other Tabs: " + ", ".join(rows[:12])) if rows else ""
+
+
+def specimen_words(fact: dict | None) -> str:
+    """A Tab's specimen (the live view) as its Tab strip reports it (workspace_observation `specimen`), in a few words
+    after "the specimen", or "" when the report does not say."""
+    state = (fact or {}).get("state")
+    rect = (fact or {}).get("rect")
+    if state == "fill":
+        return "fills it, behind its windows"
+    if state == "float":
+        return "floats in it as a window" + (f" ({round(rect[2])}x{round(rect[3])} px at {round(rect[0])},"
+                                              f"{round(rect[1])})" if rect else "")
+    return "is hidden in it" if state == "hidden" else ""
 
 
 def _voice_windows(snapshot) -> list[str]:
@@ -722,10 +802,27 @@ def _voice_windows(snapshot) -> list[str]:
 
     The voice talks about windows; it never operates their controls, so their control
     addresses stay optional detail (`_voice_workspace`)."""
+    from ..workspace_observation import front
+
     wire = snapshot.observation.wire()
     sources = {source["key"]: source for source in wire["sources"]}
     items = sorted(wire["items"], key=lambda i: (not i.get("visible"), not i["id"].startswith("w-")))
     lines = []
+    # Which Tab of the Project is in front and the window highest on it, as the report shows them (on-screen.md); the
+    # studio out of view is said, since nothing on it is then on the user's display.
+    shown = front(wire)
+    # The Tab's specimen is part of what it holds (filling it, floating, or hidden), said with the Tab.
+    specimen = specimen_words(shown.get("specimen"))
+    held, drawn = holds_words(shown.get("holds")), overlay_words(shown.get("overlays"))
+    if shown["tabTitle"] or shown["studioVisible"] is False:
+        lines.append((f'Tab "{inline(shown["tabTitle"], 80)}" of this Project' if shown["tabTitle"] else "This Project")
+                     + (f", the specimen {specimen}" if specimen else "")
+                     + (f", holding {held}" if held else "")
+                     + (f"; drawn on the specimen: {drawn}" if drawn else "")
+                     + (", the studio not in view" if shown["studioVisible"] is False else ""))
+    others = other_tabs_words(wire)
+    if others:
+        lines.append(others)
     for item in items[:8]:
         source = sources.get(item.get("sourceKey")) or {}
         identity = source.get("identity") or {}
@@ -739,6 +836,8 @@ def _voice_windows(snapshot) -> list[str]:
             line += ", closed"
         elif not item.get("visible"):
             line += ", not visible"
+        elif item["id"] == shown["window"]:
+            line += ", in front"
         lines.append(line)
     if len(wire["items"]) > 8:
         lines.append(f"{len(wire['items']) - 8} more windows; unknown here.")
@@ -784,6 +883,8 @@ def _voice_context(m: Moment, *, recap: bool) -> str:
                                 "User level (wording only): ")
     important = ([learner] if learner else []) + ([LEAD_NOTE.strip()] if m.user_leads else [])
     important += users[-1:] if recap else []
+    if recap and m.research_brief:
+        important.append(m.research_brief)
     important += ["On screen: " + line for line in current]
     important += [m.held] if m.held else []
     important += [f"On stage: {m.stage}"] if m.stage else []
@@ -894,6 +995,47 @@ def _outlined(state, info, positions: bool, *, workspace_scoped=False, provenanc
     return rows[-20:] + away[-6:] + tail
 
 
+def _last_result_words(brain, request_snapshot=None, for_voice: bool = False) -> str:
+    """The last thing Hooke showed or said in this conversation (board.last_result), in a line: what "that" and "it"
+    mean in "explain that" (will-research, 29 Oct: the quick pass explained stomata in general instead of the
+    researcher's graphic just placed). For the brain, the line asks for the judgment `about_last` (fast.FastDecision):
+    a request about it then carries its record (resources(id="that"), read by code, fast.reading_last_result), since
+    being told where the record was did not get it read (will-research, 30 Oct, measure-c4acc90: no tool in any run).
+    Said only while there is a last result, so no other request carries it. Empty when there is none."""
+    try:
+        from ..board import last_result
+        from ..screen import screen_of
+
+        store = getattr(getattr(brain, "services", None), "day", None)
+        if store is None:
+            return ""
+        thread = store.threads.get(store.thread_for(None))
+        at = getattr(request_snapshot, "at", None) or time.time()
+        found = last_result(thread.turns if thread is not None else [], at, screen_of(brain.hub))
+    except Exception:
+        return ""
+    if found is None:
+        return ""
+    parts = []
+    if found.said:
+        parts.append(f"said: {inline(found.said[-1], 200)}")
+    if found.resources:
+        parts.append(f"made or shown: {', '.join(found.resources[:4])}")
+    if found.outlines:
+        parts.append(f"outlines: {', '.join(found.outlines[:4])}")
+    if not parts:
+        return ""
+    said = 'The last result the user saw or heard ("that", "it"): ' + "; ".join(parts) + "."
+    if for_voice:
+        return said
+    # Only a question about it reads its record: an action on it ("zoom in on it", "outline that") is done at once, as
+    # before (Will's try-out, 30 Oct: "Can you zoom in on it?" read the record too, an extra round, 6.3 s to decide).
+    return said + (' When the user asks to have it explained or described ("explain that", "what is it?", "I don\'t '
+                   'understand that"), add "about_last": true to your reply: its own record (what it is and shows, who '
+                   'made it and with what, from what, when) is then read for the answer. Never for an action on it '
+                   '("zoom in on it", "outline that", "put it in a new Tab"): do that action alone.')
+
+
 def _screen(brain, for_voice: bool, request_snapshot=None) -> str:
     """What the user has on screen besides the live view, in a line."""
     if request_snapshot is not None:
@@ -955,6 +1097,25 @@ def _screen(brain, for_voice: bool, request_snapshot=None) -> str:
                      + (f"; closed, not on screen: {[i['id'] for i in closed]}" if closed else "")
                      + ". Current action receipts supersede this starting state; "
                      "earlier conversation claims do not establish what is displayed now.\n")
+        from ..workspace_observation import front
+
+        # The Tab in front holds the specimen too (the live view: filling it, floating, or hidden; its Tab strip says).
+        shown_front = front(wire)
+        specimen = specimen_words(shown_front.get("specimen"))
+        if specimen:
+            inventory += f"On the Tab in front, the specimen (the live view) {specimen}.\n"
+        # What each Tab holds, by kind (workspace-model.ts): "which Tab has the measurements?" is read from these.
+        held, drawn = holds_words(shown_front.get("holds")), overlay_words(shown_front.get("overlays"))
+        if held:
+            inventory += f"The Tab in front holds {held}.\n"
+        if drawn:
+            inventory += f"Drawn on its specimen: {drawn}.\n"
+        others = other_tabs_words(wire)
+        if others:
+            inventory += others + ".\n"
+        last = _last_result_words(brain, request_snapshot, for_voice=for_voice)
+        if last:
+            inventory += last + "\n"
         inventory += ("Resolve the original versus new reference from these exact window resource IDs, "
                       "source websites and this conversation's action receipts, not a nearby Made today entry. "
                       "When the requested retained source is already visible, keep that window without another action; "
@@ -1043,11 +1204,15 @@ def selected_as_asked(hub, when_asked) -> str | None:
 
 
 def _roster(research, n: int = 4) -> str:
-    """The latest researchers in a line: who made what, and whether it is ready."""
+    """Researchers in a line, in the Project view's one order (project_state.ordered: running first, then finished,
+    then stopped; newest first in each), at most `n`, so a stopped one comes last or not at all: who made what, and
+    whether it is ready."""
     if research is None:
         return ""
+    from ..project_state import ordered
+
     rows = []
-    for s in research.researchers()[-n:]:
+    for s in ordered(research.researchers())[:n]:
         title = inline((s.result or {}).get("title") or s.label or s.brief, 60)
         open_ = next((q for q in getattr(s, "requests", None) or [] if q.get("status") == "asked"), None)
         asking = f", asking the user for {inline(open_.get('what'), 80)} ({open_['id']})" if open_ else ""

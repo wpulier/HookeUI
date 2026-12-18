@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  dataRows, madeWords, makerChoices, makerKey, researcherKey, researcherWork, roleOf, rowCount, rowFrom, rowHolds, rowIsNew, rowLine,
+  dataRows, madeWords, makerChoices, makerKey, makerName, researcherKey, researcherWork, roleOf, rowCount, rowFrom, rowHolds, rowIsNew, rowLine,
   rowMaker, rowMatches, rowSeenKeys, rowTitle, rowWriting, unseenRows, type DataEntry, type DataRow,
 } from './data-roles';
 import { sessionDOM, SessionNode } from './sessions.test-support';
@@ -147,6 +147,29 @@ describe('Data by what each thing is', () => {
     expect(makerKey(null)).toBe(null);
   });
 
+  it('Made by names an outside agent by its own label, after the Assistant and before researchers (ADR 0026)', () => {
+    const byAgent = entry('a1', 'population', { role: 'analysis', maker: { kind: 'agent', id: 'ac_1', name: 'Claude Code' } });
+    const asked = entry('c1', 'result', { role: 'analysis', maker: { kind: 'assistant', name: 'The Assistant' } });
+    const choices = makerChoices(dataRows([byAgent, asked, outlines]));
+    expect(choices.map((choice) => [choice.key, choice.name])).toEqual([['you', 'You'], ['assistant', 'The Assistant'], ['a:Claude Code', 'Claude Code']]);
+    expect(makerName('a:Claude Code')).toBe('Claude Code');
+    expect(dataRows([byAgent, outlines]).filter((item) => rowMaker(item) === 'a:Claude Code').map((item) => item.key)).toEqual(['a1']);
+  });
+
+  it('keeps system work and a legacy unnamed researcher distinct from connected agents', () => {
+    const system = entry('system-work', 'project', { role: 'history', maker: { kind: 'system', name: 'Hooke system' } });
+    const legacy = entry('legacy-work', 'project', { role: 'history', maker: { kind: 'researcher', name: 'Researcher (identity not recorded)' } });
+    const external = entry('external-work', 'project', { role: 'history', maker: { kind: 'agent', id: 'ac_1', name: 'Codex' } });
+    const rows = dataRows([system, legacy, external]);
+    expect(makerChoices(rows)).toEqual([
+      { key: 'system', name: 'Hooke system' },
+      { key: 'a:Codex', name: 'Codex' },
+      { key: 'r:Researcher (identity not recorded)', name: 'Researcher (identity not recorded)' },
+    ]);
+    expect(rows.filter(item => rowMaker(item) === 'system').map(item => item.key)).toEqual(['system-work']);
+    expect(makerName('system')).toBe('Hooke system');
+  });
+
   it('search finds a row by any of its parts, its maker, its form and a source’s site', () => {
     const rows = dataRows(ALL);
     expect(rowMatches(row(rows, 'e8'), 'found')).toBe(false);
@@ -206,7 +229,7 @@ describe('Data’s list', () => {
     list.render(state(rows));
     const root = list.list as unknown as SessionNode;
     expect(root.querySelectorAll('.mm-dsection').map((head) => head.textContent)).toEqual([
-      'Pictures and recordings 1', 'Analyses 3', 'Write-ups 2', 'Sources 1', 'Other 1']);
+      'Pictures and recordings 1', 'Analyses 3', 'Write-ups 2', 'Sources 1', 'Files 1']);
     // Other is folded: its rows show once it is opened.
     expect(root.querySelector('[data-resource="b1"]')).toBe(null);
     fire(root.querySelector('.data-fold')!, 'click');

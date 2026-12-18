@@ -67,7 +67,8 @@ ROLES = {
     "bookmark": "other", "calibration": "other", "taught-label": "other", "project": "other",
     "member": None, "outcome": None, "fact": None, "job": None,  # not listed in Data (as before)
 }
-RESULT_ROLES = {"reference": "source"}  # a result's media -> its role (media.REFERENCE: a photo from the web)
+RESULT_ROLES = {"reference": "source",  # a result's media -> its role (media.REFERENCE: a photo from the web)
+                "document": "writeup"}  # a document write_document wrote from the Project's records (documents.py)
 
 # Kinds the brain's `resources` tool and a researcher's listing leave out unless asked for by kind (or one read by
 # its id): a researcher's sources, tables, charts and other work are many entries, and context earns its place
@@ -93,7 +94,10 @@ PRODUCT_KINDS = frozenset({"population", "tracks", "research", "recording", "boo
 # A result entry is a product only when its producer made a picture to keep that is not one of the user's sources (a
 # reference photo); counts, measurements, comparisons and where-is answers are answers. A clearer picture (enhance)
 # and a snapshot's own "result" entry are sources (library.py), not products.
-PRODUCT_RESULTS = frozenset({"reference_photo"})
+PRODUCT_RESULTS = frozenset({"reference_photo", "show_web",  # a reference photo, a video or page from the web
+                             "write_document",  # a document written from the Project's records
+                             "experiment",  # an experiment's results and its comparison table (experiments.py)
+                             "propose_experiments", "revise_design"})  # experiment designs' plan cards
 
 
 # What a researcher makes: its report (`research`) and the rest of its work, read from its research session (S4).
@@ -108,6 +112,8 @@ def is_product(kind: str, made_by: dict | None = None) -> bool:
 
 
 TOOLS = {
+    "find_workflows": "none: reads personal definitions and exact Project run receipts",
+    "workflow": "project",
     "make_table": "dataset-table",
     "edit_table": "dataset-table",
     "analyze": "analysis",
@@ -128,8 +134,15 @@ TOOLS = {
     "name_specimen": "none: a fact of the conversation, in the day's journal",
     "new_thread": "none: starts a conversation",
     "switch_thread": "none: goes back to a conversation",
-    "new_session": "none: starts a session (its journal is the session itself, listed from the journals)",
+    "new_project": "none: starts a Project (its journal is the Project itself, listed from the journals)",
+    "new_session": "none: new_project's earlier name; starts a Project the same way",
     "switch_session": "none: opens an earlier session",
+    "list_projects": "none: reads the Projects list (day/catalogue.py)",
+    "rename_project": "none: names a Project in its own journal, with an undo record",
+    "organize_project": "none: reads what tidying the Project can act on, and keeps a proposal in memory",
+    "apply_organization": "none: names, material groups and Tab closes the user agreed to, each with an undo record",
+    "archive_project": "none: puts Projects away in their own journals (nothing moved or deleted), with an undo record",
+    "undo_project_change": "none: puts back a Project change from its undo record",
     "show_measurements": "none: opens the measurements table of what was already measured (tables.py reads it)",
     "assets": "none: reads the library (All assets)",
     "add_asset": "none: puts an asset on stage; the session's journal keeps it as one of its sources",
@@ -137,6 +150,7 @@ TOOLS = {
     "recall": "none: reads today's conversations",
     "capabilities": "none: reads what the app can do",
     "models": "none: reads the Models page's rows (catalog_view.py)",
+    "models_in_use": "none: reads the settings, which model does each job (models_in_use.py)",
     "get_model": "none: starts a download into the models folder, said in Activity (downloads.py)",
     "turn_on": "none: starts the downloads and installs a job's option needs, each its own (capability_shelf.py)",
     "run_capability": "result",
@@ -149,6 +163,7 @@ TOOLS = {
     "suggest_next": "none: suggests what to do next",
     "resources": "none: reads this index",
     "retrieve_page": "none: retrieves a web page and source link for the answer, without creating a researcher",
+    "camera_status": "none: reads the camera checklist and current Studio surface only",
     "inspect_camera": "none: acquires original held camera pixels for the original answer; no index entry, saved artifact or visual effect",
     "annotate_resource": "annotation",
     # The magnifier
@@ -162,6 +177,17 @@ TOOLS = {
     "focus_check": "result",
     "show_in_magnifier": "none: shows a picture that exists",
     "reference_photo": "result",  # a reference photo from the web, kept with its source and licence (media.REFERENCE)
+    "show_web": "result",  # a video or web page from the web, kept with its source and link, opened in a window
+    "write_document": "result",  # a document written from the Project's records, kept under Write-ups (documents.py)
+    # An experiment (experiments.py): its frames, workflow runs and the models' cells, then its comparison table and its
+    # results document (Write-ups), kept when it finishes; planning it makes only its plan.
+    "experiment": "project, population, result",
+    "experiment_status": "none: reads an experiment's records",
+    # Experiment designs (experiment_design.py): the plan cards, a document in Data (Write-ups); a design's Study plan is
+    # a Study of its own in the Project store.
+    "propose_experiments": "result",
+    "revise_design": "result",
+    "study_plan": "project",
     "close_magnifier": "none: closes the magnifier",
     "enhance": "result",
     "snapshot": "snapshot, result",  # its file, and with native windows the result a window opens by its id
@@ -189,7 +215,22 @@ TOOLS = {
     "stop_watching": "none: stops a watch",
     "watching": "none: reads the watches",
     "where_is": "result",
+    "guide": "named-outline",  # the thing it finds to guide to (find's outline); its lines are the conversation's
+    "stop_guiding": "none: stops guiding",
+    "guiding": "none: reads the guidance",
     "show_map": "none: opens the slide map",
+    # The microscope through the scope bridge: its pictures and receipts are the bridge's (services/scope_bridge), each
+    # receipt filed in the session's journal as an app notice
+    "microscope": "none: reads the microscope's state",
+    "move_stage": "none: moves the microscope's stage; its receipt is in the journal",
+    "scope_snap": "none: a picture the scope bridge keeps; its receipt is in the journal",
+    "scope_focus": "none: moves the microscope's focus; its receipt is in the journal",
+    "scope_exposure": "none: sets the microscope's exposure; its receipt is in the journal",
+    "scope_channel": "none: switches the microscope's channel; its receipt is in the journal",
+    "scope_light": "none: switches the microscope's light; its receipt is in the journal",
+    "scope_acquire": "none: pictures the scope bridge keeps; its receipt is in the journal",
+    "stop_scope": "none: stops the microscope",
+    "scope_limits": "none: reads or changes the user's limits for the microscope",
     "bookmark": "bookmark",
     "way_to_bookmark": "result",  # a measurement of where it is from the view now, as where_is (review note)
     "seen_before": "none: reads what was named today",
@@ -201,6 +242,11 @@ TOOLS = {
     "research_status": "none: reads the researchers",
     "summarize_research": "none: reads the researchers' work",
     "cancel_researcher": "none: stops a researcher",
+    "start_agent": "none: starts an outside agent; what it keeps is its own (agents/conductor.py)",
+    "agents": "none: reads the workers",
+    "agent_note": "none: a note to an outside agent",
+    "stop_agent": "none: stops an outside agent",
+    "answer_agent": "none: the user's answer to an outside agent's ask",
     "researcher_note": "clip",  # a note to a working researcher; with hold_seconds, the footage it asked for (held.py)
     "set_research_cap": "none: changes a preference",
     "propose_correction": "temporary: a proposal until the user accepts it; accepting relabels the outline",
@@ -233,11 +279,44 @@ COMMANDS = {
     "research-presentation": "research",
     "research-open-capture": "none: opens the original retained frame without acquisition or analysis",
     "research-cancel": "none: stops a researcher",
+    # An experiment's card (experiments.py): Run it makes what the experiment tool's run makes; Stop and Open results
+    # make nothing new.
+    "experiment": "project, population, result",
+    # A Project card's button (brain/toolbox/projects.py): Do it renames and groups as apply_organization does; Not now
+    # and Undo make nothing new.
+    "project-card": "none: applies, drops or undoes a tidy the user agreed to, in the Project's own journal",
     "dataset": "dataset",
     "dataset-rename": "dataset",
     "dataset-trash": "none: moves a dataset aside (the user's)",
     "dataset-reveal": "none: shows a dataset in the Finder",
     "sessions-reveal": "none: shows the folder every Project is saved in, in the Finder",
+    "project-export-prepare": "none: reads an estimate and dependency limitations before exporting",
+    "project-export": "none: starts a tracked immutable folder snapshot outside accepted research records",
+    "project-export-status": "none: reads an existing Project export operation",
+    "project-export-reveal": "none: reveals the verified exported folder identity in Finder",
+    "project-export-stop": "none: requests cancellation of the original Project export operation",
+    "project-publish-prepare": "none: seals and reviews a publication on this Mac; nothing leaves it",
+    "project-publish": "none: sends the reviewed publication to a remote and records it in the journal (ADR 0028)",
+    "project-start-from": "none: restores a working copy of a publication as a new local Project folder",
+    "project-update-from": "none: adds newer published revisions through the owner-aware import's prefix rule",
+    "project-remote-status": "none: reads where the Project was published and backed up and what it was started from",
+    "project-backup": "none: sends the whole Project to a private backup and records it in the journal (ticket 08)",
+    "project-restore": "none: restores a backed-up Project as this Mac's Project folder, with the same identity",
+    "project-backup-delete": "none: marks a backup for deletion; it stays restorable for 30 days, then is removed",
+    "project-backup-keep": "none: keeps a backup that was marked for deletion",
+    "project-publish-review": "none: reads the exact publication review an agent asked the owner to publish",
+    "project-record-review": "none: owner reviews whole shared Record inclusion and required space",
+    "project-record-include": "none: owner explicitly copies the whole reviewed Record dataset into a Project",
+    "project-record-status": "none: owner observes an admitted whole Record inclusion",
+    "project-record-stop": "none: owner requests stopping an admitted whole Record inclusion",
+    "project-copy-prepare": "none: reviews a verified export and space before working-copy restoration",
+    "project-copy-restore": "none: starts a tracked working copy without registration, grants or execution",
+    "project-copy-status": "none: reads a working-copy restoration operation",
+    "project-copy-stop": "none: requests cancellation of the original restoration operation",
+    "project-copy-reveal": "none: reveals the verified working-copy destination in Finder",
+    "project-storage": "none: reads the current Project location and collection readiness",
+    "project-open-folder": "none: registers an owner-selected working Project folder without granting agent access or moving the stage",
+    "project-reveal": "none: reveals the verified current Project folder in Finder",
     "rig": "calibration",
     "scale": "calibration",
     "arena": "temporary: a blind trial's outlines, until its vote",
@@ -254,6 +333,8 @@ COMMANDS = {
     "observe-again": "none: asks the outside world again (a licence's access, whether a key works: observed.py)",
     "observe-confirm": "none: keeps the user's word that they accepted a licence (observed.py)",
     "page-opened": "none: the studio says it shows a page the agent opened (open_models)",
+    "table-window-result": "none: the studio says whether it opened the table window an agent asked for (table_window.py)",
+    "web-window-result": "none: the studio says whether it opened the web page or video window Hooke asked for (web_window.py)",
     "model-download-cancel": "none: stops a download; what it fetched stays in its staging folder for next time",
     "model-install": "none: makes a model's own Python in the catalog's envs folder (envs.py); said in Activity",
     "model-prepare": "none: prepares candidate dependencies for private review, without operation activation or qualification",
@@ -322,6 +403,7 @@ COMMANDS = {
     "view": "none: the studio covers the live view to look back at a session, or shows it again (no looks meanwhile)",
     # A session's sources (library.py, sources.py; ADR 0022): kept in the session's journal and the library's file.
     "source": "asset",
+    "source-retain": "asset",
     "source-remove": "none: takes an asset out of the session (its journal); the library keeps it",
     "source-restore": "none: puts a removed asset back in the session (its journal)",
     "asset-meta": "none: the user's fields of an asset, kept in the library (library.jsonl)",
@@ -358,6 +440,7 @@ BACKGROUND = {
     "enrich": "temporary: descriptions under labels, cached for the day",
     "seen": "named-outline",
     "watcher": "result",
+    "guide": "none: direction lines while guiding the user's hands, filed in the conversation",
     "datasets": "dataset",
     "recordings": "recording",
     "research": RESEARCH_WORK + ", population, result, tracks",  # researchers' work, and their hands' runs (research/hands.py), never on screen

@@ -10,7 +10,8 @@ starts them (gpu_worker/boot.py roles), and times clicks:
   ten times a second on the follow worker, as in `cells-clicks`.
 
 Each under each setting:
-- "today": as the app runs now (caps main 4, follow 4, analysis 2 threads; no lane);
+- "today": as the app runs now (caps main 4, follow 4, analysis 2 threads, default lane);
+- "off": no lane, with the same thread caps;
 - "lane-cells": MICROMIND_CLICK_LANE=cells (gpu_worker/lane.py: each Cellpose tile waits while a click is answered);
 - "lane-all": MICROMIND_CLICK_LANE=all (the follower's steps wait too);
 - "caps": a tighter cap beside the click worker (analysis 1 thread, follow 2);
@@ -42,6 +43,7 @@ from orchestrator.gpu_client import GpuClient
 
 SETTINGS = {
     "today": {},
+    "off": {"MICROMIND_CLICK_LANE": "off"},
     "lane-cells": {"MICROMIND_CLICK_LANE": "cells"},
     "lane-all": {"MICROMIND_CLICK_LANE": "all"},
     "caps": {"MICROMIND_HEAVY_THREADS": "1", "MICROMIND_FOLLOW_THREADS": "2"},

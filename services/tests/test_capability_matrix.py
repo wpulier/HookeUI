@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from pathlib import Path
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -29,11 +30,13 @@ from orchestrator.model_checks import STOMA_BOX
 
 ACTORS = ("chat", "voice", "researcher")
 # A researcher's own operations (research_worker.budget.RUN_OPERATIONS), by the capability that is each.
-RUNS = {"research-run": "segment", "research-enhance": "enhance", "research-motion": "motion"}
+RUNS = {"research-run": "segment", "research-enhance": "enhance", "research-motion": "motion", "research-classify": "classify"}
+# What a researcher's `run` of one of them names besides its operation (classify: its models and classes, W5).
+RUN_ARGS = {"research-classify": {"models": ["gemini-3.8-flash", "gpt-6.1-sol"], "classes": ["guard cell", "pavement cell"]}}
 # Roles a request names a model for with `use` (names.roles), by the operation or setting `use` takes.
 USE_AS = {"outline": "outline", "cells": "cells", "embed": "looks"}
 # Methods whose choice runs a model of its own: set as the Behaviour menu sets them, from now on.
-BEHAVIOUR = ("dissect", "track", "claim_check", "lesson_check", "reference_search")
+BEHAVIOUR = ("dissect", "track", "claim_check", "lesson_check", "reference_search", "guide")
 BUDGET_S = 90.0
 _spent: dict[str, float] = {}
 pytestmark = pytest.mark.wall_clock  # make test-timing runs the whole matrix: its time bound sums every row's
@@ -67,7 +70,33 @@ RUN_CHOOSES = ("the cell finder is the researcher's own choice in its `run` (res
                "request's that started it; the researcher row reaches it")
 RUN_ENGINE = ("a researcher's `run` asks the app for an operation; its own model was chosen when it started (chat and the "
               "voice reach it by starting one)")
+DESIGN_ASK = "help me design an experiment on whether light opens these stomata"
 PLANS: dict[str, Plan] = {
+    # The real registry reads catalog descriptors and retains a frozen definition. No model or scientific run
+    # is stood in for here; fitting and workflow execution have their separate exact-input/receipt checks.
+    "find-workflows": Plan("which scientific capabilities can I use in a workflow?", [
+        ("find_workflows", {"capabilities": True})]),
+    "workflow": Plan("save a workflow that exports its exact input", [("workflow", {"command": {
+        "action": "create", "name": "Export the retained input", "request": "f" * 32,
+        "graph": {"format": 1, "input": {"kind": "scientific-scene"}, "nodes": [
+            {"id": "export", "name": "Export input", "kind": "export", "needs": ["input"], "settings": {}}]},
+    }})]),
+    # An experiment (W5): planning it runs nothing before the user's yes, so its models and its audit researcher are
+    # not on this path; the approved run reaches each through the runner and the research manager (test_experiments).
+    "experiment": Plan("compare Cellpose and micro-sam on this footage and have a researcher audit it", [
+        ("experiment", {"do": "plan", "models": ["cellpose-sam", "micro-sam-lm"], "frames": 3})],
+        not_on_path={"cells": "a plan runs nothing before the user's yes; the approved run segments each frame with each "
+                              "model through the runner (test_experiments)",
+                     "research": "the audit researcher starts only in the approved run (test_experiments)"}),
+    "experiment-status": Plan("how is the experiment going?", [("experiment_status", {})],
+                              before=[("experiment", {"do": "plan", "models": ["cellpose-sam", "micro-sam-lm"]})]),
+    # Designing experiments with the user (Lane C; test_experiment_design runs the journey, a design run on a yes too).
+    "propose-experiments": Plan(DESIGN_ASK, [("propose_experiments", {"question": DESIGN_ASK, "open": False})]),
+    "revise-design": Plan("three replicates, add a dark control", [
+        ("revise_design", {"design": "d1", "change": "three replicates, add a dark control", "open": False})],
+        before=[("propose_experiments", {"question": DESIGN_ASK, "open": False})]),
+    "study-plan": Plan("save the first design as a plan", [("study_plan", {"do": "save", "design": "d1"})],
+                       before=[("propose_experiments", {"question": DESIGN_ASK, "open": False})]),
     "saved-make-table": Plan("keep these measurements in an editable table", [
         ("make_table", {"sources": [{"id": "e1", "revision": 0}], "mode": "frozen"})], ("cells",)),
     "saved-edit-table": Plan("name the saved table", [
@@ -112,6 +141,10 @@ PLANS: dict[str, Plan] = {
     "compare": Plan("compare these two", [("compare", {"a": "o1", "b": "o2"})], ("outline", "outline2")),
     "compare-models": Plan("compare these two models on that", [("compare_models", {
         "operation": "{use_as}", "object": O1, "implementations": ["{name}", "{other}"]})], ("outline",), names_model=True),
+    # Several models name the same cells (W5): the vision models are the scripted provider's, MedSigLIP the heavy worker's.
+    "compare-classifiers": Plan("compare Gemini, GPT and MedSigLIP at classifying these cells", [("compare_models", {
+        "operation": "classify", "implementations": ["gemini-3.8-flash", "gpt-6.1-sol", "medsiglip-448"],
+        "classes": ["guard cell", "pavement cell"]})], ("cells",)),
     "contrast": Plan("how are these two different?", [("contrast", {"a": "o1", "b": "o2"})], ("outline", "outline2")),
     "focus-check": Plan("is it in focus?", [("focus_check", {"object": O1})], ("outline",)),
     "show-picture": Plan("show me the labelled picture", [("show_in_magnifier", {"researcher": "r1"})], ("lesson",)),
@@ -154,6 +187,25 @@ PLANS: dict[str, Plan] = {
     "watching": Plan("what are you watching for?", [("watching", {})], before=[("watch", {"what": "movement", "by": "motion"})]),
     "map-show": Plan("show me the map", [("show_map", {})]),
     "where-is": Plan("where was the stoma?", [("where_is", {"object": O1})], ("outline",)),
+    "guide": Plan("find me a stoma and centre it", [("guide", {"object": O1})], ("outline",),
+                  not_on_path={"guide": "its first line is the app's own reading, said at once; the model judges the lines "
+                               "after it as the slide moves, on later frames, never inside the request (test_guide.py)"}),
+    # The microscope's motors through a scope bridge on the virtual OpenFlexure microscope (the world's `scope`): it moves,
+    # snaps and focuses; it has no exposure, channel or light of its own to set, so those are refused, saying so.
+    "microscope": Plan("what is the microscope doing?", [("microscope", {})]),
+    "move-stage": Plan("move the stage 20 microns right", [("move_stage", {"x": 20})]),
+    "scope-snap": Plan("take a picture with the microscope", [("scope_snap", {})]),
+    "scope-focus": Plan("autofocus", [("scope_focus", {"range": 2, "step": 1})]),
+    "scope-exposure": Plan("set the exposure to 20 ms", [("scope_exposure", {"ms": 20})],
+                           expect="refused: does not set the exposure"),
+    "scope-channel": Plan("switch to FITC", [("scope_channel", {"name": "FITC"})], expect="refused: no channel"),
+    "scope-light": Plan("turn the light off", [("scope_light", {"on": False})], expect="refused: not switched from here"),
+    "scope-acquire": Plan("take three pictures a second apart",
+                          [("scope_acquire", {"plan": {"time_plan": {"interval": 0, "loops": 3}}})]),
+    "stop-scope": Plan("stop", [("stop_scope", {})]),
+    "scope-limits": Plan("what are the microscope's limits?", [("scope_limits", {})]),
+    "stop-guiding": Plan("stop guiding", [("stop_guiding", {})], ("outline",), before=[("guide", {"object": O1})]),
+    "guiding": Plan("what are you guiding me to?", [("guiding", {})], ("outline",), before=[("guide", {"object": O1})]),
     "bookmark": Plan("bookmark this, the nice stomata", [("bookmark", {"note": "the nice stomata"})]),
     "way-to-bookmark": Plan("which way is the stomata I marked?", [("way_to_bookmark", {})],
                             before=[("bookmark", {"note": "the nice stomata"})]),
@@ -161,6 +213,10 @@ PLANS: dict[str, Plan] = {
     "snapshot": Plan("save this view", [("snapshot", {})]),
     "seen-before": Plan("have we seen this before?", [("seen_before", {})], ("outline", "seen")),
     "what-data": Plan("what data do we have?", [("resources", {})]),
+    # Written by the brain's own model from the Project's records (a count made first), kept under Write-ups.
+    "write-document": Plan("write out the interesting findings so far", [
+        ("write_document", {"about": "the interesting findings so far"})], before=[("count", {"label": "stoma"})]),
+    "camera-status": Plan("is my camera live on stage?", [("camera_status", {})]),
     "inspect-camera": Plan("compare this view with the saved picture", [("inspect_camera", {})]),
     "how-known": Plan("how do you know it's a stoma?", [("resources", {"id": O1})], ("outline",)),
     "user-annotation": Plan("keep this as my tentative observation", [("annotate_resource", {"text": "two guard cells"})],
@@ -170,6 +226,7 @@ PLANS: dict[str, Plan] = {
     "new-thread": Plan("new topic", [("new_thread", {"title": "leaf"})]),
     "switch-thread": Plan("back to the previous one", [("switch_thread", {"thread": "t1"})], before=[("new_thread", {"title": "leaf"})]),
     "new-session": Plan("start a new session", [("new_session", {"name": "kidney section"})]),
+    "new-project": Plan("create a new project called experiment", [("new_project", {"name": "experiment"})]),
     # The library (brain/toolbox/library.py): looking touches no session; putting one on stage is the `source` command,
     # here refused for an asset the stand-in world has none of, saying why.
     "find-assets": Plan("which recordings of rotifers do I have?", [("assets", {"words": "rotifer"})]),
@@ -180,6 +237,17 @@ PLANS: dict[str, Plan] = {
                       expect="refused: there is no asset a999999"),
     "switch-session": Plan("go back to the previous session", [("switch_session", {"session": "previous"})],
                            before=[("new_session", {"name": "kidney section"})]),
+    # Projects by voice (brain/toolbox/projects.py): find, rename, tidy (proposed, then applied on the yes), archive, undo.
+    "list-projects": Plan("what Projects do I have on guard cells?", [("list_projects", {"about": "guard cells"})]),
+    "rename-project": Plan("call this Project Stomata in light", [("rename_project", {"name": "Stomata in light"})]),
+    "organize-project": Plan("tidy this Project", [("organize_project", {})]),
+    "apply-organization": Plan("yes, do it", [("apply_organization", {"confirms": "o1", "asked_with": "yes, do it"})],
+                               before=[("organize_project", {"plan": {"name": "Leaf epidermis"}})]),
+    "archive-project": Plan("archive the previous one", [("archive_project", {
+        "projects": ["previous"], "asked_with": "archive the previous one"})],
+                            before=[("new_session", {"name": "kidney section"})]),
+    "undo-project-change": Plan("undo that", [("undo_project_change", {})],
+                                before=[("rename_project", {"name": "Stomata in light"})]),
     "you-lead": Plan("let me find it myself", [("set_lead", {"user_leads": True})]),
     "level": Plan("explain it more simply", [("set_level", {"level": "simple"})]),
     "suggest-next": Plan("what should I look at next?", [("suggest_next", {"text": "look at the guard cells next"})]),
@@ -191,6 +259,17 @@ PLANS: dict[str, Plan] = {
     "research-status": Plan("how is the researcher doing?", [("research_status", {})], ("lesson",)),
     "summarize-research": Plan("what have they found?", [("summarize_research", {"label": "guard cells"})], ("lesson",)),
     "cancel-research": Plan("stop the researcher", [("cancel_researcher", {"researcher": "r2"})], ("working",)),
+    # Outside agents (ADR 0029): the tests' world has no agent program installed (conftest), so starting one says so and
+    # nothing is launched; the conductor's own tests drive recorded streams of the real programs (test_agents_*.py).
+    "start-agent": Plan("ask Codex to write a stomata-tracking capability", [("start_agent", {
+        "program": "codex", "task": "write a stomata-tracking capability",
+        "asked_with": "ask Codex to write a stomata-tracking capability"})], expect="refused: Codex isn't installed on this Mac"),
+    "agents-status": Plan("what's everyone doing?", [("agents", {})]),
+    "agent-note": Plan("tell Codex to use micro-sam", [("agent_note", {"agent": "Codex", "text": "use micro-sam"})],
+                       expect="refused: No agent called Codex"),
+    "stop-agent": Plan("stop Grok", [("stop_agent", {"agent": "Grok"})], expect="refused: No agent called Grok"),
+    "answer-agent": Plan("yes, allow it", [("answer_agent", {"answer": "allow", "asked_with": "yes, allow it"})],
+                         expect="refused: No outside agent is asking for anything now"),
     "followup": Plan("ask the researcher why", [("researcher_followup", {"researcher": "r1", "question": "why do they close?"})],
                      ("lesson",), not_on_path={"research": ENGINE_KEPT}),
     "revise": Plan("make question 2 easier", [("revise_work", {"researcher": "r1", "change": "make question 2 easier",
@@ -223,6 +302,7 @@ PLANS: dict[str, Plan] = {
     # The Models page in words (brain/toolbox/catalog.py): in this rig every model on this Mac counts as downloaded, so
     # nothing is offered and the yes is refused saying so; no studio answers open-page, so the card is refused too.
     "ask-about-models": Plan("what do I need to set up?", [("models", {})]),
+    "models-in-use": Plan("what models are powering you right now?", [("models_in_use", {})]),
     "get-model": Plan("yes, download it", [("get_model", {"model": "all", "asked_with": "yes, download it"})],
                       before=[("models", {})], expect="refused: not offered just now"),
     "open-model-card": Plan("add my OpenAI key", [("open_models", {"model": "OpenAI key"})],
@@ -236,14 +316,18 @@ PLANS: dict[str, Plan] = {
                                 [("describe_capability", {"capability": "stand-in-describer"})], setup=("kind",)),
     "turn-on-capability-agent": Plan("turn on Find every cell", [("turn_on", {"job": "Find every cell",
                                                                                "asked_with": "turn on Find every cell"})]),
+    # No studio here: it is not shown, and where it is saved is said (table_window.py; never a page taken as shown).
     "show-measurements": Plan("show me the cell measurements as a table", [("show_measurements", {})], setup=("cells",),
-                              expect="refused: did not say it shows"),
+                              expect="refused: saved in Data"),
     "which-models": Plan("which models can do this?", [("capabilities", {"operation": "{use_as}"})], names_model=True, reach="listed"),
     "use-for-request": Plan("use SAM 2.1 for this one", [("use", {"operation": "outline", "implementation": "SAM 2.1 tiny",
                                                                   "by": "user"})]),
     "set-default-model": Plan("always use this one from now on", [("set_default", {"operation": "{use_as}", "implementation": "{name}",
                                                                                      "by": "user"})], names_model=True, reach="set"),
     "retrieve-page": Plan("pull up a page about stomata", [("retrieve_page", {"query": "stomata"})]),
+    # Found and checked (the video search asked, its result judged), kept in Data; this rig has no studio to show it in.
+    "web-video": Plan("find a YouTube video about stomata and open it", [("show_web", {"video": "stomata"})],
+        expect="refused: this studio has no Project workspace to show it in"),
     # Researchers' work: asked for by chat and voice (start_researcher), and a researcher's own operations by its `run`.
     "research": Plan("look into why stomata close", [("start_researcher", {"brief": "why stomata close", "effort": "quick",
                                                                            "asked_with": "look into why stomata close"})]),
@@ -269,6 +353,16 @@ PLANS: dict[str, Plan] = {
     "research-motion": Plan("have a researcher measure how fast these swim", [("start_researcher", {
         "brief": "measure how fast these swim", "effort": "quick",
         "asked_with": "have a researcher measure how fast these swim"})], not_on_path={"researcher:research": RUN_ENGINE}),
+    "research-classify": Plan("have a researcher run five classifying models on these cells and compare them", [(
+        "start_researcher", {"brief": "run five classifying models on these cells and compare them", "effort": "standard",
+                             "asked_with": "have a researcher run five classifying models on these cells and compare them"})],
+        ("cells",), not_on_path={"researcher:research": RUN_ENGINE}),
+    # A chart or an animation of a kept table: a research researcher's own tools (measurement_charts.py), never a video.
+    "research-chart": Plan("have a researcher chart the nucleus areas", [("start_researcher", {
+        "brief": "chart the nucleus areas", "effort": "quick", "asked_with": "have a researcher chart the nucleus areas"})]),
+    "research-animation": Plan("have a researcher animate the measurements table", [("start_researcher", {
+        "brief": "animate the measurements table", "effort": "quick",
+        "asked_with": "have a researcher animate the measurements table"})]),
 }
 
 
@@ -339,11 +433,41 @@ def test_every_capability_and_actor_has_a_planned_row():
 
 
 # --- running the rows ---------------------------------------------------------------------------------------------------
+_SCOPE: dict = {}
+
+
+def scope_bridge_url() -> str:
+    """One scope bridge per test process on the harness's virtual OpenFlexure microscope (sim/virtual_scope.py), for
+    the microscope's rows: every rig's app is given it (MICROMIND_SCOPE_URL), as `make start SCOPE_BACKEND=...` does."""
+    if "url" not in _SCOPE:
+        import tempfile
+
+        import cv2
+
+        from scope_bridge.backends.openflexure import OpenFlexure
+        from scope_bridge.bridge import ScopeBridge
+        from scope_bridge.server import serve
+        from sim.virtual_scope import VirtualScope
+
+        rng = np.random.default_rng(4)
+        slide = cv2.GaussianBlur(rng.uniform(0, 255, (600, 600)).astype(np.float32), (0, 0), 1.5)
+        slide = cv2.cvtColor(cv2.normalize(slide, None, 30, 230, cv2.NORM_MINMAX).astype(np.uint8), cv2.COLOR_GRAY2BGR)
+        scope = VirtualScope(slide, size=(160, 120), disc=(80.0, 60.0, 55.0), zoom=1.0, fps=5, motor_speed=1e6,
+                             motor_z_speed=1e4)
+        scope.serve()
+        bridge = ScopeBridge(OpenFlexure(scope.url, um_per_z_step=0.01), Path(tempfile.mkdtemp(prefix="matrix-scope-")))
+        server = serve(bridge, 0)
+        _SCOPE.update(scope=scope, bridge=bridge, server=server, url=f"http://127.0.0.1:{server.server_address[1]}")
+    return _SCOPE["url"]
+
+
 @pytest.fixture
 def world(tmp_path, monkeypatch):
     """Keys present, every model's code installed, the cloud stood in for: so a row's run is the wiring, and a refusal
     a row expects is made on purpose."""
     from orchestrator import fal_segment, operations
+
+    monkeypatch.setenv("MICROMIND_SCOPE_URL", scope_bridge_url())
 
     for key in ("GEMINI_API_KEY", "OPENAI_API_KEY", "FAL_KEY", "ANTHROPIC_API_KEY", "HF_TOKEN"):
         monkeypatch.setenv(key, "stand-in")
@@ -372,9 +496,23 @@ def world(tmp_path, monkeypatch):
 
     looked: list[str] = []
 
-    async def lookup(query, *, images=False, observe=None):
+    async def lookup(query, *, images=False, videos=False, observe=None):
         looked.append(query)
+        if videos:  # a video search (show_web): one video page, its site's own title checked below
+            return [{"page": "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "title": "Stomata",
+                     "description": "how stomata open and close"}]
         return [{"page": "https://en.wikipedia.org/wiki/Stoma", "title": "Stoma", "image": "https://upload.wikimedia.org/x.jpg"}]
+
+    async def judge_videos(request, candidates):
+        return retrieval.VideoJudgment(0, "its title is about stomata")
+
+    async def oembed(page, site):  # the video site's own title, never the network here
+        return {"title": "How stomata open and close", "channel": "Plant Bio"}
+
+    from orchestrator import video_search
+
+    monkeypatch.setattr(retrieval, "judge_videos", judge_videos)
+    monkeypatch.setattr(video_search, "oembed", oembed)
 
     async def fetch_text(url, *a, **k):
         return "Stomata are pores in the epidermis of leaves."
@@ -385,8 +523,8 @@ def world(tmp_path, monkeypatch):
         return safe_fetch.FetchedImage(leaf(), 1280, 720, url, "https://en.wikipedia.org/wiki/Stoma", "Stoma", "CC BY-SA 4.0",
                                        "A. Botanist")
 
-    async def matches_photo(query, jpeg):
-        return True
+    async def look_at_photo(query, jpeg):
+        return retrieval.PhotoLook(True, "a surface view of a leaf epidermis with stomata, light microscopy")
 
     async def page_images(url, client=None):
         return []
@@ -398,7 +536,7 @@ def world(tmp_path, monkeypatch):
         return []  # nothing there: the web's photo is the one shown, the same for both choices
 
     monkeypatch.setattr(retrieval, "lookup", lookup)
-    monkeypatch.setattr(retrieval, "matches_photo", matches_photo)
+    monkeypatch.setattr(retrieval, "look_at_photo", look_at_photo)
     monkeypatch.setattr(safe_fetch, "fetch_text", fetch_text)
     monkeypatch.setattr(safe_fetch, "fetch_image", fetch_image)
     monkeypatch.setattr(safe_fetch, "page_images", page_images)
@@ -416,6 +554,46 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(trackastra_link, "link", link)
     monkeypatch.setattr(trackastra_link, "installed_version", lambda: "0.5.6")
     return {"root": tmp_path, "fal": fal, "looked": looked, "linked": linked, "catalogued": catalogued}
+
+
+def test_matrix_checks_the_worker_request_after_delayed_start(world):
+    """Admission can finish before dispatch. A research row must observe the actual worker call."""
+    from tests.capability_rig import Rig
+    from tests.waiting import HANG_S
+
+    rig = Rig(world["root"] / "delayed")
+    plan = PLANS["start-researcher"]
+
+    async def check():
+        entered, release, settling = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        settle = rig.settle
+
+        async def observe(runs):
+            settling.set()
+            await settle(runs)
+            assert len(rig.research.spawned) == 1
+
+        rig.settle = observe
+        original = rig.app.research._ensure_worker
+
+        async def delayed():
+            entered.set()
+            await release.wait()
+            return await original()
+
+        rig.app.research._ensure_worker = delayed
+        turn = asyncio.create_task(rig.turn(plan.steps, plan.words))
+        try:
+            await asyncio.wait_for(entered.wait(), HANG_S)
+            await asyncio.wait_for(settling.wait(), HANG_S)
+            assert not rig.research.spawned
+        finally:
+            release.set()
+            await asyncio.wait_for(turn, HANG_S)
+        assert len(rig.research.spawned) == 1
+        assert rig.research.spawned[0]["brief"] == plan.steps[0][1]["brief"]
+
+    asyncio.run(check())
 
 
 def run_row_group(world, capability: str, actor: str) -> list[str]:
@@ -497,7 +675,8 @@ async def _run_row(rig, world, row: Row, plan, setups) -> str:
     elif row.actor == "voice":
         runs, _found = await rig.voice(steps, plan.words)
     else:
-        reply = await rig.researcher(RUNS[row.capability], implementation=entry.name if row.role == "cells" else None)
+        reply = await rig.researcher(RUNS[row.capability], implementation=entry.name if row.role == "cells" else None,
+                                     **RUN_ARGS.get(row.capability, {}))
         return rig.judge_run(reply, row, since, world, why_unavailable(row) if not declared(plan, row) else "")
     return rig.judge(runs, row, plan, since, world, why_unavailable(row), declared(plan, row))
 

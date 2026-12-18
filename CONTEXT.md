@@ -3,9 +3,23 @@
 The domain glossary. Module names use these words, and reviews and plans use them the same way.
 How things are built is in `AGENTS.md` and the files it maps; why some things are the way they are is in `docs/adr/`.
 
+## Research ownership
+
+- **Project**: the complete ongoing body of research: its material, conversations, Studies, contributors, methods, results and decisions. People, Hooke researchers and connected agents work in the same Project.
+- **Study**: a question, protocol and research effort within a Project, rather than a researcher or only its final report.
+- **Experiment design** ("Design 2", `d2`): one way to answer a question at the microscope that Hooke drafted with the
+  user: conditions, controls, replicates, measures, duration and steps (what the user does by hand, what Hooke captures
+  and analyses). Changed by the user's words into a new version; nothing runs from a design.
+- **Study plan**: a Study's reviewed intent: its desired output, evaluation, method and limits. Saved as a draft; the
+  owner reviews it in the Study, or by their yes to its run. Raising its limits stays the owner's, in the Study.
+- **Researcher**: a person or agent contributing attributed work to a Project.
+- **Artifact**: a retained input, model, measurement, report or other output with exact revisions and provenance.
+- **Material**: an artifact used by a Project or Study. Origin and use differ: a generated model stays generated when used as a later input.
+- **Project folder**: a portable home for a Project's retained records and dependencies. Moving it preserves the Project's identity; copying it does not grant access.
+
 ## The project and its conversations
 
-- **Project** (called **Session** in existing protocols and historical documentation): the durable owner (ADR 0017): its name, its conversations, what was seen in it, its memory (summaries, settled
+- **Session** (the historical protocol name for **Project** in existing protocols and historical documentation): the durable owner (ADR 0017): its name, its conversations, what was seen in it, its memory (summaries, settled
   facts) and its work (researchers, cell outlines, motion, bookmarks, snapshots, results). A day can hold several and
   one can span days. Its id is the date it began, with ".N" for a date's later ones (`day/sid.py`). One journal per
   session (`services/sessions/<sid>/journal.jsonl`), rebuilt into `SessionStore` (old name `DayStore`). Only the user
@@ -103,8 +117,17 @@ How things are built is in `AGENTS.md` and the files it maps; why some things ar
 - **Moment**: everything a model is told about one request, captured once: the view, what is
   outlined and on screen, the researchers, the conversation, the digest, the preferences.
 - **Hands**: acting on spoken words as soon as they are heard, before the voice hands over.
-- **Hand-off** (delegation): the voice (GPT-Live) handing a request to the brain.
+- **Hand-off** (delegation): the voice (GPT-Live, or the one-brain voice's `do_in_hooke`) handing a request to
+  the brain. The one-brain voice's is a job of its own (kind "hooke", Hooke's own work in progress), listed and
+  numbered with think jobs and researchers, and stopped with `stop_work`.
 - **User leads**: the user finds things themselves; the app points and names only when asked.
+- **Scope bridge**: the one process that drives the microscope's motors, camera and light
+  (`services/scope_bridge/`), inside the **limits** the user set (the stage's box, the most one move may travel, the
+  exposure's range, the size of acquisition that asks first), with a **yes** before the light goes on or a large
+  acquisition starts, and a **receipt** for every action. ADR 0030.
+- **Guidance** (`guide`): the app directing the user's hands at the microscope, one short line at a time ("move the
+  slide left a little", "stop", "focus up"), until a thing is centred (and sharp). The app measures where it is and
+  what each move did; a model decides each line. The user's hands do the moving: the microscope has no motors here.
 - **Level**: how the user wants things explained, *simple* (the default) or *technical*,
   and whether a hint comes before the answer (*hints first*). A preference the user sets
   (settings, or `set_level` by voice or chat); every model writing for the user is told it in
@@ -162,6 +185,18 @@ How things are built is in `AGENTS.md` and the files it maps; why some things ar
 - **Measurements table:** what a cell population or a motion item measured, one row per cell or track, as the user
   sorts and downloads it (CSV). Its sizes are in µm only by the capture's own scale. _Avoid_: spreadsheet, report.
 
+## Workflows
+
+- **Workflow**: a named reusable process with declared inputs, fixed steps, saved settings and review points.
+  It belongs to the personal library and can be used in different Projects without sharing their data.
+- **Workflow version**: an exact saved definition. Editing the process creates a new version; earlier runs keep theirs.
+- **Workflow run**: one execution of a workflow version on explicitly selected data in a destination Project.
+  It keeps attempts, accepted corrections and results. This is separate from an app run or a researcher's run.
+- **Workflow attempt**: one dispatch of a step for one selected input, including a failure or an uncertain outcome.
+  Accepting a correction names its exact revision. Continuing after later corrections creates new work.
+- **Workflow review**: a stop at which the person accepts or rejects an exact saved result before dependent work starts.
+  A removed workflow leaves past runs intact; removal and stopping execution are separate actions.
+
 ## Researchers
 
 - **Researcher** ("Researcher 7"): background work the brain starts, in its own process. Said to the user as an *AI
@@ -204,7 +239,10 @@ How things are built is in `AGENTS.md` and the files it maps; why some things ar
 
 ## Datasets
 
-- **Dataset** (`ds-20261006-012923`): everything about a stretch of looking, collected while the
+- **Dataset**: a collection of research data used within a Project. A dataset can include recordings, images, matrices or other explicitly selected data.
+- **Acquired dataset**: a published dataset brought into a Project by `dataset.acquire` from its manifest: each file
+  retained with where it came from (address or mirror), its licence and checksums, and one receipt naming them all.
+- **Recorded dataset** (`ds-20261006-012923`, historically called Dataset): everything about a stretch of looking, collected while the
   user records, for later analysis by programs and agents (`docs/datasets.md`). Its edges are
   Record and its Stop and nothing else (ADR 0009). It is not tied to the day.
 - **Record**: the studio's one switch: the studio's own recording, the camera's video and a dataset.

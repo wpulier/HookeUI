@@ -98,3 +98,20 @@ it('reconnects only the explicit original session using the existing Study mutat
   expect(init?.method).toBe('POST');
   expect(JSON.parse(String(init?.body))).toEqual({session:'owner',providerSession:'sesn_original'});
 });
+
+it('counts workflow admissions without calling them accepted, and retains finished local researchers', () => {
+  const experiments = { first: { operation: 'op_first', byLabel: 'Agent A', execution: { id: 'run_first', session: study.session } } };
+  const linked = { ...study, tasks: {}, experiments };
+  expect(taskCounts(linked)).toBe('1 workflow experiment');
+  expect(studyState(linked)).toBe('Active');
+  expect(taskCounts({tasks: {local: {...study.tasks.a, status: 'completed', execution: {provider: 'local-researcher'}}}}))
+    .toBe('1 finished · findings not yet reviewed');
+});
+
+
+it('keeps a returned collaboration report distinct from owner acceptance', () => {
+  const returned = {...study.tasks.a, status:'completed', chargedMicrousd:0, specification:{provider:'collaboration'}};
+  expect(taskState(returned)).toBe('Report awaiting review');
+  expect(taskCounts({tasks:{returned}})).toBe('No experiments yet');
+  expect(taskState({...returned, specification:{provider:'claude-managed-google'}})).toBe('Accepted');
+});

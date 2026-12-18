@@ -3,12 +3,15 @@ import {asking,chipStatus,isWorking,pillState,researcherCell,todaysResearch} fro
 import {litCell,setLitCell,type LitCellState} from './lit-cell';
 import {stopRequested} from './research-stop';
 import {tabMark} from './tab-marks';
+import {researchShows,type ResearchShows} from './workspace-model';
 
 /** Virtual researchers share the work Tab row but never enter the server layout or its 24-Tab cap. */
 type Host={current:()=>boolean;row:HTMLElement;project:string;activeWorkId:string;homeWorkId?:string;activateWork:(id:string)=>Promise<boolean>;reorderWork:(ids:string[])=>void;refit?:()=>void};
 /** A researcher's or Study's Tab the person closed: what to say, and where its copy flies from (workspace-views.ts researchClosed). */
 export type ClosedTab={id:string;name:string;text:string;from:DOMRect|null;mark:Element|null;reopen:()=>void};
 type Options={
+ /** False keeps background work in the Project index and progress strip, without opening tabs. */
+ backgroundTabs?:boolean;
  /** Closed researcher Tabs and the row's order, per Project: localStorage, so a closed Tab does not return on relaunch. */
  storage:Storage;
  /** Researchers opened this session (sessionStorage): they keep their Tab until closed. */
@@ -44,6 +47,8 @@ export class WorkspaceResearchTabs {
  private rows:ResearchSession[]=[];
  private project='';
  private active='';
+ private overview=false;
+ showingOverview(value:boolean){if(value!==this.overview){this.overview=value;this.mount();}}
  /** Researcher Tabs the person closed in this Project (remembered across launches). */
  private hidden=new Set<string>();
  private opened=new Set<string>();
@@ -98,7 +103,7 @@ export class WorkspaceResearchTabs {
  /** The researchers that have a Tab in the row now. */
  private tabbed():ResearchSession[]{
   const news=this.options.isNews??this.options.isNew;
-  return this.rows.filter(row=>!this.hidden.has(row.rid)&&(row.rid===this.active||isWorking(row)||!!asking(row)||this.opened.has(row.rid)||!!news?.(row)));
+  return this.rows.filter(row=>!this.hidden.has(row.rid)&&(row.rid===this.active||this.opened.has(row.rid)||(this.options.backgroundTabs!==false&&(isWorking(row)||!!asking(row)||!!news?.(row)))));
  }
  /** True while this researcher's own Tab is in the row. */
  has(rid:string):boolean{return this.tabbed().some(row=>row.rid===rid);}
@@ -120,10 +125,11 @@ export class WorkspaceResearchTabs {
  adopt(fromId:string,rid:string){
   const id=researchId(rid),pill=this.pills.get(fromId);
   this.virtual.delete(fromId);if(this.shown===fromId)this.shown=null;
-  if(pill){this.pills.delete(fromId);this.pills.set(id,pill);pill.dataset.adopted='true';}
-  this.order=this.order.map(value=>value===fromId?id:value);
+  if(pill){this.pills.get(id)?.remove();this.pills.delete(fromId);this.pills.set(id,pill);pill.dataset.adopted='true';}
+  this.order=this.order.filter(value=>value!==id).map(value=>value===fromId?id:value);
   this.opened.add(rid);this.persistOpened();
   this.signature='';
+  if(this.rows.some(row=>row.rid===rid)){this.render();this.mount();}
  }
  /** Virtual Tabs closed by their ×, newest last, for All Tabs and Reopen. */
  closedVirtual():VirtualTab[]{return this.closed.filter(id=>this.closedVirtualTabs.has(id)).map(id=>this.closedVirtualTabs.get(id)!);}
@@ -135,11 +141,14 @@ export class WorkspaceResearchTabs {
   return [...researchers,...views];
  }
  /** The Assistant's Tab report: every researcher and view Tab, open or closed, and which one is in front. */
- report():{id:string;title:string;open:boolean;selected:boolean;kind:'researcher'|'study'|'draft'}[]{
+ report():{id:string;title:string;open:boolean;selected:boolean;kind:'researcher'|'study'|'draft';shows:ResearchShows[]}[]{
   const selected=this.selectedId(),open=new Set(this.tabbed().map(row=>row.rid));
+  // What each one shows (workspace-model.ts): a researcher's conversation and the work it made, by kind; a Study's
+  // question, steps and write-up; a draft's form.
   return [
-   ...this.rows.filter(row=>open.has(row.rid)||this.hidden.has(row.rid)).map(row=>({id:researchId(row.rid),title:`${row.name} · ${researcherObjective(row)}`,open:open.has(row.rid),selected:selected===researchId(row.rid),kind:'researcher' as const})),
-   ...[...this.virtual.values()].map(tab=>({id:tab.id,title:tab.name,open:true,selected:selected===tab.id,kind:tab.id.startsWith('study:')?'study' as const:'draft' as const})),
+   ...this.rows.filter(row=>open.has(row.rid)||this.hidden.has(row.rid)).map(row=>({id:researchId(row.rid),title:`${row.name} · ${researcherObjective(row)}`,open:open.has(row.rid),selected:selected===researchId(row.rid),kind:'researcher' as const,shows:researchShows(row.outputs,12,row.rid)})),
+   ...[...this.virtual.values()].map(tab=>({id:tab.id,title:tab.name,open:true,selected:selected===tab.id,kind:tab.id.startsWith('study:')?'study' as const:'draft' as const,
+    shows:tab.id.startsWith('study:')?[{kind:'document' as const,title:'The Study: its question, steps and write-up'}]:[{kind:'document' as const,title:'A new researcher’s form'}]})),
   ];
  }
  /** The research or view Tab in front, or '' while a work Tab is. */
@@ -266,8 +275,8 @@ export class WorkspaceResearchTabs {
    let moved=false;
    if(wanted.length!==host.row.children.length||wanted.some((node,i)=>host.row.children[i]!==node)){moved=true;for(const node of wanted)host.row.append(node);}
    this.persist();
-   const selected=this.selectedId()||workId(host.activeWorkId);
-   for(const tab of this.controls()){const active=this.identity(tab)===selected;tab.setAttribute('aria-selected',String(active));tab.tabIndex=active?0:-1;}
+   const selected=this.overview?null:this.selectedId()||workId(host.activeWorkId);
+   for(const tab of this.controls()){const active=this.identity(tab)===selected;tab.setAttribute('aria-selected',String(active));tab.tabIndex=active||this.overview&&this.identity(tab)===workId(host.activeWorkId)?0:-1;}
    const fitKey=JSON.stringify([this.order,selected,this.signature]);
    if(moved||fitKey!==this.fitKey){this.fitKey=fitKey;host.refit?.();}
   }finally{this.painting=false;}

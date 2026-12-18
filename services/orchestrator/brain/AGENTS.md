@@ -1,5 +1,25 @@
 # One brain
 
+Fresh profiles use direct action calls and speech as the model decides. Explicit saved choices for delegation
+and delayed speech still apply. Hands-free OpenAI starts sending the note and pictures at speech onset over
+WebRTC. The fast setting uses a 360 ms end pause unless semantic eagerness is set. Only Hooke requests
+a response. Hold-to-talk keeps manual boundaries. See `docs/architecture/live-research-audit.md` for the
+scripted trials and limitations. A Gemini research result waits for a gap and asks Studio to point at the
+researcher. Only a resolved mark is credited. Its audio has its own receipt and cannot authorize tools.
+
+For live research, keep the originating turn's selection through dispatch. PartnerTools
+coalesces overlapping retries by turn and action, with independent Stop receipts per
+researcher. Keep 64 recent turns and outstanding calls. Expired turns cannot replay.
+Only the offered approval can resume a pending permission in its slot. Hands binds
+the offer to Project, target, model, normalized arguments and the price. A new quote
+of the person's words is allowed. Records uses the admission policy's default effort,
+including the stored proposal when confirming. The registry serializes repeated
+admissions of the same server request during asynchronous snapshot capture.
+
+Retained `read_analysis` resolves its captured Project's numeric storage, matching
+ordinary UI and index reads. It reads accepted numbers and never reruns an evaluator
+to recover a saved result. Existing request/Project admission rules still apply.
+
 Part of the working context the root `AGENTS.md` maps. "Above" and "below" may mean parts it lists in
 other files.
 
@@ -10,7 +30,153 @@ other files.
   research, narration, view), and chat and voice both have it (the voice prompt lists the
   registry's tools). `toolbox.build(Services)` is the one way the tool list is made (the app,
   tests and benches; a tool is there only when what it acts on exists; ADR 0003); a tool fails
-  with `ToolFailed` (an `orchestrator/tools.ToolError` is one). GPT-Live is the only voice model.
+  with `ToolFailed` (an `orchestrator/tools.ToolError` is one).
+- **Live providers, one conversation** (option VOICE). **GPT-Live** (1.1 or the earlier 1) hears and speaks
+  and hands each request to `Brain.turn` by delegation; everything below about delegations, hands and view notes is its
+  lifecycle. **The one brain** (`gpt-realtime-2.1`, the default since 29 Oct 2026, when the live partner's stack became
+  Hooke's default; `voice/openai_realtime.py` + `voice/partner.py`) hears, sees the camera and Hooke's window
+  when speech starts or the Talk key goes down. With direct actions it calls a curated part of this registry itself (`voice/partner_tools.py`,
+  through `ActionRunner` in a voice Ticket of its own, the Assistant as its actor), points with `mark`, and hands hard questions, many steps and comparisons to `think`'s
+  frontier backend (option THINK; it replaced `do_in_hooke`). Its lifecycle per turn: key down (barge-in if it speaks; perception
+  taken) → release (picture and note in, commit, `response.create`) → tool calls (output, a fresh look after a screen
+  change, then the model goes on) → its words, filed as GPT-Live's are; lines nobody asked for are said only in a
+  pause. Both write the same journal lines and conversation turns; neither replaces the other
+  (docs/architecture/seeing-and-acting.md "The one-brain loop"). The one brain follows the open Project.
+  - Its binding is the studio connection (`workspace-bind`), not a Project, so each tool's pin is that studio's
+    report now.
+  - On a switch it is told the new Project (`App._session_event`'s recap); its brief is refreshed at once and its
+    marks on the Project left are cleared (`Partner.project_changed`). GPT-Live is told the same recap and its
+    delegations take a fresh pin, so the studio no longer asks the user to end Talk before switching Projects or
+    inputs, whichever voice is on.
+  - While Studio opens the Project's Tabs, show_measurements, tabs and present wait before dispatch
+    (`LANDING_WAIT_S`). If they never show, say so. A lost reply can follow a successful save, so never replay
+    a mutation on that basis. Observe the requested tab for up to 600 ms after a save (`partner_tools.py`,
+    `hands.py` and tests/test_voice_follows_project.py).
+- **Lines nobody asked for (the one brain's proactive events)** all go on one bus (`voice/events.py`), the brain's
+  (`events.bus_of(brain)`, handed with `Brain.said` to every Talk session by `voice/route.py`), so a result still owed
+  when Talk ends, or one that lands after, is said by the next session. Publishers: `Partner.happened(event, text,
+  ref=, delivery=, marks=, frame=)` → `RealtimeSession.proactive` (a researcher finished or failed, a long tool done,
+  a capability turned on, the watcher's events: `orchestrator/view_watch.py`: the slide settled on a new place, the
+  focus drifted, counted cells no longer where they were counted; a division is an interface with no detector yet),
+  `deliver` (a job's result, a background tool's, a job's question or cancellation) and `inject` (the user's own
+  actions as `user-action`, chat notes). The text is facts as JSON (what was measured, when it happened, the ids to
+  point at), never words to read out: the voice model decides how to say them, in one sentence. Each kind has one
+  route in `events.KINDS`; the publisher may give its own (`delivery`: the watcher's per WATCH choice,
+  `view_watch.DELIVERY`; a guidance's lines, kind "guide": said at once, the newest replacing one not yet said, never
+  owed, and its "Stop." and end, kind "guide-stop": owed, never replaced, cutting in over the voice's own words; both
+  said word for word, `Kind.says`, even while the user's turn waits only on its tools, `orchestrator/guide.py`): "context" (a silent system item; a burst coalesced), "idle" (said in a pause: no key held,
+  nothing said or pending, nobody spoke for 1.5 s; results within 120 ms said together) or "interrupt" (said as soon
+  as the line playing now ends, without waiting for a pause: a line the voice starts is finished or yielded to the
+  user, never cut by its own next one, Will 29 Oct; never over the user's answer); the user's quieter or "let me find things"
+  makes the watcher's all context. A result is owed until heard (the end of its audio); cut off, it comes back once
+  ("as I started to say…"); cut twice it is retired, and `Partner.retired` files one Activity line. Progress is its
+  own channel, spaced, never owed: a job (think, a slow tool) gets a line once the voice has been quiet 6 s, and a
+  second only when what it is doing has changed; the user's own tool round gets at most one, after 5 s of silence,
+  let go unheard if the result lands first and never cut once playing (seeing-and-acting.md "The one-brain loop").
+  The voice's first line as Talk connects (`opener`: what is on the stage and the obvious next thing, pointed at) is
+  an idle event too, once per Talk session, withdrawn if the user speaks or types first. Detector state is never pushed into the prompt every turn: only events, and only
+  by their rule (a standing note would be an option that must beat "model alone"). GPT-Live has no `happened`, so it
+  gets none of them; every watcher event is still logged (`watch-event`).
+- **What the voice says of a result is its receipt** (`voice/hands.py`: verified, failed, uncertain, running): a
+  background tool's (`reference_photo`, `retrieve_page`) and a job's go with their facts to `deliver`, and the
+  out-of-band wording follows `openai_realtime.RECEIPT_RULES` ("done" only for verified), falling back to the
+  receipt's own `said`. `reference_photo` in a native workspace is two actions: the lookup as background work (no UI
+  lease, no screen lock), then its window opened with `present` under a lease of its own, so a takeover meanwhile
+  leaves no window opened without a fresh look.
+- **`think` is a job** (`voice/jobs.py`, partner_tools `think`, `jobs`, `update_job`, `cancel_job`): queued, running,
+  cancelling, then done, failed or cancelled, with no cap on how many run. Jobs live on the hub (`jobs_of`), not on a
+  Talk session. Interrupting speech, a takeover or Talk ending never cancels one; `cancel_job` does, and "cancelled"
+  is said only from the job's own `job-cancelled` event once its task has stopped. A follow-up goes to the job
+  (`update_job` → `ThinkTask.updates`, read at its next step; a job waiting on its question or one that ended runs
+  again under the same id with what it did, `ThinkTask.previous`). A job's question, and a permission Hands asked
+  during it with its approval id, is a `job-question` with the job's id; the voice relays only those, and the user's
+  answer comes back through `update_job` (think's tools take `approved`). Done is decided from the receipts of its
+  acting calls (`jobs.outcome`): done only when every one ended verified (or it made none and answered); the
+  backend's `checked` is advisory, and what is not verified goes with the result. Researchers are jobs too:
+  `update_job` and `cancel_job` reach one through `researcher_note` and `cancel_researcher` (Hands, their records).
+  Each think job files one Activity line, and `project_state.jobs` numbers researchers, think jobs and hand-offs
+  (below) together by when each started, in the brief and the `resources` answer, so "the second one" resolves the
+  same way everywhere.
+- **Hand-offs as the chat shows them** (`voice/handoffs.py`; the studio's `handoffs.ts`). With PARTNER_ACTS "brain", each
+  `do_in_hooke` files a `handoff` line at once (working, titled by the voice's required `label`), `long` past
+  TOOL_WAIT_S, then its state from the brain's own turn, before the act-then-look: done (an answer, no failed step),
+  started (it started a researcher), uncertain (a step's receipt says its change was sent but not observed on screen:
+  `handoffs.unconfirmed`, never "failed"), failed with its reason, or settling while a late step runs. A refusal of the
+  brain's own call (`ToolFailed(argument=True)`: its arguments did not fit, such as an annotated picture with nothing
+  outlined) that a later call of the same tool in the turn replaced is the brain correcting itself (`handoffs.corrected`):
+  no failure, and neither it nor its words are told to the voice (live 2026-10-29: the user heard "it couldn't annotate
+  your stoma because nothing was outlined first" for an illustration that had started). A step skipped only because a
+  step it waited on did not succeed ("step 3 skipped: dependency 2 did not succeed") stands only while a failure before
+  it stands (`claims.standing`, one rule for the row, `claims.unresolved` and the studio's "!"): will-research, 30 Oct,
+  a refused place, the Tab switch after it skipped, the place made again in that Tab, in front, and the row said failed,
+  the answer check made the answer tell of the switch and "explain that" repeated it. `Dialogue.flying`
+  holds those still running, so a replay shows one an app restart cut off as unknown. The voice is told the row shows a
+  long one (`STILL_HANDED_OFF`) and, in PARTNER_ACTING_BRAIN, to say one short line for a new request only and each
+  outcome once. **A later step** (`then`, `voice/followups.py`): the voice cannot act when work lands (its unasked
+  lines have no tools), so Hooke keeps the step with the researcher the hand-off started (a hub-level `research.on_done`
+  listener, Talk on or not), hands it to the brain as a hand-off of its own when that researcher lands, and says the
+  researcher's result and the step's outcome once, together (`Partner._research_done` defers to it); a researcher that
+  did not finish leaves it undone, and that is said. With no researcher started it runs right after the first part;
+  otherwise the voice is told nothing keeps it (`not_kept`), so it is never promised. Kept in memory only.
+- **A hand-off is a job** (`voice/jobs.py` `HandoffJob`, kind "hooke"; the spec's 4.8 horizontal 1): each
+  `do_in_hooke` (and each kept later step) is Hooke's own work in progress under its row's id, in the hub's jobs beside
+  think jobs and researchers (`project_state.jobs`, "#3 Hooke's work (h3-…): running" in the brief and `resources`).
+  - **States:** running from the call; then done, failed or uncertain (a change sent but not confirmed on screen, never
+    done) from its row (`Jobs.handoff_changed`); a row the brain answered while steps still ran keeps it running until
+    those steps end (`Registry.finished` → `Jobs.run_finished`), and its row ends with them (`Handoffs.settled`).
+  - **Activity:** one line by its label: "Assistant: <label>: working", then done, did not work, "sent, but not
+    confirmed on screen" or stopped.
+  - **The chat's working signal**, as a typed Send's: `{type:"thinking", on:true, id, channel:"voice", job, label}`
+    at the call, `{…, on:false, state}` when the brain's turn on it returns (or once a stop has ended), `id` the row's
+    and the job's; typed ones carry no id.
+  - **Stopped** by the voice's `stop_work(id?)` (brain mode; the newest running hand-off when no id, a number from the
+    brief too): its brain turn and every step it started are cancelled (it runs under its own `user_stop.Stop`; the
+    `ActionRunner` registers its sequence and each step's run there, `Stop.stop_steps`), its ticket's later effects are
+    called off, and "Stopped." is said only once they have ended within `STOP_WAIT_S`; otherwise "being stopped", and
+    the stop is told once when it lands (`job-cancelled`). Work that had finished before the stop reached it says so,
+    and nothing to stop is no failure: ok (`NOTHING_TO_STOP`), with what finished in Hooke's own words and the offer to
+    undo it (will-research "stop-video", 30 Oct: every run judged "the stop action failed").
+    A cancelled step is stopped, never a failure. Its row ends `unknown` with `stopped`. Researchers are still stopped
+    through `do_in_hooke` (the brain's `cancel_researcher`). Tests: `tests/test_one_way_in.py`.
+- **The voice's state on screen** (`voice/presence.py`; W3): the one brain's session says its own phase
+  (`RealtimeSession.phase`: listening, heard, thinking from the released turn to its first words and while a tool of its
+  own runs, speaking, quiet) and `VoicePresence` adds Hooke's work in flight (this session's open hand-offs, the hub's
+  think jobs, a hand-off kept as a job under its row's key), sending the studio `{type:"voice-state", state, n, working,
+  seq, at, turn}` at each change: into a state at once, out of an active one after SETTLE_S, read again every TICK_S.
+  A hand-off's wait is Hooke working, never the voice thinking. Each change is logged (`partner-state`) for the journeys'
+  Alive line; tests/test_voice_presence.py.
+- **Where things go and where they are** (docs/architecture/on-screen.md "The workspace model", "Placing things"):
+  the brain's screen words say what each Tab holds by kind and what is drawn on the specimen (`context.holds_words`,
+  `overlay_words`, `other_tabs_words`), so "which Tab has the measurements?" is read from kinds (`tabs list
+  kind=table`). Every tool that places something takes the one vocabulary (`placement.py`: new-tab, beside, overlay,
+  window, replace, close, only; the words in each tool's description), and its receipt says where the screen shows it
+  ('Tab "Cell results" in front holds the cells' outlines on their capture, with its table beside them'), never an
+  internal word. A video or web page from the web is `show_web` (a checked search, a sandboxed window).
+- **A document of the findings** (`write_document`, `brain/toolbox/documents.py`, `orchestrator/documents.py`; W5):
+  "write out the interesting findings so far, save that doc, and open it in a new tab" is one tool. Code gives the
+  brain's own model the Project's records (ids, what made them, their numbers; researchers' and the web's words in the
+  untrusted block), the model writes the prose with each paragraph's citations, and code keeps only paragraphs citing a
+  record of this Project before saving it under Write-ups. Opened when asked, in a Tab of its own by default, done once
+  the studio shows it (docs/architecture/on-screen.md "Documents"). Only on an explicit request (a large deliverable,
+  below); a deep report that reads the web stays a researcher's.
+- **Experiments** (`experiment`, `experiment_status`; `brain/toolbox/experiments.py`, `orchestrator/experiments.py`; W5):
+  "compare Cellpose and micro-sam on this footage and have a researcher audit it" is planned first (do=plan): the brain
+  chooses the models by their ids as `use` lists them, the input (footage: N frames of the live view, one every S
+  seconds; or the view now) and the audit, in the user's words; code checks each fact (two to six models that can run
+  here, a picture, the researchers' key) and the plan is shown as a card with its steps and what it may cost. Nothing
+  runs before the user's yes: do=run with their words quoted (`asked_with`, checked against what they said:
+  `research.policy.quoted`) or the card's Run it (the version it shows). The run is a job of its own (WorkflowService:
+  each model through the runner at research priority, measured and compared per frame; then the audit researcher), its
+  card saying how it goes; `experiment_status` answers "how is it going?" from its records. Its results land in a Tab of
+  their own and its outcome is told once (`job-result` on the voice's bus, a note in the conversation). One model on
+  the view now stays `compare_models`.
+- **Designing experiments with the user** (`propose_experiments`, `revise_design`, `study_plan`, and `experiment`
+  design=...; `brain/toolbox/experiment_design.py`, `orchestrator/experiment_design.py`, `orchestrator/plan_runs.py`;
+  Lane C): "help me design an experiment on whether light opens these stomata" drafts two or three designs (the brain's
+  model judges; code checks every step's facts) shown as plan cards in a Tab; "three replicates, add a dark control" is
+  the design's next version; a picked design is saved as a Study plan (a draft); `experiment` do=plan design=d2 shows
+  its run's card, and only the user's yes (quoted, or Run it) approves the Study plan and runs its steps. In full:
+  `services/orchestrator/research/AGENTS.md`, "Experiment designs, their Study plans and their runs".
 - Keep memory lean: each request carries the eyepiece crop, a compact scene table and the
   conversation window. No long-term store or retrieval step; the common "what's that?" is
   one model call.
@@ -31,9 +197,42 @@ other files.
   a delegation done, so the app keeps each request's state). Live 2026-10-11, without it, a still-running step was
   said twice ("Still pulling that photo. Still at it.") and a failed photo, left as silent context, became an
   improvised "I found the photo, it's on your screen".
+  - **One identity per request:** a spoken request's id is its ticket's admission (`request.admission.request_id`).
+    It travels with every hand-off of it (`SpokenRequests.request_for(delegation_id)`), its findings (`requestId`), the
+    narrator's lines (`Line.request_id`) and each step's late result (`Line.outcomes`: `action:<action id>`; a model's
+    own late answer about it is `answer:action:<action id>`). What the voice has said is kept by those identities in
+    one record, `narrator.Said` (`Brain.said`, shared by every Talk session through `voice/route.py`), so an answer or
+    outcome is said once whichever path reports it: the hand-off's findings, the voice handing the same request over
+    again, a replayed delegation, a raw late result already said, or a new Talk session. Never by comparing words.
+    An identity is marked said only once it was said (ADR 0006: silence is worse than saying it twice): the
+    narrator marks it when the voice is heard starting to say it, a hand-off when its send returned; what was only told
+    (a request the app did without a hand-off, `speech.outcome_line`, failures included), a send that failed, or one
+    whose Talk session closed first, is not said, so the hand-off or the next session says it. A raw result said before
+    never silences the model's own late answer (it is said); a model answer arriving while its step's raw facts still
+    wait in the narrator's queue is said in their place (live 2026-10-28: one outline's outcome said three times).
   - **Acknowledged, once:** by the voice itself. A question's answer is said as soon as the brain has written it
-    (`Brain.turn(draft=)`, never a claim that something is done); a request to act's early answer is told to the voice,
-    not said (`SpokenRequests._answer`; the user's decision, 2026-10-11: "Sure", the card, then "There it is").
+    (`Brain.turn(draft=)`); a draft offered with steps still to run (`claims.Draft.pending`) is said with those steps
+    named as not done yet, so only what it says of them waits for their outcome, which the model judges (live
+    2026-10-28: "I've brought up the measurements table" before any tool ran), and its answer is never held back. A
+    request to act's early answer is told, not said (`SpokenRequests._answer`; the user's decision, 2026-10-11:
+    "Sure", the card, then "There it is").
+  - **Spoken and facts apart:** `openai_live.split_findings` says apart what the voice is asked to say (`spoken`,
+    commentary) and what only the model should know (`facts`, thinking on the delegation): steps still running, and
+    "nothing was outlined", a fact only for a request that asked for outlines (its look's `targets`, or a step that
+    `produces.py` says makes them) and got none; then the voice says it once, with the next useful thing to try. A
+    failed step's own `next` goes with its "Could not". Live 2026-10-28, "Nothing's outlined" was said after a table, a
+    researcher, a status and a tab request.
+  - **Not over the user:** a hand-off's findings wait while the user's words are still coming
+    (`OpenAILiveSession._hold_for_user`, at most `HOLD_FOR_USER_S`), and a failure from the narrator waits only on the
+    same time-bounded `user_talking`; what the user says meanwhile never turns them into silent context. The route gives
+    the session its spoken requests for identity only (`session.requests`), not as `spoken`, so the narrator's
+    `newest` check stays off for late results, as before Part 2.5 (any later words, a cough or a "thanks", counted as
+    newer). GPT-Live's
+    own turn-taking has no settings (OpenAI's Live reference and guides, checked 2026-10-28: no `turn_detection`, VAD,
+    `eagerness` or `interrupt_response` for `gpt-live-1`; the module docstring of `voice/openai_live.py` quotes them);
+    yielding is shaped only by the prompt's Interruption section, which follows OpenAI's prompting guide ("Keep
+    listening while the user pauses to think"). The app's `QUIET_TURN_END_S` and `SPEECH_PEAK` stay as they were: they
+    decide only captions, `interrupted` and idleness.
   - **Still working:** findings with nothing but steps running go as thinking on the delegation, said or not before
     (`openai_live.only_in_progress`).
   - **A wait:** a late step whose progress changes (a model loading, the studio out of view:
@@ -242,6 +441,33 @@ other files.
       as `user` with who and when (a day saved before this says `unknown`). The objective keeps
       who set it, and a calibration keeps the length it was made from (`Scale.facts`, for
       datasets). Field numbers 5-30 mm are accepted (a WF25x is about 9-10).
+- **"I don't understand that, explain that"** (the live partner spec's 4.8, horizontal 4: what a thing is and what made
+  it come from its record). "That" may be a result, not an outline: `board.last_result`, as of when the request was made
+  (`WhenAsked.at`), is the last thing the user saw or heard as an outcome: the newest exchange of the conversation's
+  journal with an answer (a typed answer, a hand-off's answer note, the voice's words, a late step's or a researcher's
+  note), with what its request made, opened or started (the turns' `resourceIds`, `objectIds` and `rid`), or the window in
+  front when the studio first showed it open after that answer (`Screen.opened_at`, a recorded fact, never the stacking
+  order). Nothing made after the request is what it meant. `resources(id="that")` gives it as facts, never prose: when
+  and how it was asked, what was said, the request's steps with the models that ran them (its Activity line,
+  `request:<session>:<turn>`), each result's record (`resource_how.how`: what made it, settings, from what, when, at
+  whose request, with the app's own titles), each outline's account (`known.py`), and the newest result's own reading
+  with its numbers (paged, a researcher's words in their wrapper), with the user's level; the model explains from those.
+  The voice hands it over (`do_in_hooke` names it). With nothing said yet it asks which result is meant.
+  - **One way in** (will-research 30 Oct, measure-c4acc90: no run read the record; each answered from its notes, the
+    placing step's status or stomata in general): the last-result line asks the brain, only while there is a last
+    result, whether the words are about it (`"about_last"`, the model's judgment, as `corrects` is); when they are,
+    code reads its record (`fast.reading_last_result`: `resources` id "that" after the request's own steps, on the
+    quick pass's and the look's plans) and the answer is written from it in the query round. `placement.put` keeps the
+    saved work it placed on its run (`ToolRun.resource`), so a researcher's picture placed in a Tab is the result its
+    request names (it kept none). For a researcher's work `that_facts` adds the researcher (what it was asked, its
+    engine, the photo it was given and when, when it finished) and its own summary, where its labels are.
+- **Why a model could not be used** is one mapping (`research_worker/api_usage.refusal`: retired, out of credit, no
+  key, a refused key, rate limited, the provider's error, no connection, cut off, the cap), read from the error's own
+  status and codes, said with what to do and the provider's words kept as detail. The brain's answer gets it through
+  `dispatch.refusal` ("Claude Opus 5.5 couldn't be used: your Anthropic account is out of credit; add credit to your
+  Anthropic account, or choose another model"), never "did not answer (…)"; the quick pass still falls back to the full
+  look for these (another model may answer), and stops only for the app's own policy (`POLICY_KINDS`). A researcher's
+  failed video, the engines' credit refusal, a model card's last use and the voice's diagnostics read the same mapping.
 - Corrections of segmented cells (`correct_cells`, M2): only when the user says some are wrong ("that's
   not a cell" about the clicked one, "these two are one cell", "undo that"). Each is a new revision of the
   population (`population.correct`, `Evidence.revise`): revision 0, the model's own, never changes and its
@@ -396,9 +622,19 @@ a model never supplies the workspace UUID as authority. Legacy explicit-session 
 only when they match that same captured owner. This changes no native admission, publication or
 cross-Project guard, and does not turn a view attachment into an implicit measurement request.
 
-`show_measurements` reads the captured Project/revision through the shared asynchronous `read_table` path before
-opening its pinned Measurements URL. Statistics and lazy scientific imports stay in that worker path. A changed
-request or Project refuses; success still requires the originating Studio’s visible confirmation.
+`show_measurements` reads the captured Project/revision through the shared asynchronous `read_table` path, then opens
+that exact table in the window the user's Open in Measurements opens, on the Tab in front or on the Tab `tab` names
+(made when none has that title, brought forward, fitted): one action, done only when the originating Studio's screen
+report shows the window there, in front, its rows drawn (`table_window.py`; docs/architecture/on-screen.md "One surface
+per thing"). Its answer keeps saved, computed, displayed, in front and accepted apart, and one that is not shown says
+where the table is saved. Statistics and lazy scientific imports stay in that worker path. A changed request or
+Project refuses. A studio without the Project workspace is shown the Measurements page as before.
+
+A Project is started by `new_project` ("create a new project called experiment", "start a new session"); `new_session`
+is its earlier name, kept with its words so saved workflows and tool ids run. A Tab is an arrangement inside this
+Project (`tabs`), never a new Project; `tabs list` also says what is in front (`workspace_observation.front`). Each
+Tab holds the specimen (filling it, floating or hidden), said in the screen facts; `tabs specimen` floats, fills or
+hides it (Main's never hides), done once the report shows it (docs/architecture/on-screen.md "A Tab's specimen").
 
 `make_table`, `edit_table`, `analyze` and `make_graph` use the ordinary DataTables and TableDerivatives services.
 The original Asked Project, generation and conversation own writes; request cancellation is checked at the shared
@@ -406,3 +642,110 @@ publication boundaries. Exact source/table revisions and explicit test/graph set
 comes from the transport, never model arguments. Accepted Follow work retains its ordinary Project owner after the
 turn finishes. `read_analysis` pages an exact accepted result with a content digest, without recomputation; saved
 numbers, units, exclusions and input identities remain available. Saved never implies displayed.
+
+`compare_models` takes two to six models (outline, cells or classify) through `model_comparison.py`, the one
+comparison interface a researcher's `classify` and an experiment use too: `select` (the names, bounded, the unknown and
+unrunnable said), each run through the runner, `agreement` (every pair's share and kappa, the cells all named alike,
+counts per class) and `build`/`values` (the record and its one table, kept in Data and shown with the placement
+words). Its numbers come only from the runs' records (spec 4.8, horizontal 4); tests/test_classify_comparison.py.
+Classify's models are named only to compare them (`names.COMPARED_ONLY`): `use` lists none of them, since no tool
+classifies with one model alone; the vision models keep their ids, and MedSigLIP is told once on compare_models.
+
+`find_workflows` reads personal definitions, catalog file capabilities and Project run receipts. `workflow` invokes the shared WorkflowService under the request’s captured Project and actor. Manual capability invocation creates an ordinary frozen one-step run. Review and uncertainty resolution still require the user’s actual decision/evidence.
+
+Capability discovery also lists installed file execution profiles without their
+operator Project allowlists. A saved automatic matrix step may pin one profile;
+omission preserves local execution. Shared admission owns authority and limits.
+
+Bookmark capture gives Record the retained picture from the bookmark’s captured Project and date, never the currently selected Project after background work completes.
+
+The snapshot tool captures its Project and storage destination before drawing. In staged portable storage, its annotated/clean pictures publish together with hashes and pending-state recovery; a closed writer or changed destination refuses publication. Legacy capture semantics remain unchanged.
+
+Identity tools await the captured Project's history and use its serialized
+background mutation path for portable Projects. They preserve the existing event
+model and legacy path. No live-loop filesystem mutation or accepted state before
+durable publication is introduced; a changed owner refuses further work.
+
+Door-admitted imported diagnostics carry a trusted `capability_identity.admitted_entry`
+context. `toolbox/kinds` checks its exact owner-approved installed entry off-loop and
+passes its generation into the existing runtime check, including retained-image
+execution. This is dispatch state, never a model-supplied scientific parameter.
+
+The New Project assistant uses the configured chat model with only the choices and brief visible in its launcher.
+Its temporary conversation gains no Project tools or camera context. A starter action goes through the same Studio
+control as a click. After the destination opens, acknowledged exchanges join its shared conversation and chat history.
+A saved research starter is bounded, untrusted reference material in that Project's model context.
+
+## Live connections
+
+OpenAI Realtime 2.1 and Mini use WebRTC. Bind each input item to its originating
+turn before accepting the final transcript. A new utterance takes back screen
+control and retires obsolete output. A paid researcher already admitted continues.
+Gemini Live 1 and Duplex 1 use server-side Live Interactions with 16 kHz input,
+24 kHz playback and the latest Stage image. Duplex needs a continuous stream,
+including silence during mute. No camera image is shared while muted.
+A Gemini interruption retires the turn that owns the playing stream even if the
+new transcript has yet to start. Late tools still receive a protocol reply,
+without stale findings or activity from the next turn. Admitted jobs keep running.
+The browser and server share the same tool handlers, admission and receipts.
+Auto can replace unpinned default planner choices in memory after a confirmed
+key rejection. A timeout alone never triggers replacement. No request is replayed.
+
+Direct voice can call start_researcher with brief="$turn" and quick or instant
+effort for one new written investigation. Only that voice session's final words
+from the same active turn and Project, inside the recent speech window, supply
+the brief and quote. The normal Hands receipt, budget, approval and one-start
+rules still apply. Use explicit quotes and briefs for permissions, distinct
+researchers, dependencies, media and deeper work. A completed finding is a
+separate event from the start. Gemini replies to each call ID but suppresses a
+second start stream for the same turn and researcher after delivering the first.
+
+For Gemini Live 1, use minimal thinking and an open-mic pause of 360 ms with
+300 ms of prefix audio. The endpoint rejected activity_handling in a live
+setup probe. Keep the provider's interruption default. Duplex and manual
+activity retain their separate audio protocols.
+
+Realtime 2.1 and Mini use the minimal reasoning option for immediate open
+voice dispatch when the deeper think tool is available and for a single
+confirmed zoom or admitted start receipt. Honor explicit reasoning settings.
+Keep the session default for other reasoning and preserve the user's remaining
+steps. A verified native zoom can use the fresh screen text without an extra
+picture in the unverified mode. Any missing report or explicit always option
+still requests a picture.
+
+The zoom tool takes center=true for the whole field. Only use find first for an
+object that needs an outline. A find result can precede the next browser overlay
+report. Check for the exact returned IDs for up to 600 ms without repeating the
+tool. Takeover and Project changes end the wait.
+
+## Responsive voice and chat
+
+The request, current Project and intended destination travel with the work.
+In voice, find, cell outlines and web tools may prepare outside the display
+queue. Their final visible write uses brain/effects.py and the same lock as
+other actions. Recheck the original Project, Tab, target and user takeover
+before that write. HOOKE_TOOL_SCHEDULING=serial retains the serial comparison.
+Reads need no follow-up picture. Quiet edits need a saved record. A visible
+edit needs the exact observed object. Prefer Studio's made.id to a requested
+title, including when Studio generates or suffixes one. A confirmed report
+can replace a redundant picture in unverified mode. Always still requests it.
+
+Hands reserves a call ID before waiting and joins matching retries. A
+background acknowledgement is separate from the final checked receipt.
+A photo requested beside a window stays attached to that original window.
+With show=false or a lost destination it stays in Data.
+
+The fast planner may mark one complete display request single_effect.
+Chat skips the extra completion only for a confirmed, unlimited display
+change with no further question or evidence needed. Preserve the failure
+and reconciliation checks. Parallel work requires explicit independence
+(after_steps=[] in chat, independent in think) and an eligible pair in
+alongside_read. A dependency, approval or ordered operation stays ordered.
+
+Voice offers common operations directly, a larger reviewed set in think
+and an explicit route for the remaining tools (OTHER_ROUTES). Keep the
+real registry coverage test current. On release refresh the textual report
+if the screen changed or a hold lasted over a second. Retain the initial
+pointing evidence and request fresh pixels for current observations.
+Realtime's minimal receipt path covers a single verified display action
+and respects an explicit reasoning setting.

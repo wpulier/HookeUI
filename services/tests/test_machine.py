@@ -284,3 +284,52 @@ def test_stop_during_resample_clear_does_not_lose_its_wakeup():
         release.set();stopped.join(HANG_S)
     assert not stopped.is_alive()
     assert sampled==[] and waited==[], 'Stop won admission; no probe or interval wait may follow'
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS process sampling")
+def test_live_meter_and_owned_work_do_not_depend_on_a_global_ps(monkeypatch):
+    import os
+    import subprocess
+    from orchestrator import jobs, owned_process
+
+    run = subprocess.run
+
+    def single_pid_only(args, **kwargs):
+        if args[0] in ("ps", "/bin/ps"):
+            assert "-p" in args and args[args.index("-p") + 1].isdecimal(), args
+        return run(args, **kwargs)
+
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], start_new_session=True)
+    try:
+        monkeypatch.setattr(subprocess, "run", single_pid_only)
+        m = Machine()
+        m.workers = lambda: [{"pid": p, "role": "worker"} for p in (os.getpid(), child.pid)]
+        assert {item["pid"] for item in m.ours()} == {os.getpid(), child.pid}
+        assert child.pid in owned_process.descendants(os.getpid())
+        assert jobs.process_memory_mb(child.pid)[0] > 0
+        assert m.top()
+    finally:
+        child.kill()
+        child.wait()
+
+
+def test_mac_meter_counts_cores_and_rejects_reused_pids_and_partial_groups(monkeypatch):
+    from types import SimpleNamespace
+    from orchestrator import mac_processes as mac
+
+    def row(stamp, user):
+        bsd = SimpleNamespace(ppid=1, pgid=8, start_seconds=10, start_microseconds=stamp,
+                              name=b"python", comm=b"")
+        task = SimpleNamespace(total_user=user, total_system=20, resident_bytes=3 * 2**20)
+        return SimpleNamespace(bsd=bsd, task=task)
+
+    before = {8: row(1, 0), 9: row(2, 0), 10: row(2, 50)}
+    after = {8: row(1, 150), 9: row(3, 700), 10: row(2, 1)}
+    assert list(mac._usage(before, after, 100)) == [(8, 1, 150.0, 3072, "python")]
+    monkeypatch.setattr(mac, "_ids", lambda group: [8, 9])
+    monkeypatch.setattr(mac, "_snapshot", lambda ids: {8: before[8]})
+    with pytest.raises(OSError):
+        mac.group_memory(8)
+    monkeypatch.setattr(mac, "_snapshot", lambda ids: {p: before[p] for p in ids})
+    assert mac.group_memory(8) == [(8, 3), (9, 3)]
+    assert mac.identities([8]) == {8: (1, "10.000001")}

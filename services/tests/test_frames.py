@@ -113,3 +113,44 @@ def test_the_bridge_time_of_each_frame_is_read_from_its_part():
                        + jpeg + b"\r\n--iphonebridge\r\nX-Frame-Seq: 8\r\n\r\n" + jpeg + b"\r\n--iphonebridge\r\n")
     assert extract_jpeg_parts_at(buffer) == [(7, 1791790000.1234, jpeg), (8, None, jpeg)]
     assert bytes(buffer) == b"\r\n--iphonebridge\r\n"
+
+
+def test_local_camera_traffic_does_not_wait_for_system_proxy_discovery(monkeypatch):
+    """On macOS getproxies can block before any socket or HTTP timeout exists."""
+    import asyncio
+    from types import SimpleNamespace
+
+    import httpx
+    import httpx._utils
+    import pytest
+
+    from orchestrator import commands
+    from orchestrator.datasets.collector import post_bridge
+    from orchestrator.frames import FrameSource
+
+    probes = []
+    requests = []
+
+    async def intercept(self, request, **kwargs):
+        requests.append(request.url.path)
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(httpx._utils, "getproxies", lambda: probes.append(True) or {})
+    monkeypatch.setattr(httpx.AsyncClient, "send", intercept)
+
+    async def exercise(url):
+        source = FrameSource(url, lambda frame: None)
+        app = SimpleNamespace(hub=SimpleNamespace(source=source))
+        for call in (source._read_loop(), source._health_loop(), commands._bridge(app, "GET", "/feed"),
+                     post_bridge(url, "/api/record/start")):
+            with pytest.raises(asyncio.CancelledError):
+                await call
+
+    paths = ["/iphone.mjpeg", "/api/health", "/feed", "/api/record/start"]
+    for host in ("127.0.0.1", "localhost", "[::1]"):
+        asyncio.run(exercise(f"http://{host}:8765"))
+    assert requests == paths * 3
+    assert not probes
+    asyncio.run(exercise("http://localhost.example.org:8765"))
+    assert requests == paths * 4
+    assert len(probes) == 4

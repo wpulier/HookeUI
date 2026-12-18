@@ -20,6 +20,22 @@ function draw(s: Effort) {
 }
 
 describe('a study in its Tab', () => {
+  it('opens the research plan at narrow widths and lets the person return to activity', () => {
+    const dom = syntheticDOM(); vi.stubGlobal('document', dom.document);
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 503 })));
+    const root = new TestElement('article');
+    renderStudy(root as unknown as HTMLElement, { ...study, tasks: {}, findings: [] }, { control: vi.fn(), localWorkflows: true });
+    const tabs = root.querySelectorAll('button').filter(b => b.getAttribute('role') === 'tab');
+    const plan = tabs.find(b => b.textContent === 'Plan & results')!;
+    const activity = tabs.find(b => b.textContent === 'Study')!;
+    expect(root.querySelector('.rpage')!.dataset.one).toBe('art');
+    expect(plan.getAttribute('aria-selected')).toBe('true');
+    expect(activity.getAttribute('aria-selected')).toBe('false');
+    fire(activity, 'click');
+    expect(root.querySelector('.rpage')!.dataset.one).toBe('conv');
+    expect(activity.getAttribute('aria-selected')).toBe('true');
+  });
   it('says what needs you first, then its objective, experiments with state and money, and findings with their experiments', () => {
     const { root, text } = draw(study);
     expect(root.querySelector('.study-view-needs')?.textContent).toContain('1 experiment needs checking');
@@ -281,4 +297,61 @@ it('keeps a standalone local study readable without empty managed setup controls
   expect(root.querySelector('.study-view-start')).toBe(null);
   expect(root.querySelector('.study-setup')).toBe(null);
   expect(root.textContent).toContain(study.objective);
+});
+
+it('keeps attributed claims, challenges and exact evidence visible without automatic acceptance', async () => {
+  vi.stubGlobal('document', syntheticDOM().document);
+  const root = new TestElement('article'), openFile = vi.fn();
+  renderStudy(root as unknown as HTMLElement, { ...study, tasks: {}, claims: [{request:'c1',
+    statement:'The first fitted model reduced error.',byLabel:'Researcher 2',limitations:'Synthetic inputs only',dependsOn:[],
+    evidence:[{relation:'supports',artifact:{id:'p-evidence',revision:3}}]}],
+    claimChanges:[{claim:'c1',reason:'The holdout was not independent.',byLabel:'Reviewer'}]}, {control:vi.fn(),openFile});
+  expect(root.textContent).toContain('Researcher 2: The first fitted model reduced error.');
+  expect(root.textContent).toContain('Reviewer challenges this: The holdout was not independent.');
+  expect(root.textContent).toContain('Synthetic inputs only');
+  fire(byText(root,'Open supports evidence · v3')!, 'click'); await Promise.resolve();
+  expect(openFile).toHaveBeenCalledWith({id:'p-evidence',revision:3}, 'Claim evidence');
+});
+
+it('does not call a finished local researcher accepted and retains its day-specific link', () => {
+  const {root,text} = draw({...study, tasks:{a:{...study.tasks.a,status:'completed',chargedMicrousd:10,
+    execution:{provider:'local-researcher',id:'r123456',day:'2026-10-28',runId:'original'}}},findings:[],
+    controlProblems:['Termination of another run remains unconfirmed']});
+  expect(text()).toContain('Finished · findings not yet reviewed');
+  expect(text()).toContain('Stop needs checking: Termination of another run remains unconfirmed');
+  expect(root.querySelector('a')?.getAttribute('href') ?? (root.querySelector('a') as unknown as {href?:string})?.href)
+    .toBe('#research/r123456?day=2026-10-28');
+});
+
+it('does not say no work ran when an agent admitted workflow experiments', () => {
+  const {root, text} = draw({...study, tasks: {}, findings: [], experiments: {
+    first: {operation:'op_first',byLabel:'Agent A',execution:{id:'run_first',session:study.session}},
+  }});
+  expect(root.querySelector('.spill')?.textContent).toBe('Active');
+  expect(text()).toContain('Workflow experiments are shown in the Study.');
+  expect(text()).not.toContain('None yet. Prepare the inputs');
+});
+
+// The actual study -> Assistant handoff must refuse before clearing or navigating.
+it('an unavailable Study ask keeps the question in place and does not hand it off', () => {
+  vi.stubGlobal('document', syntheticDOM().document);
+  const root = new TestElement('article'), ask = vi.fn(() => true), setup = vi.fn();
+  let reason: string | null = 'Gemini needs a key in this workspace.';
+  renderStudy(root as unknown as HTMLElement, study, {control:vi.fn(),ask,askBlocked:()=>reason,setupAssistant:setup});
+  const form=root.querySelector('.study-ask-composer')!,field=form.querySelector('textarea')!;
+  field.value='what does it mean?';fire(form,'submit');
+  expect(ask).not.toHaveBeenCalled();expect(field.value).toBe('what does it mean?');
+  expect(root.textContent).toContain('Gemini needs a key in this workspace.');
+  expect(form.querySelector('.mm-composer-send')!.disabled).toBe(true);
+  fire(root.querySelector('.study-ask-setup')!,'click');expect(setup).toHaveBeenCalledOnce();
+  reason=null;fire(form,'assistant-readiness');expect(form.querySelector('.mm-composer-send')!.disabled).toBe(false);
+  expect(field.value).toBe('what does it mean?');
+  fire(form,'submit');expect(ask).toHaveBeenCalledOnce();expect(field.value).toBe('');
+});
+
+
+it('keeps collaboration reports out of the provider experiment rail',()=>{
+ const {root}=draw({...study,tasks:{report:{status:'completed',specification:{provider:'collaboration'},chargedMicrousd:0,reservedMicrousd:0}}});
+ expect(root.querySelectorAll('.study-view-task')).toHaveLength(0);
+ expect(root.querySelectorAll('.sgroup')).toHaveLength(0);
 });

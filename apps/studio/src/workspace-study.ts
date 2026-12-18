@@ -1,3 +1,19 @@
+import {ProjectNavigation,type ProjectDestination} from './project-navigation';
+import './project-navigation.css';
+import {ProjectRead} from './project-read';
+import {workingCopyOperation} from './project-export';
+import { organizeMaterial } from './material-organization';
+import { showOpenProject } from './project-open';
+import { showProjectLibrary, type LibraryRow } from './project-library';
+import { openProjectFolder } from './project-folder';
+import { openStartFrom, type GitHubCode, type PublishActions } from './project-publish';
+import { openRestore, type BackupActions } from './project-backup';
+import {inputChangeBlockReason} from './workspace-input';
+import {isRetainedMaterial,retainedSource,sourceReaderEntry} from './material-identity';
+import {sameMediaReference} from './project-media-reference';
+import { projectInputs, materialFacts, projectEntry, retainedProjectEntry, indexedRevision } from './project-inputs';
+import {readProjectActivity,type ActivitySnapshot} from './project-research-history';
+import { ProjectResearchHome, type ProjectFrontState } from './project-research-home';
 import {configureWorkspaceCompare} from './workspace-compare';
 import {configureDataTableDocuments} from './datatable-presentation';
 import { scientificAskSelection, clearScientificAsk } from './scientific-ask-input';
@@ -7,7 +23,7 @@ import { mountAppUpdates } from './app-updates';
 import { agentConnections } from './agent-connections';
 import { DISCONNECTED, readReadiness, researcherLines, runLines, studyLines, toolSessionLines, unsentLines } from './restart-readiness';
 import './capability-controls.css';
-import { daysAgo, monthDay, projectRowWords, rowView, savedWhereWords, sessionName, sortSessions, type SessionRowView } from './sessions';
+import { daysAgo, monthDay, projectRowWords, inputCountWords, rowView, savedWhereWords, sessionName, sortSessions } from './sessions';
 import { ENTRY_DRAG, draggedEntry, WorkspaceViews } from './workspace-views';
 import { madeByWords } from './workspace-data-card';
 import { specimenName } from './camera-label';
@@ -17,14 +33,19 @@ import { researchStageBar } from './research-tab';
 import { AssistantLayer } from './assistant-layer';
 import { clock } from './working-strip';
 import { tabMark } from './tab-marks';
-import { ResearchersBoard, type StudyRow } from './researchers-board';
+import { ResearchersBoard, boardGroup, type StudyRow } from './researchers-board';
+import { agentsPanel, type ResearcherWorker } from './agents-panel';
 import { litCell, type LitCellState } from './lit-cell';
 import { drawActivityCells } from './activity-render';
 import { asking, isReady, researcherCell, researcherWords, todaysResearch, workingElsewhere } from './shelf';
 import { RunPills } from './strip-sources';
 import { StudyRefused, controlStudy, createStudy, listStudies, readStudy, studyName, studyNeeds, studySpending, taskCounts, type Effort, type StudyProvider, type StudyInput, studyInputDescription, studyState, studyInputs, studyReadiness, startStudy, collectStudyTask, recoverStudyTask, studyEvidence, reviewStudyTask, retainStudyFinding } from './research-efforts';
+import { openMaterialCapability } from './workflow-capabilities';
+import type { Reference } from './study-conversation';
+import { studyConversation } from './study-conversation';
 import { renderStudy, studyAllowanceTitle, studyAllowanceWords } from './study-view';
-import { ADOPT_WAIT_MS, adoptedResearcher, beginStart, draftLine, notStartedWords, settleStart, type DraftStart } from './researcher-draft';
+import { ResearcherRequest } from './researcher-request';
+import './interaction-flow.css';
 import { mountScientificStaging } from './research-scientific';
 import { mountScientificAdmission } from './research-scientific-admission';
 import { workspaceProfile } from './workspace-startup';
@@ -43,10 +64,15 @@ import { StudySurfaces, sheetAlone } from './workspace-study-surfaces';
 import { bindResearchStageRoute, escapeIsPopups, openResearchersDrawer, researchListRoute } from './workspace-study-navigation';
 import { failureHelp, workspaceHelp } from './workspace-help';
 import { exampleProject } from './onboarding';
+import { InvestigationLauncher } from './investigation-launcher';
+import { LauncherAssistant } from './launcher-assistant';
+import { previewResearchStarter, ResearchStarterDashboard, type ResearchStarter } from './research-starter';
+import { chooseProjectAsset } from './project-library-picker';
+import './project-library-picker.css';
 import { starterOffer } from './starter-models';
 import { activateTab, closeTab, emptyTabs, moveTab, readTabs } from './workspace-study-tabs';
 import type { AssetMeta, ReaderRequestMessage, ResearchSession } from './protocol';
-import { sourceMeta } from './sources';
+import { sourceMeta, ADDABLE } from './sources';
 import { projectChipShown, runChipWords } from './run-chip-words';
 import { applyRailBadge, applyRailMark, railBadges, researchersMark } from './rail-badges';
 import { moreButton, popMenu, type MenuItem } from './drawer-menu';
@@ -119,7 +145,11 @@ const controlDeck:ControlDeck=configureControlDeck(profileReply.profile,{
 });
 const tabStorageKey = `${storageKey}:tabs`;
 let tabs = readTabs(sessionStorage.getItem(tabStorageKey)??localStorage.getItem(tabStorageKey));
+let choosingProject = false;
+let launcherVisit = 0;
+let launcherOpener: HTMLElement | null = null;
 let switching = false;
+const PROJECT_OPENING = 'A project is opening. Please wait.';
 let initialized = false;
 // One layout write per press (b041): a rail, drawer, Data window or Assistant press changes the state, and the layout
 // is written once at its end (`press`). It ran 1 to 5 times per press, each run re-styling the page.
@@ -134,14 +164,14 @@ const leftNowWidth = () => leftColumnWidth(leftWidth, innerWidth);
 const toolsNow = () => leftColumnWidth(toolsWidth, innerWidth);
 const presentationKey = `${storageKey}:sessions`;
 type Presentation = Awaited<ReturnType<typeof bridge.capturePresentation>>;
-type SessionUI = { presentation: Presentation; section: StudySection; scroll: number; agent: boolean; drawer: boolean; dataOpen?: boolean; dataMode?: 'outputs'|'history'; dataScroll?: number };
+type SessionUI = { presentation: Presentation; section: StudySection; scroll: number; agent: boolean; drawer: boolean; dataOpen?: boolean; dataMode?: 'outputs'|'history'; dataScroll?: number; overview?:boolean; resultsOnly?:boolean };
 let sessionUI: Record<string, SessionUI> = {};
 try { sessionUI = JSON.parse(localStorage.getItem(presentationKey) ?? '{}'); } catch {}
 function readPreferences(): { layout: StudyLayout; inspector: boolean; width: number; drawer: boolean; section: StudySection; rightTab: 'agent' | 'analyze' } {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey) ?? '{}');
     return { layout: ['baseline', 'global', 'contextual'].includes(saved.layout) ? saved.layout : 'global',
-      rightTab: saved.rightTab === 'analyze' ? 'analyze' : 'agent', inspector: saved.rightTab ? saved.inspector !== false : true, width: saved.width ? panelWidth(saved.width) : 360, drawer: saved.drawer === true, section: ['inputs', 'projects', 'library', 'tools', 'results', 'history', 'research'].includes(saved.section) ? saved.section : 'inputs' };
+      rightTab: saved.rightTab === 'analyze' ? 'analyze' : 'agent', inspector: saved.rightTab ? saved.inspector !== false : true, width: saved.width ? panelWidth(saved.width) : 360, drawer: saved.drawer === true, section: ['inputs', 'projects', 'library', 'tools', 'results', 'history', 'research', 'agents'].includes(saved.section) ? saved.section : 'inputs' };
   } catch { return { layout: 'global', inspector: true, width: 360, drawer: false, section: 'inputs', rightTab: 'agent' }; }
 }
 const preferences = readPreferences(); preferences.layout='global';
@@ -165,7 +195,8 @@ let resourceSession = '';
 /** The index's revision as Data last read it (ticket 66, S7): the poll sends it back, and an unchanged index draws nothing. */
 let resourceRevision = '';
 /** Data shows that its last read failed (its notice and Retry): the next good read draws the list again. */
-let resultsFailed = false;
+let resultsFailedSession = '';
+const resultsFailed = () => !!resultsFailedSession && resultsFailedSession === snapshot.session;
 /** Data's Made by: everyone (null), you, the Assistant or one researcher (data-roles.ts MakerKey). */
 let makerFilter: MakerKey | null = null;
 let sourceFilter: string | null = null;
@@ -193,6 +224,7 @@ const icon = (name: string): SVGSVGElement => {
     activity: 'M4 6h16 M4 12h16 M4 18h10',
     data: 'M4 4h16v16H4z M4 10h16 M10 4v16 M10 15h10',
     researchers: 'M9 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M3 20v-4a6 6 0 0 1 12 0v4 M17 4a3 3 0 0 1 0 6 M18 13a5 5 0 0 1 4 5v2',
+    agents: 'M4 5h16v11H8l-4 4z M8 9h8 M8 12h5',
     session: 'M4 3h16v18H4z M4 8h16 M8 12h8 M8 16h6',
     assets: 'M3 4h18v16H3z M3 16l5-5 4 4 3-3 6 6 M15 8h.01',
     tools: 'M14 5a5 5 0 0 0-6 6L3 16v5h5l5-5a5 5 0 0 0 6-6l-4 4-5-5z',
@@ -203,7 +235,7 @@ const icon = (name: string): SVGSVGElement => {
 };
 const bar = el('div', 'study-bar');
 const tabStrip = el('div', 'study-tabs'); tabStrip.setAttribute('role', 'tablist'); tabStrip.setAttribute('aria-label', 'Open projects');
-const newTabButton = button('+', () => void changeSession(), 'study-new-tab'); newTabButton.setAttribute('aria-label', 'New project');
+const newTabButton = button('+', showProjectLauncher, 'study-new-tab'); newTabButton.setAttribute('aria-label', 'New project');
 const allSessionsButton = button('', () => toggleSessionMenu(), 'study-hooke-menu');
 const fixtureButton = button('Test scenarios', () => fixtureDialog.showModal(), 'study-quiet');
 const developer = el('details', 'study-developer'); developer.append(el('summary', '', 'Preview'), el('p', '', 'Local review profile · uncalibrated microscope example'), el('p', '', 'Persistent workspace · comparison evidence is in the review package'), fixtureButton);
@@ -231,9 +263,12 @@ railButtons.set('inputs',inputsButton);
 // opens or closes like every other place.
 const toolsButton=railItem('tools','Tools',()=>press(openTools));railButtons.set('tools',toolsButton);
 // Data and Activity switch the one panel between its two modes; a second press on the mode already shown closes it.
-const dataButton=button('',()=>press(()=>{if(dataOpen&&dataMode==='outputs')setDataOpen(false);else{surfaces.dismiss();bridge.navigate('#');dataMode='outputs';setDataOpen(true);}}));dataButton.append(icon('data'),el('span','','Data'));dataButton.setAttribute('aria-label','Data');
+const dataButton=button('',()=>press(()=>{if(dataOpen&&dataMode==='outputs'&&!resultsOnly)setDataOpen(false);else{surfaces.dismiss();bridge.navigate('#');resultsOnly=false;dataMode='outputs';setDataOpen(true);}}));dataButton.append(icon('data'),el('span','','Data'));dataButton.setAttribute('aria-label','Data');
 const activityButton=button('',()=>press(()=>showActivity(!dataOpen||dataMode!=='history')));activityButton.append(icon('activity'),el('span','','Activity'));activityButton.setAttribute('aria-label','Activity');
 const researchersButton=button('',()=>press(()=>{if(drawerOpen&&section==='research')setDrawer(false);else openResearchers();}));researchersButton.append(icon('researchers'),el('span','','Researchers'));researchersButton.setAttribute('aria-label','Researchers');
+// Agents (ADR 0029): the outside agents Hooke started on this Mac, with Hooke's researchers; their asks are answered there.
+const agentsButton=railItem('agents','Agents',()=>press(()=>{if(drawerOpen&&section==='agents')setDrawer(false);else{showSection('agents');setDrawer(true);}}));
+railButtons.set('agents',agentsButton);
 const hookeImage=el('img','hooke-dark-mark');hookeImage.src=hookeMark;hookeImage.alt='';
 const hookeLightImage=el('img','hooke-light-mark');hookeLightImage.src=hookeLightMark;hookeLightImage.alt='';
 const chevron=document.createElementNS('http://www.w3.org/2000/svg','svg');chevron.setAttribute('viewBox','0 0 12 12');chevron.setAttribute('aria-hidden','true');const chevronPath=document.createElementNS(chevron.namespaceURI,'path');chevronPath.setAttribute('d','M2 4l4 4 4-4');chevron.append(chevronPath);
@@ -245,7 +280,8 @@ const libraryButton = button('', () => bridge.navigate('#assets'), 'study-librar
 libraryButton.append(icon('assets'),el('span','','Library'));libraryButton.setAttribute('aria-label','Library');libraryButton.title='All recordings, images and uploads across Projects';
 // Hairline groups (the mock's rail): where the Project's work is, what runs on it, the Library; Help, Shortcuts and
 // Settings at the foot.
-rail.append(dataButton,activityButton,researchersButton,inputsButton,railGap(),toolsButton,modelsButton,railGap(),libraryButton);
+const workflowsButton=button('',()=>bridge.navigate('#workflows'));workflowsButton.append(icon('tools'),el('span','','Workflows'));workflowsButton.setAttribute('aria-label','Workflows');
+rail.append(dataButton,activityButton,researchersButton,agentsButton,inputsButton,railGap(),toolsButton,workflowsButton,modelsButton,railGap(),libraryButton);
 const drawer = el('aside', 'study-drawer'); drawer.setAttribute('aria-label', 'Project and tools');
 // One header for every place in the drawer (the mock's dhead): its title, at most one action, and ×.
 const drawerHeader = el('header', 'study-panel-header mm-dhead');
@@ -283,10 +319,14 @@ function assistantMenu(): MenuItem[] {
     { label: 'New conversation', title: 'Start a new conversation; this one is kept', act: () => chooseThread('__new') },
     { label: 'Rename this one…', disabled: !threads.length, act: () => chooseThread('__rename') },
     'separator',
-    { label: 'Activity', title: 'What the Assistant and the app did, request by request', act: () => showActivity(true) }];
+    { label: 'Activity', title: 'What the Assistant and the app did, request by request', act: () => showActivity(true) },
+    'separator',
+    { label: 'Connect your own agent…', title: 'Copy the setup prompt for your own agent, or manage connections',
+      act: () => agentConnections.openEntry(assistantMore, manageAgents, () => snapshot.session || undefined) }];
 }
 const assistantMore = moreButton('Conversations and Activity', assistantMenu, 'mm-dhead-more study-assistant-more');
 rightHeader.append(el('h2','','Assistant'), controlsChip, assistantMore, closeRight);
+agentConnections.mountDot(assistantMore); // a small dot while an agent is connected (agent-connections.ts)
 const resize = el('div', 'study-resize');
 function resizePanel(handle: HTMLElement, side: 'left'|'right'): void {
   handle.tabIndex=0; handle.setAttribute('role','separator'); handle.setAttribute('aria-label',`Resize ${side === 'left' ? 'left panel' : 'Assistant'}`); handle.setAttribute('aria-orientation','vertical');
@@ -356,6 +396,8 @@ rightPanel.append(resize, rightHeader, notebook);
 // The composer's +: the workspace's own ways to put a specimen on the Stage (Data's inputs; a picture or video from this
 // Mac, as the Specimen menu and Inputs offer it).
 bridge.setComposerAttach(() => [
+  { label: 'Background research', title: 'Review a question before sending it', act: () => openDraftResearcher() },
+  { label: 'Plan a Study', title: 'Save a question and set a budget', act: () => newStudy() },
   { label: 'Choose from Data…', title: 'Open an input of this Project on the Stage', act: () => { surfaces.dismiss(); bridge.navigate('#'); dataMode = 'outputs'; setDataOpen(true); } },
   { label: 'Open a picture or video…', title: 'From this Mac; it joins this Project', act: () => pickInputFiles(workspaceViews.tabOwner()) },
 ]);
@@ -377,6 +419,7 @@ document.body.append(rail, drawer, rightPanel, reader.root);
 
 let dataOpen=false;
 let dataMode: 'outputs'|'history'='outputs';
+let resultsOnly=false;
 const dataWindow=el('section','study-data-window');dataWindow.hidden=true;dataWindow.setAttribute('aria-label','Project DATA');
 // The drawer's one header (the mock's dataDrawer()): Data, its two doors Contents | Activity as quiet tabs, ⋯ (Import)
 // and ×. "One home, two doors": the rail's Data and Activity open the same window on either tab.
@@ -397,7 +440,7 @@ const dataList=new DataList({view:row=>dataRowView(row),
   researcherCell:name=>{const row=todaysResearch(bridge.researchers(),snapshot.session).find(item=>item.name===name);return row?{state:researcherCell(row),label:`${row.name}: ${researcherWords(row)}`}:null;}});
 const dataView=new DataWindowBody(dataBody,dataSearchWrap,dataList.filter,dataList.list);
 const dataTabs=el('div','mm-dtabs study-data-tabs');dataTabs.setAttribute('role','tablist');dataTabs.setAttribute('aria-label','Data');
-for(const [id,label] of [['outputs','Contents'],['history','Activity']] as const){const tab=button(label,()=>{dataMode=id;setDataOpen(true,false);},'');tab.dataset.mode=id;tab.setAttribute('role','tab');dataTabs.append(tab);}
+for(const [id,label] of [['outputs','Contents'],['history','Activity']] as const){const tab=button(label,()=>{resultsOnly=false;dataMode=id;setDataOpen(true,false);},'');tab.dataset.mode=id;tab.setAttribute('role','tab');dataTabs.append(tab);}
 // Imports are not views: they sit in the header's ⋯.
 // Inputs has Data's one header: its title, ⋯ with the ways to bring an input in (in their old order), and ×.
 const inputsMore=moreButton('More for Inputs',()=>{const owner=workspaceViews.tabOwner();return [
@@ -438,21 +481,75 @@ const researcherBrowser=el('section','study-researcher-browser');
 // Researchers list (researchers-board.ts), after its researchers.
 /** This Project's studies as last read (All Tabs ⌄ and the Researchers list); null when this build has none. */
 let knownStudies:Effort[]=[];
+let projectActivity:Record<string,ActivitySnapshot>={};
+const overviewPage=el('section');overviewPage.id='project-overview-page';overviewPage.setAttribute('aria-label','Project overview');
+const starterDashboard = new ResearchStarterDashboard(overviewPage,()=>pickInputFiles(workspaceViews.tabOwner(),true));
+const projectResearchHome = new ProjectResearchHome(overviewPage, {
+  askNow: () => { setInspector(true);find('question').focus({preventScroll:true}); },
+  background: () => openDraftResearcher(),
+  startResearch: () => newStudy(),
+  camera: () => {closeResearchStage();showSection('inputs');setDrawer(true);},
+  openResearcher: id => openResearcher(id),
+  retry: () => retryProjectReads(),
+  current: () => bridge.state().session, openStudy: id => { void openStudy(id); },
+  data: () => setDataOpen(true), inputs: () => { showSection('inputs'); setDrawer(true); },
+  // The Project's page opens as Data's reader does: its exact revision, in the reused reader Tab.
+  openPage: page => { const session=snapshot.session; rememberProjectDestination(null);
+    void workspaceViews.openReaderPage({title:page.title||page.name||"The Project's page",resource:{id:page.id,day:session,version:page.revision}}).catch(actionError); },
+  // Your own next step: the words wait in the Assistant's composer for the person to send.
+  draft: text => { const previous=(find('question') as HTMLTextAreaElement).value;composer.set(previous.trim()?previous+'\n'+text:text); find('question').dispatchEvent(new Event('input',{bubbles:true})); setInspector(true); },
+  saveAbout: about => changeFront('about',{about}),
+  setPage: page => changeFront('page',{page:page?{id:page.id,revision:page.revision}:null}),
+  setVisual: visual => changeFront('visual',{visual:visual?{id:visual.id,revision:visual.revision}:null}),
+  addStep: text => changeFront('next',{request:`step-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,8)}`,text}),
+  finishStep: item => changeFront('done',{item}),
+});
+/** The Project's front page record (project_front.py): read with the Studies, changed by the owner from the overview. */
+function projectNameOf(session:string):string{const row=snapshot.projects.find(item=>item.id===session);return row?sessionName(row,Date.now()/1000):'';}
+async function readFront(session:string,signal?:AbortSignal):Promise<void>{
+  try{const response=await fetch(`/api/project-front?session=${encodeURIComponent(session)}`,{cache:'no-store',signal});
+    const body=await response.json() as {ok?:boolean;front?:ProjectFrontState;says?:string};
+    if(snapshot.session!==session)return;
+    if(!response.ok||body.ok!==true||!body.front)throw new Error(body.says||'The Project front page could not be read.');
+    projectResearchHome.setFront({name:projectNameOf(session),front:body.front});
+  }catch(error){if(signal?.aborted||snapshot.session!==session)return;projectResearchHome.setFront({name:projectNameOf(session),front:null,error:error instanceof Error?error.message:String(error)});}
+}
+async function changeFront(action:'about'|'page'|'visual'|'next'|'done',fields:Record<string,unknown>):Promise<void>{
+  const session=snapshot.session;
+  const response=await fetch(`/api/project-front/${action}`,{method:'POST',headers:{'Content-Type':'application/json','X-MicroscopeMind':'project-front'},body:JSON.stringify({session,...fields})});
+  const body=await response.json() as {ok?:boolean;front?:ProjectFrontState;says?:string;next?:string};
+  if(!response.ok||body.ok!==true||!body.front)throw new Error([body.says||'The change was not saved.',body.next].filter(Boolean).join(' — '));
+  if(snapshot.session===session)projectResearchHome.setFront({name:projectNameOf(session),front:body.front});
+}
 let studiesAvailable=false;
 let studiesNote='';
-async function refreshStudies():Promise<void>{
-  const owner=workspaceViews.tabOwner(),session=owner.session;if(!session){studiesAvailable=false;knownStudies=[];renderBoard();return;}
+let studiesLoadedSession='';
+let studyReadGeneration = 0;
+const studyReads = new ProjectRead(()=>renderBoard());
+function refreshStudies():Promise<void>{
+  return studyReads.run(snapshot.session, (signal, ownsRead) => loadStudies(signal, ownsRead));
+}
+async function loadStudies(signal:AbortSignal, ownsRead:()=>boolean):Promise<void>{
+  const session = snapshot.session, generation = ++studyReadGeneration;
+  const current = () => snapshot.session === session && generation === studyReadGeneration && ownsRead();
+  if(!session){studiesAvailable=false;knownStudies=[];projectActivity={};renderBoard();return;}
+  void readFront(session,signal);
   let studies:Effort[]|null;
-  try{studies=await listStudies(session);}catch(error){if(!inputOwnerCurrent(owner))return;studiesAvailable=true;studiesNote=error instanceof Error?error.message:String(error);renderBoard();return;}
-  if(!inputOwnerCurrent(owner))return;
-  studiesNote='';knownStudies=studies??[];studiesAvailable=studies!==null;
+  try{studies=await listStudies(session, fetch, signal);}catch(error){if(!current())return;studiesLoadedSession=session;studiesAvailable=true;studiesNote=error instanceof Error?error.message:String(error);renderBoard();return;}
+  if(!current())return;
+  studiesLoadedSession=session;studiesNote='';knownStudies=studies??[];studiesAvailable=studies!==null;
+  renderBoard();
+  const activity=await readProjectActivity(knownStudies, fetch, signal);
+  if(!current())return;
+  projectActivity=activity;
+  knownStudies=knownStudies.map(study=>activity[study.id]?.study?{...study,...activity[study.id].study}:study);
   renderBoard();
 }
 /** A Study's lit cell: needs you (an experiment to review or check), Stop requested, working, or quiet. */
 function studyCell(study:Effort):{cell:LitCellState;label:string}{
   if(studyNeeds(study))return {cell:'needs',label:'Needs you'};
   if(study.stopPending)return {cell:'still',label:'Stop requested'};
-  const tasks=Object.values(study.tasks??{});
+  const tasks=Object.values(study.tasks??{}).filter(task=>task.specification?.provider!=='collaboration'&&task.specification?.provider!=='scientific-gcp-grant');
   if(study.status==='active'&&tasks.some(task=>['running','launching','waiting'].includes(task.status)))return {cell:'working',label:'Working'};
   return study.status==='active'?{cell:'idle',label:studyState(study)}:{cell:'stopped',label:studyState(study)};
 }
@@ -464,8 +561,8 @@ function studyRows():StudyRow[]{
 }
 // "+ New" is the Researchers header's one action: a researcher (the Assistant's starter, in a Tab) or a Study.
 const researchNew=button('New',()=>popMenu(researchNew,[
-  {label:'New researcher',title:'A researcher Tab, ready for you to say what it should work on. Closing it never stops it.',act:()=>openDraftResearcher()},
-  ...(studiesAvailable?[{label:'New study…',title:'Your question, the inputs you choose and an allowance. You review each experiment before it counts.',act:()=>newStudy()}]:[]),
+  {label:'Background research',title:'A researcher Tab, ready for you to say what it should work on. Closing it never stops it.',act:()=>openDraftResearcher()},
+  ...(studiesAvailable?[{label:'Plan a Study',title:'Your question, the inputs you choose and an allowance. You review each experiment before it counts.',act:()=>newStudy()}]:[]),
 ],'New researcher or study'),'mm-dhead-button study-research-new');
 researchNew.prepend(tabMark('plus','mm-dhead-icon'));researchNew.setAttribute('aria-label','New researcher or study');researchNew.setAttribute('aria-haspopup','menu');researchNew.setAttribute('aria-expanded','false');
 // Every researcher of this Project is one row of the list at any count (researchers-board.ts): grouped Needs you,
@@ -487,83 +584,59 @@ const board=new ResearchersBoard({open:rid=>openResearcher(rid),
    const started=named?snapshot.sources.find(asset=>[asset.title,asset.specimen].some(words=>(words??'').trim().toLowerCase()===named)):undefined;
    return picture(started)||picture(snapshot.source);}});
 researcherBrowser.append(board.root);
+/** The Agents drawer's view of this Project's researchers (agents-panel.ts), in the board's words and cells. */
+function agentsOptions(){return {project:()=>snapshot.session,openResearcher:(rid:string)=>openResearcher(rid),changed:()=>renderRailBadges(),openStudy:(id:string)=>{void openStudy(id);},
+  researchers:():ResearcherWorker[]=>todaysResearch(bridge.researchers(),snapshot.session).map(s=>{const group=boardGroup(s);
+    return {rid:s.rid,name:s.name,title:(s.result?.title||s.label||s.brief||s.name).trim(),group:group==='queued'?'working':group,cell:researcherCell(s),words:researcherWords(s)};})};}
+agentsPanel.configure(agentsOptions());
+void agentsPanel.refresh();  // the rail mark is right from the start; later changes come over the socket
+let homeInventory:{entries:DataEntry[];inputs:DataEntry[];groups:string[]}|undefined;
 function renderBoard():void{
+  if(drawerOpen&&section==='agents')agentsPanel.configure(agentsOptions());
+  if(homeInventory?.entries!==entries){
+    const inputs=projectInputs(entries);
+    homeInventory={entries,inputs,groups:[...new Set(inputs.map(item=>item.material?.organization?.role).filter((role):role is string=>!!role))]};
+  }
+  const inventory=resourceSession===snapshot.session?homeInventory:undefined;
+  document.body.dataset.projectHasResearch=String(knownStudies.some(s=>s.session===snapshot.session));
+  const material=inventory?.inputs??[];
+  const media=snapshot.sources.filter(asset=>!asset.retained || !material.some(entry=>isRetainedMaterial(entry,asset)));
+  const inputTitles=[...media.map(asset=>asset.title),...material.map(entry=>entry.title)];
+  starterDashboard.update(snapshot.session,resourceSession===snapshot.session && !resultsFailed()?inputTitles.length:null,inputTitles.slice(0,6));
+  projectResearchHome.update(snapshot.session, knownStudies, studiesNote, projectActivity, bridge.researchers(),
+    {count:inventory?.inputs.length??0,slow:resourceReads.slow||studyReads.slow,loading:studiesLoadedSession!==snapshot.session||(resourceSession!==snapshot.session&&!resultsFailed()),error:resultsFailed()?'Project material could not be refreshed.':'',groups:inventory?.groups??[],
+     // The page's candidates: retained single files named .html (the server checks each choice again).
+     pages:(inventory?.entries??[]).filter(entry=>entry.material?.kind==='file'&&typeof entry.version==='number'&&/\.html?$/i.test(entry.title))
+       .map(entry=>({id:entry.id,revision:entry.version!,title:entry.title})),
+     // Main visual candidates: retained pictures and pages (the server checks each choice again).
+     visuals:(inventory?.entries??[]).filter(entry=>entry.material?.kind&&['file','image'].includes(entry.material.kind)&&typeof entry.version==='number'&&/\.(png|jpe?g|webp|gif|html?)$/i.test(entry.title))
+       .map(entry=>({id:entry.id,revision:entry.version!,title:entry.title}))});
   const all=bridge.researchers();
   board.update(todaysResearch(all,snapshot.session),{elsewhere:workingElsewhere(all,snapshot.session),studies:studiesAvailable?studyRows():null,studiesNote});
 }
-// New researcher (Will, 2026-10-23): "+" › New researcher opens a researcher Tab with an empty workspace, ready to start.
-// Start sends the person's words to the Assistant as their request: the authorized way a researcher starts (the server
-// starts one only on the user's own words in the conversation), and it shows in the conversation too. When the new
-// researcher appears it takes over this Tab. Asking the Assistant directly remains the other way.
 const DRAFT_RESEARCHER='draft:new-researcher';
-let draftStart:DraftStart|null=null,draftWait=0;
-const draftTab=()=>({id:DRAFT_RESEARCHER,name:'New researcher',line:draftLine(draftStart),kind:'',closable:!draftStart,closeTitle:draftStart?'Starting through the Assistant; this Tab closes once that settles.':'Close this Tab. Nothing was started.'});
-const draftPage=el('article','study-view researcher-draft');
-const draftBrief=el('textarea');draftBrief.rows=4;draftBrief.setAttribute('aria-label','What should it work on?');
-draftBrief.placeholder='For example: measure how fast the cells in this recording swim, and compare the first and second halves.';
-const draftStatus=el('p','study-view-notice');draftStatus.setAttribute('role','status');
-const draftGo=button('Start',()=>startDraftResearcher(),'study-primary');draftGo.disabled=true;
-const draftUses=el('p','draft-uses');
-/** What it can use, named: this Project's inputs (the first few by name) and the models set up here. */
-function renderDraftUses():void{const names=snapshot.sources.map(asset=>asset.title);const list=names.length?`Can use ${names.slice(0,3).join(', ')}${names.length>3?` and ${names.length-3} more`:''}, and the models set up in Models.`:'Can use this Project’s inputs (none yet) and the models set up in Models.';draftUses.textContent=`${list} Starts through the Assistant, so it shows in the conversation too.`;}
-draftBrief.addEventListener('input',()=>{if(!draftStart)draftGo.disabled=!draftBrief.value.trim();});
-// One column, one box, one button (Will, 2026-10-23: "cleaner"): the words are the page. What it may use and how it
-// starts are one quiet line; a Study is one quiet sentence under it.
-function buildDraftPage():void{
-  const page=el('div','draft-page'),head=el('header','draft-head');
-  head.append(el('h1','','New researcher'),el('p','','Works on something for you in this Project while you keep working. Closing its Tab never stops it.'));
-  const composer=el('section','draft-composer');composer.setAttribute('aria-label','What should it work on?');
-  draftBrief.rows=5;draftBrief.placeholder='What should it work on?\nFor example: measure how fast the cells in this recording swim and compare the first and second halves; or make an interactive lesson about what is on the Stage.';
-  const foot=el('footer','draft-foot');
-  foot.append(draftUses,draftGo);
-  composer.append(draftBrief,foot,draftStatus);
-  const also=el('p','draft-else');also.append('Prefer a question with experiments you review one by one? ',button('New study…',()=>newStudy(),'draft-link'));
-  page.append(head,composer,also);draftPage.replaceChildren(page);
-}
-buildDraftPage();
-function openDraftResearcher():void{
-  surfaces.dismiss();if(drawerOpen&&section==='research')setDrawer(false);
-  if(!draftStart){draftBrief.disabled=false;draftGo.disabled=!draftBrief.value.trim();}
-  renderDraftUses();openResearchStage(draftPage);researchTabs.setVirtual(draftTab());draftBrief.focus({preventScroll:true});
-}
-function startDraftResearcher():void{
-  const words=draftBrief.value.trim();
-  if(!words){delete draftStatus.dataset.tone;draftStatus.textContent=notStartedWords.empty;draftBrief.focus();return;}
-  const question=find('question') as HTMLTextAreaElement,form=question.closest('form') as HTMLFormElement|null;
-  if(!form){draftNotStarted(notStartedWords.unavailable);return;}
-  const before=question.value,request=`Start a researcher to ${words.replace(/^start a researcher to\s*/i,'')}`;
-  let sent:string|null=null;const heard=(event:Event)=>{const detail=(event as CustomEvent<{requestId:string;text:string}>).detail;if(detail?.text===request)sent=detail.requestId;};
-  // Through the composer (composer.set), so Send and the field's height follow the words it holds.
-  document.addEventListener('hooke-ask-sent',heard);composer.set(request);form.requestSubmit();document.removeEventListener('hooke-ask-sent',heard);
-  if(question.value===request){composer.set(before);draftNotStarted(notStartedWords.notReady);return;}
-  draftStart=beginStart(snapshot.session,bridge.researchers().map(row=>row.rid),sent);
-  draftBrief.disabled=true;draftGo.disabled=true;
-  delete draftStatus.dataset.tone;draftStatus.textContent='Sent to the Assistant. This Tab becomes the researcher when it starts.';
-  researchTabs.setVirtual(draftTab(),shownResearch===draftPage);setInspector(true);
-}
-/** Nothing started: the words stay, editable, with what happened. */
-function draftNotStarted(words:string):void{
-  clearTimeout(draftWait);draftStart=null;draftBrief.disabled=false;draftGo.disabled=!draftBrief.value.trim();
-  draftStatus.dataset.tone='problem';draftStatus.replaceChildren(el('strong','','Not started'),el('span','',words));researchTabs.setVirtual(draftTab(),shownResearch===draftPage);
-}
-// The Assistant's answer to the request decides what this Tab says: a failure is said at once; an accepted request
-// waits for the researcher, and says so plainly if none has started after a while (its reply explains why).
-document.addEventListener('hooke-ask-settled',event=>{
-  const settled=settleStart(draftStart,(event as CustomEvent<{requestId:string;ok:boolean;error:string|null}>).detail);
-  if(settled.kind==='ignored')return;
-  if(settled.kind==='failed'){draftNotStarted(notStartedWords.refused(settled.reason));return;}
-  if(settled.kind==='declined'){draftNotStarted(notStartedWords.declined(settled.words));return;}
-  draftStart=settled.start;draftStatus.textContent='The Assistant took your request. This Tab becomes the researcher when it starts.';
-  researchTabs.setVirtual(draftTab(),shownResearch===draftPage);
-  clearTimeout(draftWait);draftWait=window.setTimeout(()=>{if(draftStart)draftNotStarted(notStartedWords.noResearcher);},ADOPT_WAIT_MS);
+const researcherDraft=new ResearcherRequest({
+  session:()=>snapshot.session,
+  blocked:()=>snapshot.session===exampleProject()?'The Assistant is off in this example Project.':bridge.askBlocked(),
+  request:brief=>bridge.requestResearch(brief),
+  researchers:()=>bridge.researchers(),
+  inputNames:()=>[...snapshot.sources.map(asset=>asset.title),
+    ...(resourceSession===snapshot.session?projectInputs(entries).map(entry=>entry.title):[])],
+  showTab:()=>researchTabs.setVirtual({id:DRAFT_RESEARCHER,...researcherDraft.tab()},shownResearch===draftPage&&!researchStage.hidden),
+  adopt:row=>{
+    const reading=shownResearch===draftPage&&!researchStage.hidden;
+    researchTabs.adopt(DRAFT_RESEARCHER,row.rid);
+    if(reading)bridge.navigate(`#research/${encodeURIComponent(row.rid)}?day=${encodeURIComponent(row.day||snapshot.session)}`);
+  },
+  plan:brief=>newStudy(undefined,undefined,brief),
+  models:()=>bridge.navigate('#models'),reply:()=>setInspector(true),list:()=>openResearchers(),
 });
-/** The researcher started from this Tab's words takes it over: the Tab opens that researcher. */
-function adoptStartedResearcher():void{
-  const started=adoptedResearcher(draftStart,bridge.researchers(),snapshot.session);
-  if(!started)return;
-  clearTimeout(draftWait);draftStart=null;draftBrief.value='';draftStatus.textContent='';delete draftStatus.dataset.tone;draftBrief.disabled=false;draftGo.disabled=true;
-  // The draft's pill becomes the researcher's in place; the Stage shows the researcher where the draft was.
-  researchTabs.adopt(DRAFT_RESEARCHER,started.rid);bridge.navigate(`#research/${encodeURIComponent(started.rid)}?day=${encodeURIComponent(started.day||snapshot.session)}`);
+const draftPage=researcherDraft.page;
+function openDraftResearcher(seed=''):boolean{
+  if(!canLeaveStudy(()=>openDraftResearcher(seed)))return false;
+  surfaces.dismiss();if(drawerOpen)setDrawer(false);
+  assistantLayer.reset();openResearchStage(draftPage);
+  return researcherDraft.open(seed);
 }
 function openResearchers(){bridge.refreshResearch();openResearchersDrawer(!!researchStage.hidden,hash=>bridge.navigate(hash),()=>{showSection('research');setDrawer(true);});}
 
@@ -804,21 +877,21 @@ const workspaceViews:WorkspaceViews = new WorkspaceViews({
   studies:knownStudies.filter(study=>!researchTabs.report().some(tab=>tab.id===`study:${study.id}`)).map(study=>({id:`study:${study.id}`,name:studyName(study),title:`${studyName(study)} · ${studyState(study)}`,mark:tabMark('study'),act:()=>void openStudy(study.id)}))}),
  closeTarget:kind=>kind==='data'?dataButton:researchersButton,
  // A click on a work Tab leaves a researcher's page first (the capture listener below); the Assistant's switch too.
- leaveResearch:()=>{if(researchStage.hidden)return true;if(!canLeaveStudy())return false;clearStudyDraftMarkers();closeResearchStage();return true;},
+ leaveResearch:then=>{if(researchStage.hidden)return true;if(!canLeaveStudy(then))return false;clearStudyDraftMarkers();closeResearchStage();return true;},
  research:{report:()=>researchTabs.report(),close:id=>researchTabs.closeTab(id),
   switch:async id=>{if(!researchTabs.show(id))return false;const until=Date.now()+3000;while(Date.now()<until){if(researchTabs.selectedId()===id&&!researchStage.hidden)return true;await new Promise(resolve=>setTimeout(resolve,50));}return researchTabs.selectedId()===id;}},
  researcherTab:rid=>researchTabs.has(rid),
  describeInput:source=>{const asset=snapshot.sources.find(item=>item.id===source);return asset?asset.kind==='recording'?'recording':'picture':null;},
  // A picture's own file stands in for a missing thumbnail (as Inputs does); a recording has only its thumbnail.
  inputThumb:source=>{const asset=snapshot.sources.find(item=>item.id===source);return asset?asset.thumb||(asset.kind==='recording'?null:`/api/library/${encodeURIComponent(asset.id)}/file`):null;},
- addChoices:()=>[{label:'New researcher',title:'A researcher Tab, ready for you to say what it should work on',act:()=>openDraftResearcher()},
-  {label:'New study…',title:'A question with experiments you review before they count',act:()=>newStudy()}],
+ addChoices:()=>[{label:'Background research',title:'A researcher Tab, ready for you to say what it should work on',act:()=>openDraftResearcher()},
+  {label:'Plan a Study',title:'A question with experiments you review before they count',act:()=>newStudy()}],
  // While a researcher's study holds the Stage, ⌘W goes back from it (never closing the hidden work Tab); any other Tab
  // command goes back first, then acts on the Tabs you can see.
  intercept:name=>{if(!researchStage.hidden&&!canLeaveStudy(()=>workspaceViews.command(name as Parameters<WorkspaceViews['command']>[0])))return true;clearStudyDraftMarkers();if(researchTabs.command(name))return true;if(researchStage.hidden)return false;closeResearchStage();return name==='close';},
- captureInput:()=>{const state=bridge.state();if(!state.ready)return null;const saved=bridge.capturePresentationSync();return saved.source?{source:saved.source,position:saved.source==='live'?0:saved.position}:null;},
+ captureInput:()=>{const state=bridge.state();if(!state.ready)return null;const saved=bridge.capturePresentationSync();return saved.source?{source:saved.source,position:saved.source==='live'?0:saved.position,...(saved.retained?{retained:saved.retained}:{})}:null;},
  selectInput:bridge.selectTabInput,
- inputBlockReason:input=>input.source===bridge.state().onStage?null:busy()?'This run keeps its captured input. You can preview Data while it finishes.':bridge.switchBlockReason()?.replaceAll('switching projects','changing the input')??null,
+ inputBlockReason:input=>inputChangeBlockReason(input,{onStage:bridge.state().onStage, onStageRetained:bridge.capturePresentationSync().retained},busy(),bridge.switchBlockReason()?.replaceAll('switching projects','changing the input')??null),
  // A reader Tab (Open in new Tab): the same reader, full width; its mark is its item's kind.
  reader:view=>showReaderTab(view),legacy:view=>showLegacyTab(view),openResearcher:rid=>openResearcherTab(rid),readerMark:view=>{const item=readerItem(view),entry=item?readerEntryOf({id:item.resource.id,day:item.resource.day,version:item.resource.version}):null;return entry?readerMark(entry):'output';},
  storageKey,request:bridge.request,restoreItems:bridge.restoreItems,placeItem:bridge.placeItem,frontItem:bridge.frontItem,captureItems:()=>bridge.capturePresentationSync().views,openData:()=>setDataOpen(true),notice:actionError,layoutChanged:()=>{snapshot=bridge.state();bridge.layoutChanged();renderContext();}});
@@ -830,9 +903,9 @@ window.addEventListener('workspace-run-destination',event=>{const detail=(event 
 configureWorkspaceCompare({owner:()=>workspaceViews.tabOwner(),current:owner=>workspaceViews.ownsTabChoice(owner)&&bridge.state().session===owner.session,
  state:()=>workspaceViews.comparisonState(),create:(selections,owner)=>workspaceViews.createComparison(selections,owner),
  setSync:(sync,owner)=>workspaceViews.setComparisonSync(sync,owner)});
-bridge.bindInputNavigation((source,title,project,position)=>{
+bridge.bindInputNavigation((source,title,project,position,retained)=>{
  if(project!==bridge.state().session)return Promise.reject(new Error('The Project changed. Reopen the input in its original Project.'));
- return workspaceViews.openInput({source,position},title);
+ return workspaceViews.openInput({source,position,...(retained?{retained}:{})},title);
 });
 // A Data card dropped on the Tab row opens its result there, as Open in Tab… does, once it is checked to be a result
 // of the Project still open.
@@ -852,7 +925,7 @@ configureScientificDocuments({currentProject:()=>snapshot.session,recovery:{stor
 drawerBody.id='workspace-research-panel';
 // Closed researcher Tabs and the row's order are remembered per Project (localStorage, so a closed Tab does not return on
 // relaunch); researchers opened this session keep their Tab (sessionStorage).
-const researchTabs:WorkspaceResearchTabs=new WorkspaceResearchTabs({host:()=>workspaceViews.researchHost(),storage:localStorage,session:sessionStorage,key:`${storageKey}:research-tabs`,
+const researchTabs:WorkspaceResearchTabs=new WorkspaceResearchTabs({backgroundTabs:false,host:()=>workspaceViews.researchHost(),storage:localStorage,session:sessionStorage,key:`${storageKey}:research-tabs`,
  open:row=>{bridge.researchOpened(row.rid);bridge.navigate(`#research/${encodeURIComponent(row.rid)}?day=${encodeURIComponent(row.day||snapshot.session)}`);},
  close:()=>closeResearchStage(),isNew:row=>bridge.researchNew(row),isNews:row=>bridge.researchNews(row),
  closed:tab=>workspaceViews.researchClosed(tab.text,tab.name,tab.reopen,tab.from,tab.mark),
@@ -862,8 +935,8 @@ const researchTabs:WorkspaceResearchTabs=new WorkspaceResearchTabs({host:()=>wor
 // Tab's windows stay mounted under it, hidden, never detached: the live view keeps running.
 const researchStage=el('section','study-research-stage');researchStage.hidden=true;researchStage.setAttribute('aria-label','Researcher');
 const researchHolder=el('div','study-research-holder');
-const researchBack=button('',()=>closeResearchStage(),'study-research-back');researchBack.title='Back to the work Tab (the researcher keeps working)';
-const researchBackWords=el('span','','Main');researchBack.append(tabMark('left','study-research-back-icon'),researchBackWords);
+const researchBack=button('',()=>{if(canLeaveStudy()){rememberProjectDestination(null);closeResearchStage();}},'study-research-back');researchBack.title='Back to the work Tab; admitted research continues';
+const researchBackWords=el('span','','Specimen stage');researchBack.append(tabMark('left','study-research-back-icon'),researchBackWords);
 // The research stage's bar sits in the Stage bar's left (workspace-feel plan): back, what it is working on, and Stop while
 // it can be stopped. Stop says "Stop requested" until the server lists the researcher as stopped (research-stop.ts).
 const researchBar=el('header','study-research-stage-bar');researchBar.setAttribute('aria-label','Researcher');
@@ -887,7 +960,7 @@ function renderResearchStudy():void{
   const rid=location.hash.startsWith('#research/')?decodeURIComponent(location.hash.slice(10).split('?')[0]):'';
   // The open Study is the row's selected Tab; a researcher's own pill is its Tab already.
   if(openStudyNow)researchTabs.setVirtual({id:`study:${openStudyNow.id}`,name:studyName(openStudyNow),line:studyNeeds(openStudyNow)?'Needs you':studyState(openStudyNow)});
-  else if(shownResearch===draftPage)researchTabs.setVirtual(draftTab());else researchTabs.virtualLeft();
+  else if(shownResearch===draftPage)researchTabs.setVirtual({id:DRAFT_RESEARCHER,...researcherDraft.tab()});else researchTabs.virtualLeft();
   const row=openStudyNow?null:bridge.researchers().find(s=>s.rid===rid);
   // Work that finishes while its page is in front is being read: its pill does not linger green.
   if(row&&isReady(row)&&!isWorking(row))bridge.researchOpened(row.rid);
@@ -901,12 +974,13 @@ function renderResearchStudy():void{
   if(!openStudyNow)researchBar.querySelector('.study-view-controls')?.remove();
   researchSince=bar?.since??null;
   // The bar names what it was asked to do (research-tab.ts researchStageBar), not the findings' title its page shows.
-  const summary=openStudyNow?{title:studyName(openStudyNow),words:studyAllowanceWords(openStudyNow),tip:studyAllowanceTitle(openStudyNow)}
+  const summary=shownResearch===overviewPage?{title:'Project overview',words:'',tip:'Purpose, retained evidence and observed activity'}:openStudyNow?{title:studyName(openStudyNow),words:studyAllowanceWords(openStudyNow),tip:studyAllowanceTitle(openStudyNow)}
     :row&&bar?{title:bar.title,words:bar.words,tip:bar.tip}:null;
   const key=JSON.stringify([summary,researchSince!==null]);if(key===researchStudyKey){tickResearchClock();return;}researchStudyKey=key;
   researchStudy.replaceChildren();
   // Its Tab's mark says what kind of page it is (and its lit cell); the bar says what it works on and how it stands.
-  if(!summary&&shownResearch===draftPage){researchStudy.append(el('strong','study-research-objective','New researcher'));tickResearchClock();return;}
+  if(!summary&&shownResearch===draftPage){researchStudy.append(el('strong','study-research-objective','Background research'));tickResearchClock();return;}
+  if(!summary&&shownResearch===currentStudyPage){researchStudy.append(el('strong','study-research-objective','Study'));tickResearchClock();return;}
   if(!summary){researchStudy.append(el('span','study-research-stage-note','Closing this never stops the researcher.'));tickResearchClock();return;}
   const objective=el('strong','study-research-objective',summary.title);objective.title=summary.title;
   const facts=el('span','study-research-facts');facts.append(el('span','',summary.words));if(summary.tip)facts.title=summary.tip;
@@ -920,12 +994,16 @@ researchStage.append(researchHolder);find('stage').append(researchStage);workspa
 // to any moment stay.
 let shownResearch:HTMLElement|null=null;
 function openResearchStage(node:HTMLElement):void{
+  if(node!==overviewPage)projectResearchHome.leave();
   if(node!==currentStudyPage){if(!canLeaveStudy(()=>openResearchStage(node)))return;++studyOpening;retireStudyStaging?.();retireStudyStaging=null;currentStudyPage=null;openStudyNow=null;clearInterval(studyTimer);}
+  if(node!==shownResearch)assistantLayer.reset();
   if(drawerOpen&&section==='research')setDrawer(false);
   for(const child of [...researchHolder.children] as HTMLElement[])if(child!==node&&child!==draftPage&&!child.id)child.remove();
   if(node.parentElement!==researchHolder)researchHolder.append(node);
   for(const child of researchHolder.children as HTMLCollectionOf<HTMLElement>)child.hidden=child!==node;
-  shownResearch=node;researchStage.hidden=false;document.body.dataset.researchOpen='true';researchStudyKey='';
+  const pageLabel=node===overviewPage?'Project overview':node===currentStudyPage?'Study':'Researcher';researchStage.setAttribute('aria-label',pageLabel);researchBar.setAttribute('aria-label',pageLabel);
+  researchTabs.showingOverview(node===overviewPage);
+  projectNavigation?.select(node===overviewPage?'overview':null);shownResearch=node;researchStage.hidden=false;document.body.dataset.researchOpen='true';researchStudyKey='';
   // The Assistant panel steps aside on a researcher's or a Study's Tab (its Stage bar button opens it over the page).
   applyLayout();
   // Opening a researcher's page counts as reading it: its finished pill leaves the Working strip (shelf.ts markOpened).
@@ -933,37 +1011,106 @@ function openResearchStage(node:HTMLElement):void{
   if(openedRid&&bridge.researchers().some(s=>s.rid===openedRid))bridge.researchOpened(openedRid);
   renderResearchStudy();
   // Back names the work Tab it returns to, on every researcher, Study and draft page (the mock's "‹ Main").
-  researchBackWords.textContent=openTab()||'Main';researchBack.setAttribute('aria-label',`Back to ${openTab()||'Main'}`);
+  researchBackWords.textContent=openTab()||'Specimen stage';researchBack.setAttribute('aria-label',`Back to ${openTab()||'Specimen stage'}`);
   renderContext();
 }
 let openStudyNow:Effort|null=null,studyTimer=0,studyOpening=0;
+const projectNavigation=new ProjectNavigation(openProjectDestination);
+find('workspace-tabs-strip').prepend(projectNavigation.root);
+function rememberProjectDestination(destination:string|null):void{
+  try{if(destination)localStorage.setItem(`hooke:project-destination:${snapshot.session}`,destination);else localStorage.setItem(`hooke:project-destination:${snapshot.session}`,'stage');}catch{/* Navigation stays available without browser storage. */}
+}
+function restoreProjectDestination(session:string, openOverview = false):void{
+  if(snapshot.session!==session)return;
+  let destination:string|null=null;try{destination=localStorage.getItem(`hooke:project-destination:${session}`);}catch{return;}
+  if(destination?.startsWith('study:')){void openStudy(destination.slice(6));return;}
+  if(['overview','studies','inputs','results','activity'].includes(destination??''))openProjectDestination(destination as ProjectDestination);
+  else if(destination!=='stage'&&(openOverview||workspaceViews.hasNoSavedArrangement(session)))openProjectDestination('overview');
+}
+window.addEventListener('workspace-project-overview',()=>openProjectDestination('overview'));
+function openProjectDestination(destination:ProjectDestination):void{
+  if(!canLeaveStudy(()=>openProjectDestination(destination)))return;
+  rememberProjectDestination(destination);bridge.navigate('#');
+  if(destination==='overview'||destination==='studies'){
+    projectResearchHome.enter(snapshot.session);renderBoard();openResearchStage(overviewPage);projectNavigation.select(destination);
+    if(destination==='studies'){
+      const studies=overviewPage.querySelector<HTMLDetailsElement>('.project-overview-studies');
+      if(studies){studies.open=true;studies.scrollIntoView({block:'start'});}
+    }
+  }else{
+    closeResearchStage();
+    if(destination==='inputs'){showSection('inputs');setDrawer(true);}
+    else if(destination==='activity'){showActivity(true);}
+    else{resultsOnly=true;dataMode='outputs';setDataOpen(true);}
+    projectNavigation.select(destination);
+  }
+}
+
 let currentStudyPage:HTMLElement|null=null;
 let retireStudyStaging:(()=>void)|null=null;
 /** Capture a Project opening, not only its ID: away-and-back never renews an old request. */
-async function openStudy(id:string):Promise<void>{
-  if(!canLeaveStudy(()=>void openStudy(id)))return;
+window.addEventListener('workflow-open-study',event=>{const value=(event as CustomEvent<{id:string;session:string}>).detail;if(value.session===snapshot.session&&/^p[0-9a-f]{32}$/.test(value.id)){bridge.navigate('#');void openStudy(value.id);}});
+// Choices are immutable revision locators, never execution authority. Share a short-lived
+// successful/pending read only within one opening of the same Project and inventory.
+let choicesRead:{session:string;generation:number;inventory:DataEntry[];until:number;value:Promise<StudyInput[]>}|null=null;
+function openingChoices(owner:ReturnType<WorkspaceViews['tabOwner']>){
+  const now=performance.now();
+  if(choicesRead&&choicesRead.session===owner.session&&choicesRead.generation===owner.generation&&choicesRead.inventory===entries&&now<choicesRead.until)return choicesRead.value;
+  const value=studyInputs(owner.session);choicesRead={...owner,inventory:entries,until:now+15000,value};
+  void value.catch(()=>{if(choicesRead?.value===value)choicesRead=null;});return value;
+}
+async function openStudy(id:string,material?:{reference:Reference;title:string}):Promise<void>{
+  if(!canLeaveStudy(()=>void openStudy(id,material)))return;
   const owner=workspaceViews.tabOwner(),session=owner.session,opening=++studyOpening;
   const current=()=>opening===studyOpening&&inputOwnerCurrent(owner)&&!switching;
+  // Navigate on the click. The read-only question is already part of the Project index;
+  // editing and execution controls require fresh data for this opening.
+  clearInterval(studyTimer);retireStudyStaging?.();retireStudyStaging=null;openStudyNow=null;
+  const page=el('article','study-opening'),saved=knownStudies.find(s=>s.id===id&&s.session===session);
+  currentStudyPage=page;
+  const heading=el('h2','',saved?studyName(saved):'Opening Study');
+  const status=el('p','','Loading Study details…');status.setAttribute('role','status');
+  page.append(heading);if(saved?.objective)page.append(el('p','',saved.objective));page.append(status);
+  page.setAttribute('aria-busy','true');openResearchStage(page);
   let study:Effort,providers:StudyProvider[]=[],availableInputs:StudyInput[]=[];
-  try{[study,providers,availableInputs]=await Promise.all([readStudy(id,session),studyReadiness(session,fetch,id).catch(()=>[]),studyInputs(session).catch(()=>[])]);}catch(error){if(current())actionError(error);return;}
+  const inputsForView=async()=>{const rows=await openingChoices(owner);if(!current()||currentStudyPage!==page)throw new Error('The Study view changed.');availableInputs=rows;return rows;};
+  try{[study,providers]=await Promise.all([readStudy(id,session),studyReadiness(session,fetch,id).catch(()=>[])]);
+    if(current()&&providers.length)availableInputs=await inputsForView();}catch(error){
+    if(current()){page.removeAttribute('aria-busy');status.textContent=error instanceof Error?error.message:'Could not load this Study.';
+      page.append(button('Retry opening Study',()=>void openStudy(id,material)));}return;
+  }
   if(!current())return;
-  const page=el('article');currentStudyPage=page;
+  page.removeAttribute('aria-busy');page.classList.remove('study-opening');
   const apply=async(work:()=>Promise<Effort>)=>{
     if(!current()||currentStudyPage!==page||researchStage.hidden)throw new Error('The Project or Study view changed. Return to the original Study.');
     const next=await work();if(current()&&currentStudyPage===page&&!researchStage.hidden)draw(next);
   };
+  const openRetained=async(ref:{id:string;revision:number},title:string)=>{
+    if(!current()||currentStudyPage!==page||researchStage.hidden)throw new Error('Return to the originating Study to open its result.');
+    if(!canLeaveStudy(()=>void openRetained(ref,title)))return;
+    clearStudyDraftMarkers();
+    // Reuse Data's retained reader Tab: named, revision-pinned and reopened rather than duplicated.
+    readerStudyOrigins.set(`${session}:${ref.id}:${ref.revision}`,{id:study.id,title:studyName(study),session});
+    if(readerStudyOrigins.size>100)readerStudyOrigins.delete(readerStudyOrigins.keys().next().value!);
+    closeResearchStage();
+    rememberProjectDestination(null);
+    const opened=await workspaceViews.openReaderPage({title,resource:{id:ref.id,day:session,version:ref.revision}},owner);
+    if(!opened)throw new Error('The evidence Tab could not be opened. Its saved revision remains in Project Data.');
+  };
+  const conversation=studyConversation(study,{
+    material,
+    current:()=>current()&&currentStudyPage===page&&!researchStage.hidden,
+    open:async(ref,title)=>{
+      if(ref.session!==session)throw new Error('Return to the originating Study.');
+      await openRetained(ref,title);
+    },
+  });
   const draw=(next:Effort)=>{
     if(!current())return;openStudyNow=next;retireStudyStaging?.();
-    // One way to open what this Study kept (a job's result or a researcher's file): its exact saved revision, in the
-    // workspace's ordinary scientific window; the Study closes over it only once it has opened.
-    const openRetained=async(ref:{id:string;revision:number},title:string)=>{
-      if(!ownsView())throw new Error('Return to the originating Study to open its result.');
-      if(!canLeaveStudy(()=>void openRetained(ref,title)))return;clearStudyDraftMarkers();
-      const opened=await openStudyScientific({title,resource:{id:ref.id,day:session,version:ref.revision,picture:null},zoom:1,pan:[.5,.5]});
-      if(!opened)throw new Error('It could not be opened. Its saved revision remains in Project Data.');
-      if(ownsView())closeResearchStage();
-    };
+    conversation.update(next);
     renderStudy(page,next,{
+      conversation:conversation.root,
+      localWorkflows:true, loadLocalInputs:providers.length?undefined:inputsForView,
       readiness:async()=>{const latest=await studyReadiness(session,fetch,next.id);if(!current()||currentStudyPage!==page)throw new Error('Return to the original Study.');providers=latest;return latest;},
       control:action=>apply(()=>controlStudy(next.id,session,action)),
       start:fields=>apply(()=>startStudy(next.id,session,fields)),
@@ -973,10 +1120,15 @@ async function openStudy(id:string):Promise<void>{
       review:(task,hash,outcome,review)=>apply(()=>reviewStudyTask(next.id,session,task,hash,outcome,review)),
       finding:(request,statement,tasks)=>apply(()=>retainStudyFinding(next.id,session,request,statement,tasks)),
       openFile:(ref,name)=>openRetained(ref,name),
-      // The Study's composer asks the Assistant: its layer opens and the words go through its composer, as the researcher
-      // draft's Start does; refused (a request still being answered), the words stay in the Study's field.
-      ask:(text:string)=>{assistantLayer.set(true);const question=find('question') as HTMLTextAreaElement,form=question.closest('form') as HTMLFormElement|null;
-        if(!form)return false;const before=question.value;composer.set(text);form.requestSubmit();if(question.value===text){composer.set(before);return false;}return true;},
+      // Use the shared Assistant admission path without replacing its draft. Open the reply panel only after
+      // admission; unavailable or pending requests leave the question in this Study.
+      askBlocked:()=>!current() || currentStudyPage!==page || researchStage.hidden ? 'Return to this Study before asking.' : bridge.askBlocked(),
+      setupAssistant:()=>bridge.navigate('#models'),
+      ask:(text:string)=>{
+        if(!current() || currentStudyPage!==page || researchStage.hidden || bridge.askBlocked())return false;
+        if(!bridge.askAssistant(text))return false;
+        assistantLayer.set(true);return true;
+      },
     },providers,availableInputs);
     // Pause and Stop sit in the Study's bar (Study target); they keep their own actions and guards.
     researchBar.querySelector('.study-view-controls')?.remove();
@@ -991,61 +1143,75 @@ async function openStudy(id:string):Promise<void>{
     researchStudyKey='';renderResearchStudy();
   };
   if(location.hash.startsWith('#research/'))bridge.navigate('#');
-  openResearchStage(page);draw(study);clearInterval(studyTimer);
+  rememberProjectDestination('study:'+id);draw(study);void conversation.refresh();clearInterval(studyTimer);
   // Only local retained state is read. Provider collection is a separate explicit action.
   studyTimer=window.setInterval(()=>{
     if(!current()||researchStage.hidden||currentStudyPage!==page){clearInterval(studyTimer);return;}
+    void conversation.refresh();
     if(page.dataset.pending||page.querySelector('[data-pending]')||page.querySelector('[data-draft]')||page.dataset.draft||page.dataset.reviewOpen||page.contains(document.activeElement))return;
-    void readStudy(id,session).then(next=>{if(current()&&currentStudyPage===page&&!page.dataset.pending&&!page.querySelector('[data-pending]')&&!page.querySelector('[data-draft]')&&!page.dataset.draft&&!page.dataset.reviewOpen&&!page.contains(document.activeElement)&&next.revision!==openStudyNow?.revision)draw(next);}).catch(()=>{});
+    void readStudy(id,session).then(next=>{if(current()&&currentStudyPage===page&&!page.dataset.pending&&!page.querySelector('[data-pending]')&&!page.querySelector('[data-draft]')&&!page.dataset.draft&&!page.dataset.reviewOpen&&!page.contains(document.activeElement)&&(next.revision!==openStudyNow?.revision||next.stopPending!==openStudyNow?.stopPending))draw(next);}).catch(()=>{});
   },4000);
 }
 /** New Study saves a draft. Provider execution requires the separate Start action. */
-function newStudy():void{
+function newStudy(initial?:{reference:Reference;title:string},created?:(study:Effort)=>void,seed=''):void{
   const owner=workspaceViews.tabOwner(),session=owner.session;if(!session)return;
   const dialog=el('dialog','workspace-recovery-dialog study-new-study'),form=el('form');form.method='dialog';
   const current=()=>inputOwnerCurrent(owner)&&!switching&&dialog.isConnected;
   const request=crypto.randomUUID();let pending=false,captured:Parameters<typeof createStudy>[0]|null=null;
-  const title=el('input');title.required=true;title.placeholder='Name this study';
+  const title=el('input');title.maxLength=100;
   const objective=el('textarea');objective.rows=3;objective.className='study-question-input';objective.required=true;objective.placeholder='For example: which segmentation model transfers best to the withheld cell lines?';
   const criteria=el('textarea');criteria.rows=2;criteria.className='study-criteria-input';criteria.required=true;criteria.placeholder='For example: mean IoU against the hand-corrected masks, by line';
-  const budget=el('input');budget.type='number';budget.min='0.10';budget.step='0.10';budget.value='1.00';budget.required=true;
+  const budget=el('input');budget.type='number';budget.min='0';budget.step='0.01';budget.value='0.00';budget.required=true;
   const field=(label:string,control:HTMLElement)=>{const checkbox=control.tagName==='INPUT'&&(control as HTMLInputElement).type==='checkbox';const row=el('label',checkbox?'study-new-study-field study-choice':'study-new-study-field');if(checkbox)row.append(control,el('span','',label));else row.append(el('span','',label),control);return row;};
   const status=el('p','study-note');status.setAttribute('role','status');
   const choices=el('fieldset','study-pick-field');choices.append(el('legend','visually-hidden','What it may use'),el('p','study-note','Loading this Project’s saved inputs…'));
+  const draftKey=`hooke:research-draft:${session}`;
+  let inputsReady=false;let draftInputs:{id:string;revision:number;digest:string}[]=[];
+  try{const kept=JSON.parse(localStorage.getItem(draftKey)||'null');if(kept){title.value=kept.title||'';objective.value=kept.objective||'';criteria.value=kept.criteria||'';budget.value=kept.budget||'0.00';draftInputs=Array.isArray(kept.inputs)?kept.inputs:[];}}catch{/* Storage may be disabled; the visible form remains usable. */}
+  const priorQuestion=objective.value.trim();
+  if(seed&&!priorQuestion)objective.value=seed;
   const selected=new Map<HTMLInputElement,StudyInput>();
-  const save=button('Create study',()=>{},'study-primary');save.type='submit';save.disabled=true;
+  form.addEventListener('input',()=>{try{localStorage.setItem(draftKey,JSON.stringify({title:title.value,objective:objective.value,criteria:criteria.value,budget:budget.value,inputs:inputsReady?[...selected].filter(([check])=>check.checked).map(([,input])=>({id:input.id,revision:input.revision,digest:input.digest})):draftInputs}));}catch{status.textContent='Draft stays in this window; browser storage is unavailable.';}});
+  const save=button('Save Study',()=>{},'study-primary');save.type='submit';save.disabled=true;
   const cancel=button('Cancel',()=>{if(!pending)dialog.close();},'study-quiet');
   const body=el('div','study-new-study-body'),footer=el('footer','study-new-study-footer');
   // The question first, then how it will be judged; the short name third, since people name a question after writing it.
-  title.placeholder='A few words';
+  title.placeholder='Use the question';
   const dollar=el('span','study-dollar');dollar.append('$',budget);
   const allowance=el('label','study-new-study-field study-allowance');const allowanceWords=el('span','study-allowance-words');
-  allowanceWords.append(el('span','','Most it may spend'));allowance.title='The most all its experiments may spend together';allowance.append(allowanceWords,dollar);
+  allowanceWords.append(el('span','','Budget limit'));allowance.title='The most all its experiments may spend together';allowance.append(allowanceWords,dollar);
   // A header that says what a study is, then three groups: the question, what it may use, and what it may spend.
-  const head=el('header','study-new-study-head');head.append(el('h2','','New study'),el('p','','A question you want answered, the inputs it may use and what it may spend. You review each experiment before it counts.'));
+  const head=el('header','study-new-study-head'),heading=el('h2','','Plan a Study');
+  heading.id='study-plan-heading';dialog.setAttribute('aria-labelledby',heading.id);
+  head.append(heading,el('p','','Save your question, evidence and budget. Decide who runs the work after you review the plan.'));
+  if(seed&&priorQuestion&&priorQuestion!==seed){
+    const swap=button('Use the background research question',()=>{objective.value=seed;objective.dispatchEvent(new Event('input',{bubbles:true}));swap.remove();});
+    head.append(swap);
+  }
   const group=(name:string,...nodes:HTMLElement[])=>{const box=el('section','study-new-study-group');if(name)box.append(el('h3','',name));box.append(...nodes);return box;};
-  const pair=el('div','study-new-study-pair');pair.append(field('Short name',title),allowance);
+  const pair=el('div','study-new-study-pair');pair.append(field('Short name (optional)',title),allowance);
   body.append(head,group('',field('What do you want to find out?',objective),field('How will you judge the result?',criteria),pair),
     group('What it may use',choices),status);
-  footer.append(el('p','study-note study-new-study-starts','Creating a study starts nothing. You start each experiment.'),cancel,save);form.append(body,footer);
+  footer.append(el('p','study-note study-new-study-starts','Saving starts no work and spends nothing.'),cancel,save);form.append(body,footer);
   const load=()=>{void studyInputs(session).then(inputs=>{
     if(!current())return;choices.replaceChildren(el('legend','visually-hidden','What it may use'));selected.clear();const pick=el('ul','study-pick');
+    if(initial&&!inputs.some(i=>i.id===initial.reference.id&&i.revision===initial.reference.revision&&i.digest===initial.reference.digest))inputs=[{...initial.reference,title:initial.title,kind:'retained material',localInputEligible:true,managedFileEligible:false},...inputs.filter(i=>i.id!==initial.reference.id)];
     // Each input says how it will be used (or why it can't be), by name; its kind and version are on hover.
     // One row an input (concept frame): its name and kind · version, then how it will be used, or why it can't be.
-    for(const input of inputs){const check=el('input');check.type='checkbox';check.disabled=!(input.managedFileEligible||input.scientificInputEligible);selected.set(check,input);
-      const use=input.managedFileEligible?'Sent to each experiment':input.scientificInputEligible?'Too large to send; copied to your private Google Cloud storage when an experiment runs':`Can’t be used yet: ${(input.limitation||'not supported by this file route').replace(/^./,c=>c.toLowerCase())}`;
+    for(const input of inputs){const check=el('input');check.type='checkbox';check.disabled=!(input.localInputEligible||input.managedFileEligible||input.scientificInputEligible);selected.set(check,input);check.checked=!check.disabled&&[...(initial?[initial.reference]:[]),...draftInputs].some(ref=>ref?.id===input.id&&ref.revision===input.revision&&ref.digest===input.digest);
+      const use=input.localInputEligible?'Exact saved version available to this Study’s local tools and researchers':input.managedFileEligible?'Sent to each experiment':input.scientificInputEligible?'Too large to send; copied to your private Google Cloud storage when an experiment runs':`Can’t be used yet: ${(input.limitation||'not supported by this file route').replace(/^./,c=>c.toLowerCase())}`;
       const kind=studyInputDescription(input).split(' · ')[0]||'Input';
       const row=el('li',check.disabled?'study-pick-off':'');if(check.disabled)row.setAttribute('aria-disabled','true');const name=el('label','study-pick-name'),words=el('span','study-pick-words');
       words.append(el('strong','',input.title),el('span','study-pick-kind',`${kind} · v${input.revision}`),el('span','study-pick-why',use));
       name.append(check,words);row.append(name);row.title=studyInputDescription(input);pick.append(row);}
-    if(inputs.length)choices.append(pick);
-    choices.append(el('p','study-note',inputs.length?'Kept at these versions; later edits don’t change the study. Up to 32 files and 16 MiB travel with experiments; larger data is copied to your private cloud storage.':'No saved input documents yet. You can save a question-only Study.'));save.disabled=false;
+    inputsReady=true;if(inputs.length)choices.append(pick);
+    choices.append(el('p','study-note',inputs.length?'Kept at these versions; later edits don’t change the study. Each tool checks its supported inputs. Starting a model researcher shares the context it reads with your configured provider.':'No saved input documents yet. You can save a question-only Study.'));save.disabled=false;
   }).catch(error=>{if(current()){status.textContent=error instanceof Error?error.message:String(error);choices.replaceChildren(button('Retry inputs',load));}});};
   form.addEventListener('submit',event=>{event.preventDefault();
     if(pending)return;if(!current()){status.textContent='The Project changed; open New study again from it.';return;}
-    captured??={session,request,title:title.value.trim(),objective:objective.value.trim(),criteria:criteria.value.trim(),budgetUsd:Number(budget.value),inputs:[...selected].filter(([check])=>check.checked).map(([,input])=>({id:input.id,revision:input.revision,digest:input.digest}))};
+    captured??={session,request,title:title.value.trim()||objective.value.trim().slice(0,100),objective:objective.value.trim(),criteria:criteria.value.trim(),budgetUsd:Number(budget.value),inputs:inputsReady?[...selected].filter(([check])=>check.checked).map(([,input])=>({id:input.id,revision:input.revision,digest:input.digest})):draftInputs};
     pending=true;save.disabled=cancel.disabled=true;[title,objective,criteria,budget,...selected.keys()].forEach(control=>control.disabled=true);status.textContent='Saving the study draft…';
-    void createStudy(captured).then(study=>{if(!current())return;dialog.close();void refreshStudies();void openStudy(study.id);}).catch(error=>{if(current()){save.disabled=false;if(error instanceof StudyRefused){captured=null;[title,objective,criteria,budget].forEach(control=>control.disabled=false);selected.forEach((input,check)=>check.disabled=!(input.managedFileEligible||input.scientificInputEligible));}status.textContent=error instanceof StudyRefused?`${error.message}${error.next?` (${error.next})`:''}`:String(error);}}).finally(()=>{pending=false;cancel.disabled=false;});
+    void createStudy(captured).then(study=>{try{localStorage.removeItem(draftKey);}catch{/* Saved Study is authoritative. */}if(!current())return;dialog.close();void refreshStudies();if(created)created(study);else void openStudy(study.id);}).catch(error=>{if(current()){save.disabled=false;if(error instanceof StudyRefused){captured=null;[title,objective,criteria,budget].forEach(control=>control.disabled=false);selected.forEach((input,check)=>check.disabled=!(input.localInputEligible||input.managedFileEligible||input.scientificInputEligible));}status.textContent=error instanceof StudyRefused?`${error.message}${error.next?` (${error.next})`:''}`:String(error);}}).finally(()=>{pending=false;cancel.disabled=false;});
   });
   dialog.addEventListener('cancel',event=>{if(pending)event.preventDefault();});
   dialog.append(form);dialog.addEventListener('close',()=>dialog.remove());document.body.append(dialog);dialog.showModal();objective.focus();load();
@@ -1054,7 +1220,7 @@ function clearStudyDraftMarkers():void{
   if(!currentStudyPage)return;delete currentStudyPage.dataset.draft;currentStudyPage.querySelectorAll<HTMLElement>('[data-draft]').forEach(element=>delete element.dataset.draft);
 }
 /** Leaving a Study with unsaved form changes asks first, in a sheet that never blocks the page (the live view keeps
- * running; `window.confirm` froze it). `then` runs if the person discards, so the action they chose completes. */
+ * running; `window.confirm` froze it). `then` runs after leaving is confirmed, so the chosen action completes. */
 function canLeaveStudy(then?:()=>void):boolean{
   if(currentStudyPage?.dataset.pending||currentStudyPage?.querySelector('[data-pending]')){actionError('Wait for the Study action to be acknowledged before leaving.');return false;}
   if(!(currentStudyPage?.dataset.draft||currentStudyPage?.querySelector('[data-draft]')))return true;
@@ -1064,9 +1230,9 @@ function leaveStudyDialog(then?:()=>void):void{
   if(document.querySelector('dialog.study-leave'))return;
   const dialog=el('dialog','workspace-recovery-dialog study-leave'),opener=document.activeElement as HTMLElement|null;
   dialog.setAttribute('aria-labelledby','study-leave-title');
-  dialog.append(el('h2','','Discard unsaved changes to this Study form?'),el('p','','Saved inputs, evidence and results stay kept. Only the words you typed and did not save would go.'));
+  dialog.append(el('h2','','Leave this Study form?'),el('p','','Saved research stays kept. Research-plan and proposal drafts saved on this device are restored when you return. Other unsaved form edits will be lost.'));
   const row=el('div','study-leave-actions');
-  row.append(button('Keep editing',()=>dialog.close(),'study-quiet'),button('Discard changes',()=>{clearStudyDraftMarkers();dialog.close();then?.();},'study-primary'));
+  row.append(button('Keep editing',()=>dialog.close(),'study-quiet'),button('Leave Study',()=>{clearStudyDraftMarkers();dialog.close();then?.();},'study-primary'));
   dialog.append(row);dialog.firstElementChild!.id='study-leave-title';
   dialog.addEventListener('close',()=>{dialog.remove();if(opener?.isConnected)opener.focus({preventScroll:true});});
   document.body.append(dialog);dialog.showModal();
@@ -1074,6 +1240,7 @@ function leaveStudyDialog(then?:()=>void):void{
 window.addEventListener('beforeunload',event=>{if(currentStudyPage?.dataset.draft||currentStudyPage?.querySelector('[data-draft]')||currentStudyPage?.dataset.pending||currentStudyPage?.querySelector('[data-pending]')){event.preventDefault();event.returnValue='';}});
 function closeResearchStage(navigate=true):void{
   if(!canLeaveStudy(()=>closeResearchStage(navigate)))return;
+  projectResearchHome.leave();researchTabs.showingOverview(false);projectNavigation.select(null);
   ++studyOpening;retireStudyStaging?.();retireStudyStaging=null;currentStudyPage=null;openStudyNow=null;clearInterval(studyTimer);
   if(researchStage.hidden)return;
   researchStage.hidden=true;delete document.body.dataset.researchOpen;researchTabs.virtualLeft();researchBar.querySelector('.study-view-controls')?.remove();
@@ -1081,36 +1248,55 @@ function closeResearchStage(navigate=true):void{
   if(navigate&&location.hash.startsWith('#research/'))bridge.navigate('#');
   renderContext();
 }
+// An action can finish while Overview covers the stage. Leave editors and background tabs undisturbed.
+window.addEventListener('hooke-stage-result', () => {
+  if (document.hidden || researchStage.hidden || shownResearch !== overviewPage) return;
+  rememberProjectDestination(null);
+  closeResearchStage();
+});
 // Choosing a work Tab, or leaving the researcher's address, goes back to the work Tab.
-document.querySelector('.workspace-view-tabs')?.addEventListener('click',event=>{const tab=(event.target as Element).closest<HTMLElement>('[data-workspace-view-tab]');if(tab){if(!canLeaveStudy(()=>{closeResearchStage();tab.click();})){event.preventDefault();event.stopImmediatePropagation();return;}clearStudyDraftMarkers();closeResearchStage();}},true);
+document.querySelector('.workspace-view-tabs')?.addEventListener('click',event=>{const tab=(event.target as Element).closest<HTMLElement>('[data-workspace-view-tab]');if(tab){if(!canLeaveStudy(()=>{closeResearchStage();tab.click();})){event.preventDefault();event.stopImmediatePropagation();return;}clearStudyDraftMarkers();rememberProjectDestination(null);closeResearchStage();}},true);
 // (A study is not an address: it closes by its back, a work Tab or a Project switch, not by a page opening over it.)
 bindResearchStageRoute(() => currentStudyPage !== null, () => closeResearchStage(false));
 async function rememberSession(): Promise<void> {
   if (!snapshot.session || !initialized || tabs?.active === null) return;
   const presentation = bridge.capturePresentationSync();
-  sessionUI[snapshot.session] = { presentation, section, scroll: drawerBody.scrollTop, agent: preferences.inspector, drawer: drawerOpen, dataOpen, dataMode, dataScroll:dataBody.scrollTop };
+  sessionUI[snapshot.session] = { presentation, section, scroll: drawerBody.scrollTop, agent: preferences.inspector, drawer: drawerOpen, dataOpen, dataMode, dataScroll:dataBody.scrollTop,resultsOnly,overview:!researchStage.hidden&&shownResearch===overviewPage };
   try {localStorage.setItem(presentationKey,JSON.stringify(sessionUI));}catch{actionError('Browser storage is full. Workspace changes cannot be remembered.');}
 }
 function persistTabs(): void { if(tabs) sessionStorage.setItem(tabStorageKey,JSON.stringify(tabs)); renderTabs(); }
-async function changeSession(id?: string, restoring = false): Promise<boolean> {
-  if(!restoring && id===tabs?.active && id===snapshot.session) { surfaces.dismiss(); return true; }
-  if(switching) { actionError('A project is opening. Please wait.'); return false; }
-  if(!canLeaveStudy(()=>void changeSession(id,restoring)))return false;
+async function changeSession(id?: string, restoring = false, research?: {researchStarter:ResearchStarter; starterRequestId:string}): Promise<boolean> {
+  const fromLauncher = !launcher.hidden;
+  if(!restoring && id && id===tabs?.active && id===snapshot.session) { surfaces.dismiss(); if(fromLauncher) await finishLauncher(id); return true; }
+  if(switching) { actionError(PROJECT_OPENING); return false; }
+  if(!canLeaveStudy(()=>void changeSession(id,restoring,research)))return false;
   clearStudyDraftMarkers();
   const blocked=studyArtifacts().blockReason(snapshot.session)||bridge.switchBlockReason(); if(blocked){actionError(blocked);return false;}
   switching=true;
   try {
     if(!restoring) { await workspaceViews.flush(); await rememberSession(); }
     workspaceViews.pause();
-    const target=await bridge.switchSession(id);
-    tabs=activateTab(tabs??emptyTabs(),target); snapshot=bridge.state(); entries=[];resourceSession='';if(dataOpen)renderResults();void refreshResults();
+    const target=await bridge.switchSession(id,research);
+    tabs=activateTab(tabs??emptyTabs(),target); snapshot=bridge.state();
+    // switchSession can publish the new Project before its promise resolves. A
+    // conditional inventory read may already be in flight against that Project.
+    // Retire it together with the cache, or an unchanged reply can refill this
+    // emptied cache with no entries and hide the retained material indefinitely.
+    resourceReads.cancel(); entries=[];resourceSession='';resourceRevision='';resultsOnly=sessionUI[target]?.resultsOnly??false;
+    if(dataOpen)renderResults();void refreshResults();
     const saved=sessionUI[target];snapshot=bridge.state();
     if(saved) { bridge.restoreDraft(saved.presentation);const recovery={recovered:true,missing:[] as string[]}; snapshot=bridge.state(); preferences.inspector=saved.agent; drawerOpen=saved.section==='library'?false:saved.drawer; showSection(saved.section==='library'?'inputs':saved.section); drawerBody.scrollTop=saved.scroll; dataMode=saved.dataMode??'outputs';setDataOpen(saved.dataOpen??false,false);dataBody.scrollTop=saved.dataScroll??0;
       if(!recovery.recovered) actionError(`Some evidence could not be restored: ${recovery.missing.join('; ')}`); }
     else {showSection('inputs');setDataOpen(false,false);}
     await workspaceViews.load(target);
-    if(!restoring)bridge.navigate('#'); persistTabs(); applyLayout(); return true;
-  } catch(error){workspaceViews.resume();actionError(error); return false;} finally {switching=false;}
+    if(!restoring)bridge.navigate('#');
+    if(fromLauncher) await finishLauncher(target);
+    persistTabs(); applyLayout();if(!id)openProjectDestination('overview');else restoreProjectDestination(target,fromLauncher);return true;
+  } catch(error){workspaceViews.resume();actionError(error); return false;} finally {
+    switching=false;
+    // The wait was true only while that Project opened: once it has, the line is out of date and goes.
+    if(notice.textContent?.startsWith(PROJECT_OPENING)) notice.replaceChildren();
+  }
 }
 async function closeSessionTab(id:string): Promise<void> {
   if(switching || !tabs)return;
@@ -1122,8 +1308,9 @@ async function closeSessionTab(id:string): Promise<void> {
 let tabRenderKey='';
 function renderTabs(): void {
   if(!tabs||tabStrip.querySelector('input'))return;
-  if(tabs.active===null)renderLauncher();
-  const key=JSON.stringify([tabs,snapshot.projects.map(row=>[row.id,row.name,row.label]),run?.status,run?.input.session]);
+  const neutral = choosingProject || tabs.active === null;
+  if(neutral)renderLauncher();
+  const key=JSON.stringify([neutral,tabs,snapshot.projects.map(row=>[row.id,row.name,row.label]),run?.status,run?.input.session]);
   if(key===tabRenderKey)return;tabRenderKey=key;
   tabStrip.replaceChildren();
   for(const id of tabs.order){
@@ -1158,12 +1345,19 @@ function renderTabs(): void {
       else if(['ArrowLeft','ArrowRight','Home','End'].includes(event.key)){event.preventDefault();const index=event.key==='Home'?0:event.key==='End'?tabs!.order.length-1:(tabs!.order.indexOf(id)+(event.key==='ArrowLeft'?-1:1)+tabs!.order.length)%tabs!.order.length;tabStrip.querySelector<HTMLElement>(`[data-session="${tabs!.order[index]}"] [role="tab"]`)?.focus();}});
     const close=button('×',()=>void closeSessionTab(id),'study-tab-close');close.setAttribute('aria-label',`Close project ${title}`);
     holder.addEventListener('dragstart',event=>event.dataTransfer?.setData('text/plain',id));holder.addEventListener('dragover',event=>event.preventDefault());holder.addEventListener('drop',event=>{event.preventDefault();const from=event.dataTransfer?.getData('text/plain');if(from&&tabs){tabs=moveTab(tabs,from,tabs.order.indexOf(id));persistTabs();}});
-    holder.append(activate); if(run?.input.session===id&&projectChipShown(run,tabs.active===id)){const chip=runChipWords(run);const status=el('span','study-tab-status',chip.label);status.dataset.tone=chip.tone;if(chip.title)status.title=chip.title;holder.append(status);}holder.append(renameButton,close);tabStrip.append(holder);
+    holder.append(activate); if(run?.input.session===id&&projectChipShown(run,tabs.active===id)){const chip=runChipWords(run);const status=el('span','study-tab-status',chip.label);status.dataset.tone=chip.tone;if(chip.title)status.title=chip.title;holder.append(status);}holder.append(renameButton);if(tabs.active===id){const folder=button('',()=>openCurrentProjectFolder(),'study-tab-rename');folder.append(tabMark('folder'));folder.setAttribute('aria-label',`Project folder for ${title}`);folder.title='Project folder';holder.append(folder);}holder.append(close);tabStrip.append(holder);
   }
   requestAnimationFrame(()=>tabStrip.querySelector<HTMLElement>('[aria-selected=true]')?.scrollIntoView({block:'nearest',inline:'nearest'}));
-  document.body.dataset.studyNeutral=String(tabs.active===null);
-  launcher.hidden=tabs.active!==null;
-  for(const node of [document.querySelector<HTMLElement>('.studio'),drawer,rightPanel]) if(node)node.inert=tabs.active===null;
+  document.body.dataset.studyNeutral=String(neutral);
+  launcher.hidden=!neutral;
+  if (neutral && !launcherSheet.open) {
+    launcherSheet.showModal();
+    launcher.scrollTop = 0;
+    launcherTitle.focus({preventScroll:true});
+  } else if (!neutral && launcherSheet.open) {
+    launcherSheet.close();
+  }
+  for(const node of [document.querySelector<HTMLElement>('.studio'),drawer,rightPanel]) if(node)node.inert=neutral;
 }
 const sessionBrowser=el('section','study-session-browser');
 const sessionSearch=el('input');sessionSearch.type='search';sessionSearch.placeholder='Search projects';sessionSearch.setAttribute('aria-label','Search projects');
@@ -1173,7 +1367,7 @@ sessionSearch.addEventListener('input',renderSessionBrowser);
 const sessionSaved=el('p','study-session-saved');const sessionSavedWords=el('span');
 const sessionReveal=button('Show in Finder',()=>void bridge.request('sessions-reveal',{}).catch((error:unknown)=>{sessionSavedWords.textContent=error instanceof Error?error.message:String(error);}),'mm-control');
 sessionSaved.append(sessionSavedWords,' · ',sessionReveal);sessionSaved.hidden=true;
-sessionBrowser.append(sessionSearch,button('+ New project',()=>void changeSession()),sessionSaved,sessionList);surfaces.pages.set('sessions',sessionBrowser);
+sessionBrowser.append(sessionSearch,button('+ New project',showProjectLauncher),sessionSaved,sessionList);surfaces.pages.set('sessions',sessionBrowser);
 function renderSessionBrowser():void {
   sessionSavedWords.textContent=savedWhereWords(snapshot.projectsRoot);sessionSaved.hidden=!snapshot.projectsRoot;
   sessionList.replaceChildren();
@@ -1187,15 +1381,84 @@ function renderSessionBrowser():void {
   appMenu.refresh();
 }
 /** A Project's row in Recent projects: when it was last used and its inputs, so rows that share a name differ. */
-function projectNote(row:{lastActive:number;counts?:{sources?:number}}):string{
+function projectNote(row:{lastActive:number;counts?:{sources?:number;sourcesIncomplete?:boolean}}):string{
   const now=Date.now()/1000,when=daysAgo(row.lastActive,now)===0?new Date(row.lastActive*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):monthDay(row.lastActive,now);
-  const inputs=row.counts?.sources??0;
-  return `${when} · ${inputs} input${inputs===1?'':'s'}`;
+  return `${when} · ${inputCountWords(row.counts)}`;
+}
+function openCurrentProjectFolder():void {
+    const owner = workspaceViews.tabOwner();
+    if (!owner.session || !inputOwnerCurrent(owner) || switching) return;
+    const row = snapshot.projects.find(item => item.id === owner.session);
+    openProjectFolder({title: row ? sessionName(row, Date.now()/1000) : 'Project', session: owner.session,
+      current: () => inputOwnerCurrent(owner) && !switching,
+      exportActions: {
+        prepare: async () => { const r = await bridge.request('project-export-prepare', {session: owner.session}); if (!r.export) throw new Error('Export preparation is unavailable.'); return r.export; },
+        start: async requestKey => { const r = await bridge.request('project-export', {session: owner.session, requestKey, acknowledgeIncomplete: true}); if (!r.operation) throw new Error('Export admission was not acknowledged. Retry this request.'); return r.operation; },
+        read: async operation => { const r = await bridge.request('project-export-status', {session: owner.session, operation}); if (!r.operation) throw new Error('Export status is unavailable.'); return r.operation; },
+        stop: async operation => { const r = await bridge.request('project-export-stop', {session: owner.session, operation}); if (!r.operation) throw new Error('Stop was not acknowledged. Check its status.'); return r.operation; },
+        reveal: async operation => { const r = await bridge.request('project-export-reveal', {session: owner.session, operation}); if (!r.ok) throw new Error(r.error ?? 'The export folder could not be revealed.'); },
+      },
+      restorationActions: source => ({
+        prepare: async () => { const r = await bridge.request('project-copy-prepare', {session: owner.session, operation: source}); if (!r.copy) throw new Error('Restoration preparation is unavailable.'); return r.copy; },
+        start: async requestKey => { const r = await bridge.request('project-copy-restore', {session: owner.session, operation: source, requestKey, acknowledgeIncomplete: true}); if (!r.operation) throw new Error('Restoration admission was not acknowledged. Retry this request.'); return workingCopyOperation(r.operation); },
+        read: async operation => { const r = await bridge.request('project-copy-status', {session: owner.session, operation}); if (!r.operation) throw new Error('Restoration status is unavailable.'); return workingCopyOperation(r.operation); },
+        stop: async operation => { const r = await bridge.request('project-copy-stop', {session: owner.session, operation}); if (!r.operation) throw new Error('Stop was not acknowledged. Check its status.'); return workingCopyOperation(r.operation); },
+        reveal: async operation => { const r = await bridge.request('project-copy-reveal', {session: owner.session, operation}); if (!r.ok) throw new Error(r.error ?? 'The working copy could not be revealed.'); },
+      }),
+      recordActions: {
+        list: async () => {
+          const response = await fetch('/api/datasets', {cache: 'no-store'});
+          if (!response.ok) throw new Error('Recorded datasets could not be read.');
+          const value = await response.json();
+          if (!Array.isArray(value.datasets)) throw new Error('Recorded dataset listing is unavailable.');
+          return value.datasets;
+        },
+        review: async dataset => { const r = await bridge.request('project-record-review', {session: owner.session, dataset}); if (!r.review) throw new Error('Recording review is unavailable.'); return r.review; },
+        start: async (dataset, reviewDigest, requestKey) => { const r = await bridge.request('project-record-include', {session: owner.session, dataset, reviewDigest, requestKey, includeWholeDataset: true}); if (!r.operation) throw new Error('Inclusion was not acknowledged. Retry this request.'); return r.operation; },
+        read: async operation => { const r = await bridge.request('project-record-status', {session: owner.session, operation}); if (!r.operation) throw new Error('Inclusion status is unavailable.'); return r.operation; },
+        stop: async operation => { const r = await bridge.request('project-record-stop', {session: owner.session, operation}); if (!r.operation) throw new Error('Stop was not acknowledged. Check its status.'); return r.operation; },
+      },
+      publishActions: projectPublishActions(owner.session),
+      backupActions: projectBackupActions(owner.session),
+      read: async () => { const reply = await bridge.request('project-storage', {session: owner.session});
+        if (!reply.storage) throw new Error('Project storage details are unavailable.'); return {storage: reply.storage}; },
+      reveal: async () => { const reply = await bridge.request('project-reveal', {session: owner.session});
+        if (!reply.path) throw new Error('Project location is unavailable.'); return {ok: reply.ok === true, path: reply.path, error: reply.error}; },
+    });
+}
+/** Back up one Project (ticket 08); the server seals, sends and checks. */
+function projectBackupActions(session: string): BackupActions {
+  return {
+    status: async () => { const r = await bridge.request('project-remote-status', {session}); return {backups: r.backups ?? []}; },
+    backUp: async destination => { const r = await bridge.request('project-backup', {session, destination}); if (!r.backup) throw new Error(r.error ?? 'The backup was not sent.'); return {backup: r.backup, location: r.location ?? ''}; },
+    remove: async destination => { const r = await bridge.request('project-backup-delete', {session, destination}); if (typeof r.purgeAfter !== 'number') throw new Error(r.error ?? 'The backup was not marked for deletion.'); return {purgeAfter: r.purgeAfter}; },
+    keep: async destination => { const r = await bridge.request('project-backup-keep', {session, destination}); if (r.ok !== true) throw new Error(r.error ?? 'The backup was not kept.'); },
+    github: projectPublishActions(session).github,
+  };
+}
+/** Publish, Update and GitHub sign-in for one Project (ADR 0028); the server reviews, seals and checks. */
+function projectPublishActions(session: string): PublishActions {
+  return {
+    prepare: async options => { const r = await bridge.request('project-publish-prepare', {session, ...options}); if (!r.review) throw new Error(r.error ?? 'The publication could not be prepared.'); return r.review; },
+    publish: async (review, signoff, destination) => { const r = await bridge.request('project-publish', {session, staging: review.staging, reviewDigest: review.reviewDigest, signoff, destination}); if (!r.published) throw new Error(r.error ?? 'The publication was not sent.'); return {published: r.published, location: r.location ?? ''}; },
+    status: async () => { const r = await bridge.request('project-remote-status', {session}); return {published: r.published ?? [], startedFrom: r.startedFrom ?? null, publishRequests: r.publishRequests ?? []}; },
+    requested: async staging => { const r = await bridge.request('project-publish-review', {session, staging}); if (!r.review) throw new Error(r.error ?? 'That prepared publication is no longer here.'); return r.review; },
+    update: async () => { const r = await bridge.request('project-update-from', {session}); if (!r.update) throw new Error(r.error ?? 'The update could not be fetched.'); return r.update; },
+    github: {
+      status: async () => { const r = await bridge.request('github-signin', {do: 'status'}); return {setUp: r.setUp === true, signedIn: r.signedIn === true, says: String(r.says ?? '')}; },
+      start: async () => { const r = await bridge.request('github-signin', {do: 'start'}); if (!r.code) throw new Error(r.error ?? 'GitHub sign-in could not start.'); return r as unknown as GitHubCode; },
+      poll: async id => { const r = await bridge.request('github-signin', {do: 'poll', id}); return {state: String(r.state ?? 'expired'), every: typeof r.every === 'number' ? r.every : undefined, says: String(r.says ?? r.error ?? '')}; },
+    },
+  };
 }
 const appMenu = new WorkspaceAppMenu({
   opener: allSessionsButton, storageKey, scientificSessions: openScientificSessions, spending:()=>document.querySelector<HTMLButtonElement>('.spending-button')?.click(),
+  openProjectFolder: showProjectsLibrary,
+  projectFolder: openCurrentProjectFolder,
+  startFrom: () => { if (switching) return; openStartFrom({start: async (source, name) => { const r = await bridge.request('project-start-from', {source, name}); if (!r.project) throw new Error(r.error ?? 'The project could not be started.'); return {project: r.project}; }}, session => void changeSession(session)); },
+  restore: () => { if (switching) return; openRestore({restore: async (source, replaceMissing) => { const r = await bridge.request('project-restore', {source, replaceMissing}); if (r.missing) return {missing: r.error ?? 'This Mac knew this project at a folder that is not there now.'}; if (!r.project) throw new Error(r.error ?? 'The backup could not be restored.'); return {project: r.project}; }}, session => void changeSession(session)); },
   sessions: () => [...snapshot.projects].sort((a,b)=>Number(b.id===snapshot.session)-Number(a.id===snapshot.session)).map(p => ({id:p.id,title:sessionName(p, Date.now()/1000),current:p.id===snapshot.session,open:tabs?.order.includes(p.id) ?? false,note:projectNote(p)})),
-  newSession: () => void changeSession(), openSession: id => void changeSession(id), navigate: bridge.navigate,
+  newSession: showProjectLauncher, openSession: id => void changeSession(id), navigate: bridge.navigate,
 });
 function toggleSessionMenu():void { appMenu.toggle(); }
 const settings=el('section','study-settings');settings.append(...Array.from(find('gear-panel').children),find('behaviour'));surfaces.pages.set('settings',settings);
@@ -1300,76 +1563,168 @@ window.addEventListener('resize',placeCameraMenu);window.addEventListener('works
 find('source').title='Specimen';
 allSessionsButton.setAttribute('aria-haspopup','dialog');
 libraryButton.setAttribute('aria-haspopup','dialog');
-window.addEventListener('workspace-study-surface',event=>{const page=(event as CustomEvent).detail.page;libraryButton.setAttribute('aria-current',page==='assets'?'page':'false');modelsButton.setAttribute('aria-current',page==='models'?'page':'false');});
+window.addEventListener('workspace-study-surface',event=>{const page=(event as CustomEvent).detail.page;workflowsButton.setAttribute('aria-current',page==='workflows'?'page':'false');libraryButton.setAttribute('aria-current',page==='assets'?'page':'false');modelsButton.setAttribute('aria-current',page==='models'?'page':'false');});
 // Library's Open in new Project: begin a Project, then open the recording or picture in it (it becomes its first input).
-window.addEventListener('hooke-open-in-new-project',event=>{const asset=(event as CustomEvent<{asset:AssetMeta}>).detail?.asset;if(!asset)return;void (async()=>{if(!(await changeSession()))return;surfaces.dismiss();await openSource(asset);})();});
+window.addEventListener('hooke-open-in-new-project',event=>{const asset=(event as CustomEvent<{asset:AssetMeta}>).detail?.asset;if(!asset)return;void (async()=>{if(!(await changeSession()))return;surfaces.dismiss();closeResearchStage();await openSource(asset);})();});
 // A setup sheet opened from Tools or Activity (#models/<id>/setup) closes back to the Project; opened inside Models, it closes to Models.
 window.addEventListener('hooke-setup-sheet-closed',()=>{if(sheetAlone(location.hash))surfaces.dismiss();});
-// With no Project open: the most recent one first, a few more beside it, and a new one (Will, 2026-10-23: the bare
-// two-button screen needed the concept's Your Projects, at the app's scale). Opening a card opens that Project.
-const launcher=el('section','study-session-launcher');launcher.hidden=true;launcher.setAttribute('aria-label','Your Projects');document.body.append(launcher);
-/** A first run: nothing stored for Tabs in this browser and no Project with an input or a result yet. The launcher is
- * then the first-launch overview (#440), and the server's fresh Project is not opened until the person chooses. */
-function firstRun(state:{projects:{counts?:{sources?:number;made:number}}[]}):boolean{
-  // Needs the Project list itself: before it has arrived, "every" of nothing would read as a first run.
-  // Needs each Project's counts too: a list without them yet says nothing about a first run.
-  return !sessionStorage.getItem(tabStorageKey)&&state.projects.length>0&&state.projects.every(row=>!!row.counts&&!(row.counts.sources||row.counts.made));
+// The host keeps a current session even before the researcher chooses a Project.
+const launcher=el('section','study-session-launcher');
+launcher.hidden=true;
+launcher.setAttribute('aria-label','Start or open a Project');
+const launcherAssistant = new LauncherAssistant();
+const starter = new InvestigationLauncher({
+  microscope: async () => {
+    const token=(window as Window & {hookeStudioToken?:string}).hookeStudioToken;
+    const response=await fetch('/api/launcher-microscope',{method:'POST',cache:'no-store',headers:{
+      'X-MicroscopeMind':'check-microscope',...(token?{'X-Hooke-Studio':token}:{})}});
+    if (!response.ok) throw new Error('Could not check the local microscope.');
+    return response.json();
+  },
+  start: async kind => {
+    const visit = launcherVisit, sourceSession=bridge.state().session;
+    const current = () => visit === launcherVisit && sourceSession===bridge.state().session && !launcher.hidden;
+    if (kind === 'files') {
+      const picker = el('input'); picker.type='file'; picker.multiple=true;
+      picker.onchange=()=>{if(current() && picker.files?.length) void startWithFiles(Array.from(picker.files)).catch(actionError);};
+      picker.click();
+    } else if (kind === 'library') {
+      const asset = await chooseProjectAsset();
+      if(asset && current() && await beginStarter()) {closeResearchStage();await openSource(asset,workspaceViews.tabOwner());}
+    } else if (kind === 'example') {
+      await bridge.example();
+      const session=exampleProject();
+      if(visit !== launcherVisit || launcher.hidden)return;
+      if(!session || bridge.state().session!==session)throw new Error('The guided example could not be opened. Try again.');
+      if(await changeSession(session))closeResearchStage();
+    } else if (await beginStarter()) {
+      if(kind==='feed') {closeResearchStage();await openLiveCamera();}
+      else {
+        openProjectDestination('overview');
+        if(kind==='microscope'){openRightTab('agent');composer.set('Which microscope controls are available in this Project?');question.focus();}
+      }
+    } else if(kind==='microscope') throw new Error('The microscope Project did not open. Try again.');
+  },
+  dropFiles:startWithFiles,
+  openProject:showProjectsLibrary,
+  openRecent:async id=>{await changeSession(id);},
+  previewResearch:previewResearchStarter,
+  createResearch:async brief=>{
+    const content=JSON.stringify(brief);
+    if(researchRequest?.content!==content)researchRequest={content,id:crypto.randomUUID()};
+    if(!await changeSession(undefined,false,{researchStarter:brief,starterRequestId:researchRequest.id}))
+      throw new Error('The research Project did not finish opening. You can retry.');
+  },
+});
+let researchRequest:{content:string;id:string}|undefined;
+const starterModels=starterOffer('welcome');
+launcher.append(starter.root,starterModels);
+const launcherSheet = el('dialog', 'study-overlay project-launcher-sheet');
+const launcherHeader = el('header', 'study-overlay-header');
+const launcherTitle = el('h2', '', 'New Project');
+launcherTitle.id = 'new-project-sheet-title';
+launcherTitle.tabIndex = -1;
+launcherSheet.setAttribute('aria-labelledby', launcherTitle.id);
+const closeLauncher = button('×', cancelLauncher, 'study-close');
+closeLauncher.setAttribute('aria-label', 'Close New Project');
+launcherHeader.append(launcherTitle, closeLauncher);
+launcherSheet.append(launcherHeader, launcher);
+document.body.append(launcherSheet);
+launcherSheet.addEventListener('cancel', event => {
+  if (event.target !== launcherSheet) return;
+  event.preventDefault();
+  cancelLauncher();
+});
+launcherSheet.addEventListener('click', event => {
+  if (event.target !== launcherSheet) return;
+  const bounds = launcherSheet.getBoundingClientRect();
+  if (event.clientX < bounds.left || event.clientX > bounds.right ||
+      event.clientY < bounds.top || event.clientY > bounds.bottom) cancelLauncher();
+});
+// Text entry and shortcuts belong to the front sheet while the Project is behind it.
+launcherSheet.addEventListener('keydown', event => event.stopPropagation());
+const conversationRecovery=el('div');
+rightHeader.after(conversationRecovery);
+launcherAssistant.mountRecovery(conversationRecovery,()=>snapshot.session);
+function recentProjects(){
+  return sortSessions(snapshot.projects).filter(row => {
+    const counts=row.counts;
+    // Before the catalog arrives the socket can supply an unnamed provisional row without a label.
+    const provisional=!row.label && row.id===snapshot.session;
+    return (!row.launcherBootstrap && !provisional) || row.name || !counts || counts.sourcesIncomplete ||
+      counts.sources || counts.made || counts.researchers || counts.conversations>1;
+  }).map(row=>rowView(row,'',Date.now()/1000));
 }
-/** The first screen (#440's overview): what Hooke is for and the three ways in, plus the guided example. Every way begins
- * the fresh Project the server already holds; nothing runs until a choice is made. Under the ways, the small-models
- * offer (starter-models.ts): not a modal, so any way in can start at once; asked once, its answer kept on the server. */
-function firstLaunch():HTMLElement{
-  const page=el('div','first-launch');
-  const head=el('header','first-launch-head');head.append(el('h1','','Welcome to Hooke'),el('p','','Look at a specimen, run models on it, and keep every result with its Project. Start with one of these.'));
-  const ways=el('div','first-launch-ways');
-  const way=(title:string,what:string,go:()=>void,primary=false)=>{const b=button('',go,`first-launch-way${primary?' primary':''}`);b.append(el('strong','',title),el('span','',what));return b;};
-  const begin=async(then:()=>void|Promise<void>)=>{const session=snapshot.projects[0]?.id;if(!(await changeSession(session)))return;await then();};
-  ways.append(
-    way('Open a picture or video','From this Mac. It becomes the first input of your first Project.',()=>void begin(()=>pickInputFiles(workspaceViews.tabOwner())),true),
-    way('Connect a camera','An iPhone, a Blackmagic or another camera on this Mac; the live view is the specimen.',()=>void begin(()=>openLiveCamera())),
-    way('Try the guided example','A real microscope picture and a short walkthrough. No account or key needed.',()=>bridge.example()));
-  const quiet=el('p','first-launch-quiet');quiet.append('Or ',button('start with an empty Project',()=>void begin(()=>{}),'draft-link'),'. Your work lives on this Mac; the Assistant and cloud models are set up in Models when you want them.');
-  page.append(head,ways,starterOffer('welcome'),quiet);return page;
-}
-let launcherKey='';
+launcherAssistant.mount(starter.assistantHost,{
+  activate:id=>{void starter.activate(id);},
+  choices:()=>starter.assistantChoices(),
+  recent:()=>recentProjects().map(row=>({id:row.id,name:row.name,when:row.lastUsed})),
+  context:()=>{const brief=starter.researchContext();return brief?JSON.stringify(brief):'';},
+  visible:()=>!launcher.hidden,
+});
 function renderLauncher():void {
-  const key=JSON.stringify(snapshot.projects);if(key===launcherKey)return;launcherKey=key;
-  const now=Date.now()/1000, rows=sortSessions(snapshot.projects).map(row=>rowView(row,'',now));
-  if(firstRun(snapshot)){launcher.replaceChildren(firstLaunch());return;}
-  const head=el('header','launcher-head'),words=el('div');
-  words.append(el('h1','',rows.length?'Pick up where you left off':'Start your first Project'),
-    el('p','',rows.length?'Each Project keeps its inputs, results, Tabs and conversation. Open one to continue.':'A Project holds the pictures and recordings you work on, what you make from them, and your conversation.'));
-  const actions=el('div','launcher-actions');
-  if(rows.length)actions.append(button(`All Projects (${rows.length})`,()=>bridge.navigate('#sessions'),'launcher-btn'));
-  actions.append(button('New Project',()=>void changeSession(),rows.length?'launcher-btn':'launcher-btn primary'));
-  head.append(words,actions);
-  const picture=(row:SessionRowView,className:string)=>{const frame=el('span',className);if(row.thumb){const img=el('img');img.src=row.thumb;img.alt='';img.loading='lazy';frame.append(img);}else{const empty=el('span','launcher-empty-pic'),mark=el('img');mark.src=hookeMark;mark.alt='';empty.append(mark,el('span','','No pictures yet'));frame.append(empty);}return frame;};
-  const meta=(row:SessionRowView)=>[`Last used ${row.lastUsed}`,row.counts].filter(Boolean).join(' · ');
-  const working=(row:SessionRowView)=>row.working?el('span','launcher-working',`${row.working} researcher${row.working===1?'':'s'} working`):null;
-  const parts:HTMLElement[]=[head];
-  const [first,...rest]=rows;
-  if(first){
-    const hero=button('',()=>void changeSession(first.id),'launcher-hero');hero.title=first.title;hero.setAttribute('aria-label',`Open ${first.name}. ${meta(first)}`);
-    const text=el('span','launcher-hero-text');text.append(el('span','launcher-kicker','Most recent'),el('strong','launcher-hero-name',first.name),el('span','launcher-meta',meta(first)));
-    const w=working(first);if(w)text.append(w);text.append(el('span','launcher-open','Open Project'));
-    hero.append(picture(first,'launcher-hero-pic'),text);parts.push(hero);
-  }
-  if(rest.length){
-    const section=el('section','launcher-recent'),grid=el('div','launcher-grid');
-    section.append(el('h2','',`Recent`));
-    for(const row of rest.slice(0,7)){
-      const card=button('',()=>void changeSession(row.id),'launcher-card');card.title=row.title;card.setAttribute('aria-label',`Open ${row.name}. ${meta(row)}`);
-      card.append(picture(row,'launcher-card-pic'),el('strong','launcher-card-name',row.name),el('span','launcher-meta',meta(row)));
-      const w=working(row);if(w)card.append(w);grid.append(card);
-    }
-    const fresh=button('',()=>void changeSession(),'launcher-card launcher-new');
-    const plus=el('span','launcher-card-pic launcher-new-pic','+');plus.setAttribute('aria-hidden','true');fresh.append(plus,el('strong','launcher-card-name','New Project'));grid.append(fresh);
-    section.append(grid);
-    if(rest.length>7)section.append(button(`See all ${rows.length} Projects`,()=>bridge.navigate('#sessions'),'launcher-more'));
-    parts.push(section);
-  }
-  launcher.replaceChildren(...parts);
+  closeLauncher.hidden = !tabs?.active;
+  starter.setRecent(recentProjects());
+  starterModels.hidden=Boolean(tabs?.order.length);
 }
+function showProjectLauncher():void {
+  if(switching || !initialized || !canLeaveStudy(showProjectLauncher))return;
+  const blocked=studyArtifacts().blockReason(snapshot.session)||bridge.switchBlockReason();
+  if(blocked){actionError(blocked);return;}
+  if(launcher.hidden) {
+    launcherOpener=document.activeElement instanceof HTMLElement?document.activeElement:null;
+    launcherVisit++;researchRequest=undefined;starter.reset();
+    launcherAssistant.reset();
+  }
+  surfaces.dismiss(); choosingProject=true;
+  renderTabs();
+}
+function cancelLauncher():void{
+  if(!tabs?.active||switching)return;
+  choosingProject=false;launcherVisit++;researchRequest=undefined;
+  launcherAssistant.reset();starter.reset();renderTabs();
+  if(launcherOpener?.isConnected)launcherOpener.focus({preventScroll:true});
+}
+async function finishLauncher(session:string):Promise<void>{
+  choosingProject=false;launcherVisit++;researchRequest=undefined;
+  launcherAssistant.leave();renderTabs();
+  try{await launcherAssistant.adopt(session);}catch(error){actionError(`${error instanceof Error?error.message:'Could not save the conversation.'} Open Assistant to retry saving it.`);}
+}
+// Only an explicit action starts a Project; the host's idle bootstrap session stays available to the server.
+function beginStarter(){return changeSession();}
+async function startWithFiles(files:File[]):Promise<void>{
+  if(!files.length||!await beginStarter())return;
+  const owner=workspaceViews.tabOwner();
+  closeResearchStage();
+  if(files.every(file=>ADDABLE.test(file.name))) await bridge.upload(files,owner.session,()=>inputOwnerCurrent(owner));
+  else importScientificSource(files);
+}
+function showProjectFolderPicker():void{
+  if(switching || !snapshot.session)return;
+  const visit=launcherVisit, session=snapshot.session, owner=workspaceViews.tabOwner();
+  const fromLauncher=!launcher.hidden;
+  const current=()=> !switching && session===bridge.state().session &&
+    (fromLauncher ? visit===launcherVisit && !launcher.hidden : inputOwnerCurrent(owner));
+  showOpenProject({current,open:async(path,useLocation)=>{
+    const reply=await bridge.request('project-open-folder',{session,path,useLocation});
+    if(!reply.project)throw new Error(reply.error??'The Project folder could not be opened.');
+    return reply.project;
+  },navigate:id=>changeSession(id)});
+}
+/** Open Project: the person's Projects as a library (project-library.ts); a folder not listed opens the folder dialog. */
+function showProjectsLibrary():void{
+  if(switching)return;
+  showProjectLibrary({rows:()=>snapshot.projects,current:()=>snapshot.session,
+    read:async signal=>{const response=await fetch('/api/project-library',{cache:'no-store',signal});
+      const body=await response.json() as {ok?:boolean;projects?:LibraryRow[];says?:string};
+      if(!response.ok||body.ok!==true||!Array.isArray(body.projects))throw new Error(body.says||'The Projects could not be read.');
+      return body.projects;},
+    // Opening lands on the Project's front page, the same for the current Project and any other.
+    open:async id=>{const opened=await changeSession(id);if(opened&&snapshot.session===id){surfaces.dismiss();openProjectDestination('overview');}return opened;},
+    openFolder:showProjectFolderPicker,newProject:showProjectLauncher});
+}
+window.addEventListener('hooke-new-project',showProjectLauncher);
+
 // Models' Use it here: back to the workspace, on the run page of the first task the model serves, with it chosen and
 // the current specimen as its input (actions-panel.ts useModel). Nothing runs. A model that serves no task here (one the
 // Assistant and researchers use) opens Tools By model at its row instead.
@@ -1389,7 +1744,7 @@ function showSection(next: StudySection): void {
   section = next; preferences.section = next; applyLayout();
   sessionSections.hidden=true;
   sessionSections.querySelectorAll<HTMLButtonElement>('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.section===section)));
-  const title = { inputs: 'Inputs', projects: 'All projects', library: 'Library', tools: 'Tools', results: 'Project', history: 'Project', research: 'Researchers' }[section];
+  const title = { inputs: 'Inputs', projects: 'All projects', library: 'Library', tools: 'Tools', results: 'Project', history: 'Project', research: 'Researchers', agents: 'Agents' }[section];
   drawerTitle.textContent = title; closeLeft.setAttribute('aria-label', `Close ${title}`);
   // The header's one action: Add model or tool in Tools, + New in Researchers, ⋯ (the ways in) in Inputs.
   drawerAction.replaceChildren(...(section === 'tools' ? [addTool] : section === 'research' ? [researchNew] : section === 'inputs' ? [inputsMore] : []));
@@ -1398,6 +1753,7 @@ function showSection(next: StudySection): void {
   if (section === 'tools') drawerBody.append(inspector);
   if (section === 'research') {drawerBody.append(researcherBrowser);renderBoard();bridge.refreshResearch();void refreshStudies();}
   if (section === 'inputs') renderInputs();
+  if (section === 'agents') {drawerBody.append(agentsPanel.root);agentsPanel.configure(agentsOptions());void agentsPanel.refresh(true);}
 }
 function importNativeBundle(): void {
   openScientificBundleImport({saved:()=>{void refreshResults();},open:async target=>{
@@ -1407,7 +1763,7 @@ function importNativeBundle(): void {
     setDataOpen(true,false);
   }});
 }
-function importScientificSource(): void {
+function importScientificSource(files?: File[]): void {
   openScientificFileImport({session:snapshot.session,title:snapshot.title,
     saved:()=>{void refreshResults();},open:async source=>{
       if(source.session!==snapshot.session && !await changeSession(source.session))throw new Error('Return to the source’s Project before opening it.');
@@ -1417,13 +1773,17 @@ function importScientificSource(): void {
       return () => {
         if (snapshot.session === source.session && drawerPresentation === presentation && section === 'inputs' && drawerOpen) setDrawer(false);
       };
-    }});
+    }}, files);
 }
 /** Inputs (the drawer): the live camera and this Project's pictures and recordings as rows of the shared anatomy
  * (workspace-feel step 4), each opening its preview; ⋯ holds Open in Tab and its Results. The ways to bring an input in
  * are the drawer header's ⋯ (`inputsMore`), as Data's header has them. */
+let inputQuery = '', inputQueryOwner = '';
+let refreshInputRows: (() => void) | null = null;
 function renderInputs(): void {
   const owner=workspaceViews.tabOwner();
+  if (inputQueryOwner !== owner.session) { inputQuery = ''; inputQueryOwner = owner.session; }
+  const mediaRows: {node: HTMLElement; text: string; asset: AssetMeta}[] = [];
   const list=el('div','study-specimens');
   // The live camera: green only while it is truly live (refreshLiveCameraStatus); its words say which camera.
   const liveLead=el('span','mm-row-icon');liveLead.append(el('span','study-live-mark'));
@@ -1438,13 +1798,62 @@ function renderInputs(): void {
     const {wrap,row}=dataRow(thumb,asset.title,`${kind} · ${where}`,`${asset.title}\nPreview; Open in Tab gives it a Tab of its own`,()=>showPreview(asset,owner),
       ()=>[{label:'Open in Tab',title:'Open it in a Tab of its own',act:()=>void openSource(asset,owner)},{label:'Results',title:'What was made from it, in Data',act:()=>{sourceFilter=asset.id;showSection('results');}}],`More for ${asset.title}`);
     wrap.classList.add('study-input');row.classList.toggle('active',asset.id===snapshot.onStage);if(asset.id===snapshot.onStage)row.setAttribute('aria-current','true');
-    list.append(wrap);
+    list.append(wrap); mediaRows.push({node: wrap, text: `${asset.title} ${kind}`.toLocaleLowerCase(),asset});
   }
-  drawerBody.append(list);
-  if (!snapshot.sources.length) {
-    const empty=el('div','mm-drawer-empty');empty.append(el('p','','No inputs in this Project yet. Import a picture or video, or try the guided example: a real microscope image, measured in pixels.'));
+  const material = resourceSession === snapshot.session ? projectInputs(entries, inputQuery) : [];
+  const controls = el('div', 'project-input-controls');
+  const search = el('input', 'mm-control'); search.type = 'search'; search.placeholder = 'Search Project material';
+  search.setAttribute('aria-label', 'Search Project material'); search.value = inputQuery;
+  const materialList = el('div', 'project-input-material');
+  const drawMaterial = () => {
+    if (!inputOwnerCurrent(owner)) return;
+    materialList.replaceChildren();
+    const empty = drawerBody.querySelector<HTMLElement>('.project-input-empty');
+    if (empty) empty.hidden = resultsFailed() || resourceSession !== snapshot.session || !!inputQuery || !!snapshot.sources.length || !!projectInputs(entries).length;
+    if (resultsFailed() || resourceSession !== snapshot.session || resourceReads.slow) {
+      const notice = el('p', resultsFailed() ? 'study-error' : 'study-muted', resultsFailed() ? (resourceSession === snapshot.session ? 'Could not refresh material. Showing the last saved list.' : 'Project material could not be loaded.') : resourceReads.slow?'Loading is taking longer than usual.': 'Loading Project material…');
+      notice.setAttribute('role', 'status'); materialList.append(notice);
+      if (resultsFailed() || resourceReads.slow) materialList.append(button('Retry', () => { if (inputOwnerCurrent(owner)) retryProjectReads(); }, 'mm-control'));
+    }
+    const needle = inputQuery.trim().toLocaleLowerCase();
+    let matchingMedia = 0;
+    const retained=resourceSession===snapshot.session?projectInputs(entries):[];
+    for (const row of mediaRows) { row.node.hidden = retained.some(entry=>isRetainedMaterial(entry,row.asset))||!!needle && !row.text.includes(needle); if (!row.node.hidden) matchingMedia++; }
+    const selected = resourceSession === snapshot.session ? projectInputs(entries, inputQuery, snapshot.sources) : [];
+    const grouped = [...selected].sort((a, b) => (a.material?.organization?.role || 'Material').localeCompare(b.material?.organization?.role || 'Material'));
+    let previousGroup = '';
+    for (const entry of grouped) {
+      const group = entry.material?.organization?.role || 'Material';
+      if (group !== previousGroup) { materialList.append(el('h3', 'project-input-group', group)); previousGroup = group; }
+      const actions = entryActions(entry);
+      const source=retainedSource(entry,snapshot.sources);
+      const open = () => { if (!inputOwnerCurrent(owner)) return;
+        if (entry.material?.kind === 'assignment') void openStudy(entry.id);
+        else if(source)showPreview(source,owner);
+        else actions.open(); };
+      const lead=el('span', source?.thumb?'mm-row-thumb':'mm-row-icon',entry.material?.kind==='assignment'?'◇':source?.thumb?'':'▤');
+      if(source?.thumb){const picture=el('img');picture.src=source.thumb;picture.alt='';picture.loading='lazy';lead.append(picture);}
+      const title=source?.title??entry.title;
+      const onStage=!!source&&snapshot.onStage===source.id&&sameMediaReference(source.retained,bridge.capturePresentationSync().retained);
+      const facts=[materialFacts(entry),onStage?'On the Stage':''].filter(Boolean).join(' · ');
+      const {wrap,row} = dataRow(lead,
+        title, facts, `${title}\n${facts}\nPreview retained material`, open,
+        () => entry.material?.kind === 'assignment' ? [{label: 'Open Study', act: open}] :
+          source?[{label:'Open image or recording in Tab',act:()=>void openSource(source,owner)},...actions.menu()]:actions.menu(), `More for ${title}`);
+      row.classList.toggle('active',onStage);if(onStage)row.setAttribute('aria-current','true');
+      materialList.append(wrap);
+    }
+    if (resourceSession === snapshot.session && inputQuery && !selected.length && !matchingMedia) materialList.append(el('p', 'study-muted', 'No matching material.'));
+  };
+  refreshInputRows = drawMaterial;
+  search.addEventListener('input', () => { inputQuery = search.value; drawMaterial(); });
+  controls.append(button('Add material', () => { if (inputOwnerCurrent(owner)) importScientificSource(); }, 'study-primary'), search);
+  drawerBody.append(controls, materialList, list); drawMaterial();
+  if (!snapshot.sources.length && !material.length && !inputQuery) {
+    const empty=el('div','mm-drawer-empty project-input-empty');empty.append(el('p','','Add files, datasets, images or recordings to this Project. They stay here with their research context.'));
+    empty.append(button('Browse Project data',()=>{if(inputOwnerCurrent(owner))showSection('results');},'mm-control'));
     const example = button('Try the guided example', () => { if (!busy()) void bridge.example().catch(actionError); },'mm-control'); example.disabled = busy();
-    empty.append(example);drawerBody.append(empty);
+    empty.append(example);empty.hidden = resultsFailed() || resourceSession !== snapshot.session;drawerBody.append(empty);
   }
   refreshLiveCameraStatus();
 }
@@ -1454,7 +1863,7 @@ function refreshLiveCameraStatus(): void {
   // Green only while the camera is truly live (the Tab row's specimen control says so), never for "live" with no picture.
   const card = liveCameraStatus.closest<HTMLElement>('.study-live-card');
   if (card) card.dataset.camera = String(document.getElementById('source')?.dataset.state === 'live');
-  const text = snapshot.onStage === 'live' && !none ? `${status} · On the Stage` : none ? 'No camera chosen · pictures and videos only' : status;
+  const text = snapshot.onStage === 'live' && !none ? `${status} · On the Stage` : none ? 'No camera chosen' : status;
   if (liveCameraStatus.textContent !== text) liveCameraStatus.textContent = text;
 }
 function showPreview(asset: AssetMeta,owner=workspaceViews.tabOwner()): void {
@@ -1462,7 +1871,9 @@ function showPreview(asset: AssetMeta,owner=workspaceViews.tabOwner()): void {
   activePreview = asset;
   preview.replaceChildren();
   const header = el('header', 'study-panel-header'); header.append(el('h2', '', asset.title), button('×', () => surfaces.dismiss(), 'study-close'));
-  const media = asset.kind === 'recording' ? el('video') : el('img'); media.src = `/api/library/${encodeURIComponent(asset.id)}/file`;
+  const media = asset.kind === 'recording' ? el('video') : el('img');
+  const url=asset.retained?asset.thumb:`/api/library/${encodeURIComponent(asset.id)}/file`;
+  if(url)media.src=url;
   if (media instanceof HTMLVideoElement) media.controls = true; else media.alt = asset.title;
   const add = button('Open in Tab', () => { surfaces.dismiss(); void openSource(asset,owner); }, 'study-primary');
   add.disabled = busy();
@@ -1475,20 +1886,27 @@ async function openSource(asset: AssetMeta,owner=workspaceViews.tabOwner()): Pro
   if(!inputOwnerCurrent(owner)){actionError(new Error('The Project changed. Choose the input again in its intended Project.'));return;}
   if (busy()) { runStatus.textContent = 'This run keeps its captured input. You can preview other images while it finishes.'; return; }
   bridge.navigate('#');
-  try { await workspaceViews.openInput({source:asset.id,position:0},asset.title,owner); } catch (error) { actionError(error); }
+  try {
+    const admitted=await bridge.prepareInput(asset,owner.session);
+    if(!admitted.ready||!inputOwnerCurrent(owner))return;
+    await workspaceViews.openInput({source:asset.id,position:0,...(admitted.retained?{retained:admitted.retained}:{})},asset.title,owner);
+  } catch (error) { actionError(error); }
 }
 function inputOwnerCurrent(owner:ReturnType<WorkspaceViews['tabOwner']>):boolean {
  return workspaceViews.ownsTabChoice(owner)&&bridge.state().session===owner.session;
 }
 /** A file chooser belongs to its opening Project; an away-and-back switch does not renew it. */
-function pickInputFiles(owner:ReturnType<WorkspaceViews['tabOwner']>):void {
+function pickInputFiles(owner:ReturnType<WorkspaceViews['tabOwner']>, allowScientific=false):void {
  if(!inputOwnerCurrent(owner)){actionError(new Error('The Project changed. Choose your files again in the intended Project.'));return;}
  if(busy()){actionError(new Error('This run keeps its captured input. Wait before importing another input.'));return;}
- const upload=el('input');upload.type='file';upload.multiple=true;upload.accept='image/*,video/*,.tif,.tiff';
+ const upload=el('input');upload.type='file';upload.multiple=true;if(!allowScientific)upload.accept='image/*,video/*,.tif,.tiff';
  upload.addEventListener('change',()=>{
   if(!upload.files?.length)return;
   if(busy()){actionError(new Error('This run keeps its captured input. Wait before importing another input.'));return;}
-  void bridge.upload(Array.from(upload.files),owner.session,()=>inputOwnerCurrent(owner)).catch(actionError);
+  if(!inputOwnerCurrent(owner)){actionError('The Project changed. Choose the files again.');return;}
+  const files=Array.from(upload.files);
+  if(allowScientific && !files.every(file=>ADDABLE.test(file.name)))importScientificSource(files);
+  else void bridge.upload(files,owner.session,()=>inputOwnerCurrent(owner)).catch(actionError);
  });upload.click();
 }
 // The Specimen menu's ways to change the specimen: this Project's inputs (each opens in its own Tab, as from Inputs;
@@ -1515,20 +1933,31 @@ async function refreshBackgroundRun(): Promise<void> {
     if (run === owner && reconcileBackgroundRun(owner, data.entries, job.session)) { renderContext(); renderTabs(); }
   } catch { /* Retained state is authoritative; a failed poll never marks a job complete. */ }
 }
-async function refreshResults(): Promise<void> {
+const resourceReads = new ProjectRead(()=>{renderBoard();if(drawerOpen&&section==='inputs')refreshInputRows?.();});
+function retryProjectReads():void { resourceReads.cancel();studyReads.cancel();void refreshResults(); }
+function refreshResults():Promise<void>{
+  void refreshStudies();
+  return resourceReads.run(snapshot.session,(signal,ownsRead)=>loadResults(signal,ownsRead));
+}
+async function loadResults(signal:AbortSignal,ownsRead:()=>boolean): Promise<void> {
+  // Project research is visible on return, independent of which drawer is open.
   void refreshBackgroundRun();
   const session = snapshot.session; if (!session) return;
   const generation = ++refreshGeneration;
+  renderBoard();
   try {
     // The 10 s poll and the server's events send back the revision Data last read (ticket 66, S7): an unchanged index
     // answers in a few bytes, and nothing is redrawn.
     const since = resourceSession === session && resourceRevision ? `&since=${encodeURIComponent(resourceRevision)}` : '';
-    const response = await fetch(`/api/resources?day=${encodeURIComponent(session)}${since}`, { cache: 'no-store' });
+    const response = await fetch(`/api/resources?day=${encodeURIComponent(session)}${since}`, { cache: 'no-store', signal });
     if (!response.ok) throw new Error('Retained results could not be read.');
     const data = await response.json() as { entries?: DataEntry[]; unreadable?: string[]; revision?: string; unchanged?: boolean };
-    if (generation !== refreshGeneration || snapshot.session !== session) return;
+    if (!ownsRead() || generation !== refreshGeneration || snapshot.session !== session) return;
     // Unchanged: nothing is drawn, unless a failed read's notice stands in Data's place.
-    if (data.unchanged === true && resourceSession === session) { if (resultsFailed) { resultsFailed = false; renderResults(); } if (readerPending || tabReaderPending) readerEntriesChanged(); return; }
+    if (data.unchanged === true) {
+      if (resourceSession !== session || !resourceRevision) throw new Error('Project material needs a fresh read. Retry to load its retained inputs.');
+      if (resultsFailed()) { resultsFailedSession = ''; renderResults(); renderBoard(); if (drawerOpen && section === 'inputs') refreshInputRows?.(); } if (readerPending || tabReaderPending) readerEntriesChanged(); return;
+    }
     // A researcher's report is dated by its start on the server; here it rises when it finishes (the server fix is a
     // ticket). Its lessons, pictures, tables and sources are the server's own entries now (S4), no longer made up here.
     const next = (data.entries ?? []).map(entry => {const base={...entry,day:entry.day??session};if(entry.kind!=='research')return base;
@@ -1536,13 +1965,24 @@ async function refreshResults(): Promise<void> {
     // An index without a revision (before ticket 66) is compared whole, as before.
     const changed = resourceSession !== session || (data.revision ? data.revision !== resourceRevision : JSON.stringify(entries) !== JSON.stringify(next));
     entries = next; resourceSession = session; resourceRevision = data.revision ?? '';
-    if (!changed && !resultsFailed) { if (readerPending || tabReaderPending) readerEntriesChanged(); return; }
-    resultsFailed = false;
+    if (!changed && !resultsFailed()) { if (readerPending || tabReaderPending) readerEntriesChanged(); return; }
+    resultsFailedSession = '';
     madeMemo.clear();
     if (dataOpen) renderResults();
+    if (drawerOpen && section === 'inputs') refreshInputRows?.();
     renderRailBadges(); renderBoard();
     readerEntriesChanged();
-  } catch (error) { if (dataOpen && generation === refreshGeneration) { resultsFailed = true; dataView.show(el('p', 'study-error', String(error)), button('Retry results', () => void refreshResults())); } }
+  } catch (error) {
+    if (ownsRead() && generation === refreshGeneration && snapshot.session === session) {
+      resultsFailedSession = session;
+      renderBoard();
+      if (dataOpen) {
+        if(resourceSession===session)renderResults();
+        else dataView.show(el('p', 'study-error', String(error)), button('Retry results', () => retryProjectReads()));
+      }
+      if (drawerOpen && section === 'inputs') refreshInputRows?.();
+    }
+  }
 }
 /** One row of Data (the mock's shared row anatomy): its picture or kind, its title, one quiet line, the New dot and ⋯. */
 function dataRow(lead:HTMLElement,title:string,sub:string,tip:string,open:()=>void,menu:()=>MenuItem[],menuLabel:string,name=title):{wrap:HTMLElement;row:HTMLButtonElement}{
@@ -1574,7 +2014,7 @@ function showMadeBy(key:MakerKey):void{
 /** What is on the Tab you are on (ticket 66, "On this Tab"): the things its saved layout holds, the windows open on it
  * now whether saved yet or not, the outlines or motion drawn on its specimen, and its input. Read from the page's own
  * marks and the saved layout, never measured. */
-function hereNow():{tab:string;ids:Set<string>;onStage:string|null}{
+function hereNow(){
   const tab=document.body.dataset.activeWorkspaceView??'',ids=new Set<string>(bridge.drawnOnStage());
   for(const root of document.querySelectorAll<HTMLElement>('[data-study-retained],[data-note-id]')){
     if(root.hidden||root.dataset.workspaceHidden==='true'||root.dataset.dismissed==='true'||root.dataset.resultTucked==='true')continue;
@@ -1582,11 +2022,11 @@ function hereNow():{tab:string;ids:Set<string>;onStage:string|null}{
     if(root.dataset.noteId){ids.add(root.dataset.noteId);continue;}
     try{const id=JSON.parse(root.dataset.studyRetained!)?.resource?.id;if(typeof id==='string')ids.add(id);}catch{/* not a kept thing's window */}
   }
-  return {tab,ids,onStage:snapshot.onStage};
+  return {tab,ids,onStage:snapshot.onStage,retained:bridge.capturePresentationSync().retained};
 }
-const hereKey=(here:ReturnType<typeof hereNow>)=>`${here.tab}|${here.onStage}|${[...here.ids].sort().join(' ')}`;
+const hereKey=(here:ReturnType<typeof hereNow>)=>`${here.tab}|${here.onStage}|${JSON.stringify(here.retained)}|${[...here.ids].sort().join(' ')}`;
 function rowHere(row:DataRow,here:ReturnType<typeof hereNow>):boolean{
-  if(row.asset&&(!row.entry||row.entry.kind==='asset'))return row.asset.id===here.onStage;
+  if(row.asset&&row.asset.id===here.onStage&&sameMediaReference(row.asset.retained,here.retained))return true;
   return row.parts.some(part=>here.ids.has(part.id)||workspaceViews.places(part.id).some(place=>place.id===here.tab));
 }
 // A Tab switch, a window opened, moved or closed, or outlines drawn or taken off: Data's "On this Tab" marks are checked
@@ -1599,8 +2039,8 @@ for(const name of ['workspace-tab-context','workspace-layout-changed','hooke-sta
  * its ⋯, and a run's other parts (its answer) keep theirs there under their own names. */
 function dataRowView(row:DataRow):DataRowView{
   const asset=row.asset;
-  if(asset&&(!row.entry||row.entry.kind==='asset'))return {tip:'Open it here, on the right; Open in its Tab is in ⋯',open:()=>openInReader(inputEntry(asset)),current:readerShowing({id:asset.id,day:snapshot.session}),
-    menu:()=>[{label:'Open in its Tab',act:()=>{setDataOpen(false,false);void openSource(asset);}},{label:'Show in Inputs',act:()=>{showSection('inputs');setDrawer(true);}}]};
+  if(asset)return {tip:'Open it here, on the right; Open in its Tab is in ⋯',open:()=>openInReader(inputEntry(asset)),current:readerShowing(row.entry??inputEntry(asset)),
+    menu:()=>[{label:'Open in its Tab',act:()=>{setDataOpen(false,false);void openSource(asset);}},{label:'Show in Inputs',act:()=>{showSection('inputs');setDrawer(true);}},...(row.entry?.kind==='project'?entryActions(row.entry).menu():[])]};
   const own=entryActions(row.entry!),others=row.parts.slice(1).map(part=>({part,actions:entryActions(part)}));
   return {tip:own.tip,open:own.open,drag:own.drag,current:row.parts.some(part=>readerShowing(part)),menu:()=>[...own.menu(),...others.flatMap(({part,actions}):MenuItem[]=>
     ['separator',{heading:partWord(part)},{label:'Open',title:part.title,aria:`Open ${part.title}`,act:actions.open},...actions.menu()])]};
@@ -1608,7 +2048,7 @@ function dataRowView(row:DataRow):DataRowView{
 /** One kept thing's open (in the reader), ⋯, tooltip and drag. */
 function entryActions(entry:DataEntry):{open:()=>void;menu:()=>MenuItem[];tip:string;drag:(wrap:HTMLElement)=>void}{
     // A row opens on the right of the Tab you are on, in the reader (ticket 66): nothing moves you to another Tab.
-    const open=()=>openInReader(entry as ReaderEntry);
+    const open=()=>{ if (entry.material?.kind === 'assignment') void openStudy(entry.id); else openInReader(entry as ReaderEntry); };
     const places=workspaceViews.places(entry.id,entry.version??0),source=sourceOf(entry),owner=workspaceViews.tabOwner();
     // Its maker by display name (the model's one name, a researcher's name), never a raw key.
     const maker=madeByWords(entry,entry.kind==='research'?bridge.researchers().find(item=>item.rid===entry.id)?.name??null:null,
@@ -1632,6 +2072,10 @@ function entryActions(entry:DataEntry):{open:()=>void;menu:()=>MenuItem[];tip:st
       // The mock's row ⋯: what its researcher made (Data under that maker's chip), and a Tab of its own.
       const who=(entry as DataEntry).maker;
       if(who?.kind==='researcher'&&who.name)items.push({label:`Show what ${who.name} made`,act:()=>showMadeBy(researcherKey(who.name))});
+      if (entry.kind === 'project' && entry.material && !entry.material.record && entry.material.kind !== 'assignment') {
+        items.push({label:'Organize material…',act:()=>organizeMaterial(entry, owner.session,
+          ()=>inputOwnerCurrent(owner), ()=>void refreshResults())});
+      }
       items.push({label:'Open in new Tab',act:()=>void openReaderTab(entry as ReaderEntry)});
       return items;
     };
@@ -1644,16 +2088,19 @@ function entryActions(entry:DataEntry):{open:()=>void;menu:()=>MenuItem[];tip:st
  * and nothing is measured (inside a press, a read here was a forced style pass). */
 function renderResults(opened = false): void {
   if (!dataOpen) return;
+  dataTitle.textContent=dataMode==='history'?'Activity':resultsOnly?'Results':'Data';
+  dataSearch.placeholder=resultsOnly?'Search results':'Search Data';
   dataTabs.querySelectorAll<HTMLButtonElement>('button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.mode===dataMode)));
   if(dataMode==='history'){historyNode.hidden=false;dataView.show(historyNode);return;}
   const readingPosition=opened?0:dataBody.scrollTop;
   // Data by what each thing is (data-roles.ts): narrowed to one maker (Made by, or a researcher's "Made …" in
   // Researchers), to what was made from one input (Inputs' Results), then by the search.
   const all=dataRowsNow(),here=hereNow();lastHereKey=hereKey(here);
-  const shown=all.filter(row=>(!makerFilter||rowMaker(row)===makerFilter)&&(!sourceFilter||rowFrom(row,sourceFilter))&&rowMatches(row,dataSearch.value));
+  const shown=all.filter(row=>(!resultsOnly||row.parts.some(part=>part.material?part.material.origin==='generated'&&!part.material.record:part.role==='analysis'||part.role==='writeup'||part.role==='model'))&&(!makerFilter||rowMaker(row)===makerFilter)&&(!sourceFilter||rowFrom(row,sourceFilter))&&rowMatches(row,dataSearch.value));
   dataList.render({rows:shown,choices:makerChoices(all),maker:makerFilter,query:dataSearch.value,loading:resourceSession!==snapshot.session,
     source:sourceFilter===null?null:snapshot.sources.find(item=>item.id===sourceFilter)?.title??'one input',
     here:row=>rowHere(row,here),seen:dataSeen(),now:Date.now()/1000,model:entry=>entry.madeBy?bridge.makerName(entry.madeBy):''});
+  if(resultsFailed()){const notice=el('div','study-error');notice.setAttribute('role','status');notice.append(el('p','','Could not refresh. Showing saved Project data.'),button('Retry results',()=>retryProjectReads()));dataList.list.prepend(notice);}
   dataView.showResults();
   if(readingPosition)dataBody.scrollTop=readingPosition;
   watchSeen();
@@ -1749,24 +2196,29 @@ function rememberReader(entry: ReaderEntry | null, view: 'thing' | 'how' = 'thin
 }
 /** An input of this Project as the reader reads it. */
 function inputEntry(asset: AssetMeta): ReaderEntry {
-  return { id: asset.id, kind: 'asset', title: asset.title, summary: '', state: '', actions: [], day: snapshot.session, asset,
-    ...(typeof asset.capturedAt === 'number' ? { at: asset.capturedAt } : {}) } as ReaderEntry;
+  return sourceReaderEntry(asset,snapshot.session);
 }
-/** A Data item by its identity: this Project's index entry (that revision, else its newest), or one of its inputs. */
+/** A Data item by its identity: this Project's exact index or pinned input revision, or one of its inputs. */
 function readerEntryOf(ref: { id: string; day: string; version: number | null }): ReaderEntry | null {
-  const day = (entry: StudyResource) => entry.day ?? snapshot.session;
-  const found = entries.find((entry) => entry.id === ref.id && day(entry) === ref.day && (entry.version ?? null) === ref.version)
-    ?? entries.find((entry) => entry.id === ref.id && day(entry) === ref.day);
+  const found = projectEntry(entries, ref, snapshot.session);
   if (found) return found as ReaderEntry;
-  const asset = ref.day === snapshot.session ? snapshot.sources.find((item) => item.id === ref.id) : undefined;
-  return asset ? inputEntry(asset) : null;
+  const asset = ref.day === snapshot.session ? snapshot.sources.find((item) => item.retained ?
+    item.retained.document===ref.id && item.retained.session===ref.day && item.retained.revision===ref.version : item.id===ref.id) : undefined;
+  return asset ? inputEntry(asset) : retainedProjectEntry(ref, snapshot.session) as ReaderEntry | null;
 }
 /** A Data row (or a link inside the reader) opens on the right of the Tab you are on. Below 1200 px it takes the Data
  * drawer's place (‹ Data brings the list back). The Assistant steps aside (× brings it back if it was showing); a page
  * docked on the right parks, as it does when the Assistant opens. One layout write (press). */
 function openInReader(entry: ReaderEntry, view: 'thing' | 'how' = 'thing'): void {
-  // On a reader Tab the whole Tab is the reader: the item shows there (its saved item comes back with the Tab).
-  if (document.body.dataset.readerTab === 'true' && researchStage.hidden) { tabReader.show(entry, view); renderReaderLabel(); return; }
+  if(entry.kind!=='asset'&&entry.kind!=='recording'){void openReaderTab(entry,view,false);return;}
+  // A retained reader Tab owns one exact item. A different input gets its own
+  // retained Tab so the label, visible content and restored reference stay aligned.
+  if (document.body.dataset.readerTab === 'true' && researchStage.hidden) {
+    const current = tabReader.current();
+    if (current && sameItem(current, entry)) { tabReader.show(entry, view); renderReaderLabel(); }
+    else void openReaderTab(entry, view);
+    return;
+  }
   // On a researcher's Tab its own reader is on the right (ticket 66 D3): the item shows there, and the Tab stays.
   if (researchPageInFront() && showInResearchReader(entry, view)) { markReaderRow(); return; }
   const fromData = dataOpen;
@@ -1888,6 +2340,7 @@ function openResearcherTab(rid: string): void {
 }
 /** A reader Tab's Stage bar names its item where a work Tab names its specimen ("Bright regions in Human cells ·
  * Presentation · Researcher 3"). */
+const readerStudyOrigins=new Map<string,{id:string;title:string;session:string}>();
 function renderReaderLabel(): void {
   const slot = workspaceViews.stageSlots().reader;
   const shown = document.body.dataset.readerTab === 'true' && tabReader.current();
@@ -1895,11 +2348,44 @@ function renderReaderLabel(): void {
   const title = el('strong', '', tabReader.title()), kind = el('span', '', tabReader.kindLine());
   title.title = tabReader.title();
   if (workspaceViews.readerTabsUnsaved()) kind.title = 'This Hooke server cannot save a Tab like this one: it stays open for this session.';
-  slot.replaceChildren(title, kind);
+  const origin=readerStudyOrigins.get(`${shown.day??snapshot.session}:${shown.id}:${shown.version}`);
+  const use=shown.material?.uses?.find(use=>use.study&&use.available&&use.revision===shown.version&&use.digest===shown.source?.sha256);
+  const studyContext=origin??(use?.study?{id:use.study,title:use.studyTitle||use.title,session:shown.day??snapshot.session}:undefined);
+  const back=button('Back',()=>{if(workspaceViews.readerCanGoBack())void workspaceViews.readerBack().catch(actionError);else if(studyContext)void openStudy(studyContext.id);});back.disabled=!workspaceViews.readerCanGoBack()&&!studyContext;
+  const pin=button(workspaceViews.readerPinned()?'Unpin':'Pin',()=>{workspaceViews.pinReader();renderReaderLabel();});pin.setAttribute('aria-pressed',String(workspaceViews.readerPinned()));
+  const project=button('Project',()=>openProjectDestination('overview'));project.title='Return to this Project overview';
+  slot.replaceChildren(back,project);
+  if(studyContext){const link=button(studyContext.title,()=>void openStudy(studyContext.id));link.title=origin?'Return to the Study you opened this evidence from':'Study using this exact material';link.className='reader-study-breadcrumb';slot.append(el('span','','›'),link);}
+  slot.append(el('span','','›'),title,kind,pin);
 }
 /** What the reader needs from the workspace: names and facts it shows, and where each of its actions goes. */
+/** Opening setup never starts work; all choices retain the originating revision. */
+function materialAction(entry:ReaderEntry,action:'inspect'|'experiment'|'ask'):void{
+ const material=entry.material;if(!material){actionError(new Error('Refresh this material before continuing.'));return;}
+ const reference={id:entry.id,session:entry.day??snapshot.session,revision:Number(entry.version),digest:entry.source?.sha256??''},session=reference.session;
+ if(!Number.isInteger(reference.revision)||!reference.digest){actionError(new Error('Refresh this material to read its exact revision.'));return;}
+ if(session!==snapshot.session)return;
+ const owner=workspaceViews.tabOwner(),owns=()=>inputOwnerCurrent(owner)&&!switching;
+ const selected={reference,title:entry.title};
+ const proceed=(study?:Effort)=>{
+  if(!owns())return;
+  if(action==='ask'){if(study)void openStudy(study.id,selected);return;}
+  openMaterialCapability({material:{input:reference,title:entry.title},study:study?{id:study.id,title:studyName(study)}:undefined,
+   capability:action==='inspect'?'matrix-inspect':undefined},()=>owns()?session:'',run=>{if(owns())bridge.navigate(`#workflows?run=${encodeURIComponent(run.id)}`);});
+ };
+ const dialog=el('dialog','workspace-recovery-dialog material-study-chooser');dialog.setAttribute('aria-label','Choose a Study');
+ dialog.append(el('h2','','Choose a Study'),el('p','',`${entry.title} · revision ${reference.revision}`),el('p','','Keep this question or experiment with a research effort. Opening setup starts nothing.'));
+ const list=el('div','material-study-options');
+ for(const study of knownStudies){list.append(button(studyName(study),()=>{dialog.close();proceed(study);}));}
+ list.append(button('New Study…',()=>{dialog.close();if(owns())newStudy(selected,proceed);}));
+ if(action==='inspect')list.append(button('Inspect without a Study',()=>{dialog.close();proceed();}));
+ dialog.append(list,button('Cancel',()=>dialog.close()));dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.append(dialog);dialog.showModal();
+}
 function readerDeps(mode: 'side' | 'tab'): import('./data-reader').ReaderDeps {
   return {
+    materialAction, openStudy:id=>{void openStudy(id);},
+    retainedEntry: (ref) => resourceSession === snapshot.session && ref.day === snapshot.session
+      ? indexedRevision(entries, ref, snapshot.session) as ReaderEntry | null : null,
     researchers: () => bridge.researchers().map((row) => ({ rid: row.rid, name: row.name, day: row.day, status: row.status })),
     working: (rid) => { const row = bridge.researchers().find((item) => item.rid === rid); return !!row && isWorking(row); },
     method: (entry) => entry.madeBy ? bridge.makerName(entry.madeBy) : '',
@@ -1920,7 +2406,7 @@ function readerDeps(mode: 'side' | 'tab'): import('./data-reader').ReaderDeps {
     open: (ref) => {
       const entry = readerEntryOf({ id: ref.id, day: ref.day ?? snapshot.session, version: null });
       if (!entry) { actionError(new Error('That is not in this Project’s Data any more.')); return; }
-      if (mode === 'tab') tabReader.show(entry, 'thing'); else openInReader(entry);
+      openInReader(entry);
     },
     changed: () => { markReaderRow(); if (mode === 'tab') renderReaderLabel(); },
   };
@@ -1952,7 +2438,7 @@ provideResearchReader({
     openInNewTab: (entry) => { if (leaveResearchPage()) void openReaderTab(entry); },
     goTo: (tab) => { if (!leaveResearchPage()) return; const owner = workspaceViews.tabOwner(); void workspaceViews.goTo(tab, owner).catch(actionError); },
     leave: (entry) => { if (leaveResearchPage()) openInReader(entry); },
-    home: () => openTab() || 'Main',
+    home: () => openTab() || 'Specimen stage',
     allInData: (rid) => {
       const name = bridge.researchers().find((row) => row.rid === rid)?.name ?? '';
       // Data under this researcher's chip (the maker filter, ticket 66 D2); with no name known, Data unfiltered.
@@ -1962,10 +2448,15 @@ provideResearchReader({
   },
 });
 /** Open in new Tab: the item in a Tab of its own, the same reader full width. */
-async function openReaderTab(entry: ReaderEntry): Promise<void> {
+async function openReaderTab(entry: ReaderEntry, view: 'thing' | 'how' = 'thing', separate=true): Promise<void> {
   // Its Tab is named as the reader names it (a researcher's report by its findings' title once read).
   const shown = reader.current(), title = shown && sameItem(shown, entry) ? reader.title() : readerTitle(entry.title, entry.kind);
-  try { await workspaceViews.openReaderTab({ resource: { day: entry.day ?? snapshot.session, id: entry.id, version: entry.version ?? null }, title }); }
+  try {
+    rememberProjectDestination(null);
+    const opened = await workspaceViews[separate?'openReaderTab':'openReaderPage']({ resource: { day: entry.day ?? snapshot.session, id: entry.id, version: entry.version ?? null }, title });
+    const current = tabReader.current();
+    if (opened && view === 'how' && current && sameItem(current, entry)) tabReader.show(entry, view);
+  }
   catch (error) { actionError(error); }
 }
 /** Every route the item's Data row had, by name, in the reader's ⋯ (nothing is removed: the kind's full tool opens as
@@ -2026,16 +2517,25 @@ for(const starter of find('starters').querySelectorAll<HTMLElement>('button[data
   const words=el('span');words.append(el('strong','',starter.querySelector('strong')?.textContent??''),el('small','',starter.querySelector('span')?.textContent??''));
   item.append(words);assistantExamples.append(item);
 }
-assistantOff.append(el('h3','','The Assistant, at your microscope'),
-  el('p','','In your own Projects it looks at your specimen, runs models on it and starts researchers. This example stays on this Mac, so it is off here.'),
-  assistantExamples,button('Start a Project',()=>void changeSession(),'mm-primary'));
+assistantOff.append(el('h3','','This example Project'),
+  el('p','','Your example inputs and results are kept here. You can inspect them with the local tools. The Assistant is off in this example to keep it local; open another Project to use it.'),
+  assistantExamples,button('Open your Projects',()=>bridge.navigate('#sessions'),'mm-primary'));
 find('starters').before(assistantOff);
+function manageAgents(): void {
+  bridge.navigate('#settings');
+  requestAnimationFrame(() => settings.querySelector<HTMLElement>('.agent-connections-settings')?.scrollIntoView({ block: 'start' }));
+}
 function renderAgentScope(using: { name: string; thumb?: string; none: boolean }, output: string): void {
   const local = !!snapshot.session && snapshot.session === exampleProject();
   const scientific = scientificAskSelection();
   const key = JSON.stringify([using, output, local, scientific]); if (key === agentScopeKey) return; agentScopeKey = key;
   document.body.dataset.assistantLocal = String(local);
   assistantOff.hidden = !local;
+  const prompt=find('starters');
+  for(const button of prompt.querySelectorAll<HTMLElement>('[data-ask]'))button.hidden=using.none&&!scientific;
+  prompt.querySelector('p')!.textContent=using.none&&!scientific
+    ? 'Ask a question here, or add a specimen to discuss what you see.'
+    : 'Ask about your specimen here or connect voice to talk.';
   if (scientific) {
     // A saved scientific attachment for typed Ask: its chip, what goes with it, and Remove.
     const chip = el('span', 'mm-composer-chip mm-composer-chip-doc'); chip.append(el('span', 'mm-composer-chip-name', scientific.title));
@@ -2057,7 +2557,9 @@ function renderAgentScope(using: { name: string; thumb?: string; none: boolean }
   const thumb = el('span', 'mm-composer-thumb');
   if (using.thumb) { const picture = el('img'); picture.src = using.thumb; picture.alt = ''; thumb.append(picture); }
   attach.append(thumb, el('span', 'mm-composer-chip-name', using.none ? 'Add a specimen' : specimenName(using.name) || using.name));
-  composer.setChips(attach, el('span', 'mm-composer-where', using.none ? 'The Assistant answers about what is on the Stage' : `answers go to ${output}`));
+  const destination=el('span', 'mm-composer-where', using.none ? 'No specimen yet' : `Replies in ${output}`);
+  destination.title=destination.textContent??'';
+  composer.setChips(attach, destination);
 }
 window.addEventListener('example-project', () => renderContext());
 /** The rail's badges, from state already here: this Project's results once read, this workspace's run, researchers
@@ -2075,6 +2577,10 @@ function renderRailBadges(): void {
   applyRailBadge(dataButton, 'Data', badges.data); applyRailBadge(activityButton, 'Activity', undefined);
   applyRailBadge(researchersButton, 'Researchers', badges.researchers); applyRailBadge(modelsButton, 'Models', badges.models);
   applyRailMark(researchersButton, researchersMark(counts), () => litCell('working', { size: 10, decorative: true }));
+  // Agents: a blue count of the outside agents asking you something, else the lit cell while any works (ADR 0029).
+  const agents=agentsPanel.counts();
+  applyRailBadge(agentsButton,'Agents',agents.needs?{text:String(agents.needs),label:`${agents.needs} waiting for you`,tone:'needs'}:undefined);
+  applyRailMark(agentsButton,!agents.needs&&agents.working?{kind:'cell',label:`${agents.working} working`}:null,()=>litCell('working',{size:10,decorative:true}));
 }
 function renderContext(): void {
   const input = busy() && run ? run.input : snapshot;
@@ -2191,17 +2697,31 @@ window.addEventListener('keydown', event => {
 bridge.subscribe(next => {
   const previous = snapshot;
   snapshot = next;
+  if (next.session !== previous.session) {
+    resourceReads.cancel();studyReads.cancel();
+    // Retire the inventory owner with its contents before any view renders. An A→B→A switch
+    // can otherwise mistake A's emptied cache for a completed read while B is still pending.
+    entries = []; resourceSession = ''; resourceRevision = ''; resultsFailedSession = '';
+    studyReadGeneration++; studiesLoadedSession = ''; knownStudies = []; studiesNote = ''; studiesAvailable = false;
+  }
   if(next.session===previous.session&&next.ready)workspaceViews.observeInput();
   renderRailBadges();
   renderResearchStudy();
   researchTabs.update(next.session,bridge.researchers(),!researchStage.hidden&&location.hash.startsWith('#research/')?decodeURIComponent(location.hash.slice(10).split('?')[0]):'');renderBoard();
-  adoptStartedResearcher();
-  if(next.session!==previous.session){draftStart=null;closeResearchStage();workspaceViews.pause();studyArtifacts().clearDocuments();} // a researcher's study belongs to its Project
-  // The server's current Project opens as before (its empty Stage is the first screen's own overview); the Welcome
-  // launcher stands in only while no Project Tab is open on a fresh profile. Counts arrive after the list, so a
-  // first run cannot be told at the first ready moment.
-  if(!initialized && next.ready && next.session){initialized=true;tabs=activateTab(tabs??emptyTabs(),next.session);persistTabs();void workspaceViews.load(next.session);const saved=sessionUI[next.session];if(saved)bridge.restoreDraft(saved.presentation);}
-  if(initialized && !switching && tabs?.active && next.session!==previous.session && next.session!==tabs.active){tabs=activateTab(tabs,next.session);persistTabs();void workspaceViews.load(next.session);}
+  if(next.session!==previous.session){launcherAssistant.refreshRecovery();researcherDraft.leaveProject();closeResearchStage();workspaceViews.pause();studyArtifacts().clearDocuments();} // a researcher's study belongs to its Project
+  // Leave the previous Project's draft before a late result can decide whether to navigate.
+  researcherDraft.observe();
+  if(!initialized && next.ready && next.session){
+    initialized=true;
+    const resume=Boolean(tabs?.active);
+    tabs=resume?activateTab(tabs!,next.session):(tabs??emptyTabs());
+    renderTabs();
+    if(resume){
+      void workspaceViews.load(next.session).then(()=>restoreProjectDestination(next.session));
+      const saved=sessionUI[next.session];if(saved)bridge.restoreDraft(saved.presentation);
+    }
+  }
+  if(initialized && !switching && tabs?.active && next.session!==previous.session && next.session!==tabs.active){tabs=activateTab(tabs,next.session);persistTabs();void workspaceViews.load(next.session).then(()=>restoreProjectDestination(next.session));}
   if(next.title!==previous.title)renderTabs();
   if (next.source?.kind === 'still') {
     const asset = next.source;
@@ -2214,7 +2734,7 @@ bridge.subscribe(next => {
     }
   }
   const key = JSON.stringify([next.session, next.title, next.sources, next.projects, next.projectsRoot]);
-  if (next.session !== previous.session) { entries = []; resourceRevision = ''; madeMemo.clear(); sourceFilter = null; makerFilter = null; void refreshResults(); }
+  if (next.session !== previous.session) { madeMemo.clear(); sourceFilter = null; makerFilter = null; void refreshResults(); }
   // Data's Pictures and recordings are the Project's inputs, and "On this Tab" marks the one on the Stage: drawn again
   // when either changes.
   const dataKey = JSON.stringify([next.sources.map(asset => [asset.id, asset.title, asset.thumb ?? '', asset.seconds]), next.onStage]);
@@ -2240,7 +2760,11 @@ let saving=false;setInterval(()=>{if(!saving&&!switching&&initialized&&snapshot.
 window.addEventListener('workspace-study-research-detail',event=>openResearchStage((event as CustomEvent<HTMLElement>).detail));
 // A researcher's Tab asks for what lives elsewhere (research.ts): Ask a new researcher opens a New researcher Tab; a step
 // that went wrong opens Activity beside it. What it made and read opens in its own reader (research-workspace.ts).
-window.addEventListener('hooke-research-new',()=>openDraftResearcher());
+window.addEventListener('hooke-research-new',event=>{
+  const seed=(event as CustomEvent<unknown>).detail;
+  if(!openDraftResearcher(typeof seed==='string'?seed:''))event.preventDefault();
+});
+window.addEventListener('hooke-study-new',()=>newStudy());
 window.addEventListener('hooke-research-activity',()=>showActivity(true));
 applyLayout(); showSection(section); renderContext(); void refreshResults(); window.dispatchEvent(new Event('hashchange'));
 

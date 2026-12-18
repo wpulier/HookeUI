@@ -89,6 +89,28 @@ VISION = {
                "openai:gpt-5.6-luna@none+priority", "OPENAI_API_KEY", model="gpt-5.6-luna"),
         Option("gpt-6-luna", "GPT-6 Luna", "12/15, ~1.8 s", "openai:gpt-6-luna@none", "OPENAI_API_KEY", model="gpt-6-luna"),
         Option("gpt-6.1-sol", "GPT-6.1 Sol", "28/30 right with tools (spike S1); rejects reasoning effort none, so low", "openai:gpt-6.1-sol@low", "OPENAI_API_KEY", model="gpt-6.1-sol"),
+        # The same model on OpenAI's fastest tier (service_tier "ultrafast": six times the list price, $12 in and $60 out a
+        # million; OpenAI's pricing page, 2026-11-03). HeyClicky's real-time graphics run on it. Smoke 2026-11-03: served
+        # "ultrafast", a one-word reply in 0.94 s warm (2.7 s on a cold connection) against 1.5 s standard. A candidate for
+        # the acting model behind the voice (BRAIN_FAST), decided on the will-drive journey, not yet a default.
+        Option("gpt-6.1-sol-ultrafast", "GPT-6.1 Sol (Ultrafast)",
+               "OpenAI's fastest tier at 6x the price; smoke: 0.94 s warm vs 1.5 s standard; not yet benched for acting",
+               "openai:gpt-6.1-sol@low+ultrafast", "OPENAI_API_KEY", model="gpt-6.1-sol"),
+        # Claude and Gemini 4, measured 2026-10-29 beside the Gemini defaults in the same hour (docs/bench/vision-2026-10-29.md):
+        # grounding 15 questions x 3 (box), BCCD find, naming 180 uBench pictures x 4 conditions.
+        Option("claude-opus-5-5", "Claude Opus 5.5",
+               "grounding 43/45, p50 2.3 s; naming 62% exact looking (3.8 Flash 54%), 61% on a click (63%); best calibrated, ECE 0.14; most red cells found",
+               "anthropic:claude-opus-5-5@low", "ANTHROPIC_API_KEY", model="claude-opus-5-5"),
+        Option("claude-opus-5-5-fast", "Claude Opus 5.5 (fast mode)",
+               "grounding 44/45, p50 0.94 s (3.5 Flash 45/45, 1.46 s); naming 60% exact (3.5 Flash 54-58%), ECE 0.12-0.15 against 0.36, no blank disc named, 2.0 s; twice the price",
+               "anthropic:claude-opus-5-5@low+fast", "ANTHROPIC_API_KEY", model="claude-opus-5-5"),
+        # Claude Sonnet 5.5 (the same adapter): a cheaper Claude for the brain with tools (BRAIN "fc"). Not benched as a look.
+        Option("claude-sonnet-5-5", "Claude Sonnet 5.5",
+               "not yet benched; smoke 2026-10-29: a brain turn with 101 tools 3.7 s to its outline call, 6.6 s whole",
+               "anthropic:claude-sonnet-5-5@low", "ANTHROPIC_API_KEY", model="claude-sonnet-5-5"),
+        Option("gemini-4-argon", "Gemini 4 Argon",
+               "grounding 45/45, p50 4.6 s, p95 11 s; naming 80% exact on a click, 69% looking (the most), at 5.2-9.2 s",
+               "gemini:gemini-4-argon@low", "GEMINI_API_KEY", model="gemini-4-argon"),
     ]
 }
 
@@ -140,14 +162,148 @@ OUTLINE = {
     ]
 }
 
-# The voice of the brain (docs/bench/live.md). GPT-Live hears and speaks and hands every
-# request to the same brain you type to, so voice and chat share one mind and one set of
-# tools. Gemini 3.8 Live (its own separate tools) was retired from the studio when the brain
-# was unified; voice/gemini_live.py remains for bench/live_probe.py.
+# The voice (docs/architecture/live-partner-contract.md; the live partner spec, section 4). The default is the live
+# partner: one model hears, sees the camera and Hooke's window each turn, acts through Hands and points at what it talks
+# about (voice/openai_realtime.py, voice/partner.py; WebRTC only). Will, 29 Oct 2026: "dont default to anything old, we
+# are building anew the right way": the partner's stack is the default, and it is judged against the spec's standard,
+# never against GPT-Live. GPT-Live hears and speaks and hands every request to the brain you type to; it stays a choice
+# someone picks by hand (options, not replacements), and nothing falls back to it. Gemini 3.8 Live (its own separate
+# tools) was retired from the studio when the brain was unified; voice/gemini_live.py remains for bench/live_probe.py.
 VOICE = {
     o.id: o
     for o in [
+        Option("gpt-realtime-2.1", "One brain (hears · sees · acts)",
+               "GPT Realtime 2.1, the live partner: sees each turn, acts in Hooke with a receipt, points as it talks",
+               model="gpt-realtime-2-1"),
+        Option("gpt-realtime-2.1-mini", "GPT Realtime 2.1 Mini", "Lighter voice with vision and direct actions", model="gpt-realtime-2-1-mini"),
+        Option("gpt-live-1.1", "GPT-Live 1.1", "Hands-free conversation with actions delegated to the Assistant", model="gpt-live-1-1"),
+        Option("gemini-live-1", "Gemini Live 1", "Live vision and actions with hands-free or hold to talk", model="gemini-live-1"),
+        Option("gemini-live-duplex-1", "Gemini Live Duplex 1", "Continuous hands-free audio and vision, beta", model="gemini-live-duplex-1"),
         Option("gpt-live-1", "GPT-Live (OpenAI)", "voice ~0.1 s, outline ~2-4 s; the brain does the looking", model="gpt-live-1"),
+    ]
+}
+
+# How the live partner gets things done in Hooke (voice/partner_tools.py, prompts.partner_prompt). "brain": the voice
+# talks, looks and points, and hands everything done in Hooke to Hooke's brain (the one typed chat uses) in the user's
+# own words; the brain does it with its own tools, recovers, checks the screen and answers (Will, 29 Oct: the old voice
+# "just worked" this way). "direct": the voice calls Hooke's tools itself, through Hands; on Will's own requests on real
+# footage (journey will-leaf, 9719b4f) it scored 0.86 of 3. Keep delegated acting available for broader tasks.
+# Fresh profiles use direct calls for live actions and research (docs/architecture/live-research-audit.md).
+PARTNER_ACTS = {
+    o.id: o
+    for o in [
+        Option("brain", "Hooke's brain does it", "the voice talks and points; Hooke's brain does what is asked and answers"),
+        Option("direct", "The voice does it itself", "the voice uses tools directly and hands complex work to Think"),
+    ]
+}
+
+# When the live partner speaks in a turn (voice/openai_realtime.py `_deciding`, `_decided`). "after-deciding": each turn
+# is answered first in text alone, so work is handed over with nothing said before it, and a direct answer is then said
+# word for word by one more response (its first words later by that response's time). "as-it-decides": each turn is
+# answered in speech at once, the soonest first words, and words may come before work is handed over (the 30 Oct
+# journeys on b1e2727: "I'll tidy that tab so only the reference image remains visible.", "Starting the experiment…" for
+# a plan only drafted, judged "preliminary narration", after three rounds of prompt rules against them). Measured on
+# Will's voice journeys.
+PARTNER_SPEAKS = {
+    o.id: o
+    for o in [
+        Option("acknowledges", "Says it is on it at once",
+               "a direct answer said once decided; work it hands over acknowledged at once in a few words, never a "
+               "result, then its outcome (Will's try-out, 30 Oct: deciding silently left 8-13 s with no words and "
+               "felt blocking)"),
+        Option("after-deciding", "Decides before it speaks",
+               "nothing said before work is handed over; a direct answer is said word for word once decided, one "
+               "more response before its first words"),
+        Option("as-it-decides", "Speaks as it decides",
+               "the soonest first words; may say what it is about to do before handing work over (judged "
+               "\"preliminary narration\" on the 30 Oct journeys)"),
+    ]
+}
+
+# How a request the voice hands to Hooke's brain acts in Hooke (voice/partner_tools.py HandOffActing; brain/acting.py).
+# "hands": each acting step goes through the voice's Hands, as the voice's own calls do (the live partner spec 4.2): the
+# partner cursor shows it under the lease, it is checked at dispatch against a fresh look tied to the hand-off (talking
+# again never drops it), and its receipt from Hooke's own state is what the voice says happened. "brain": the brain's
+# tools act directly, as before 2026-11-03: no cursor and no receipt (the journeys' false "done" line read "not measured").
+HANDOFF_ACTS = {
+    o.id: o
+    for o in [
+        Option("hands", "Shows and checks each step",
+               "each step of work handed over is shown with Hooke's cursor and checked against Hooke's own state; what "
+               "it says happened is that check"),
+        Option("brain", "Acts without showing",
+               "Hooke's brain runs the steps directly, as before 2026-11-03: no cursor, and done is the brain's own word"),
+    ]
+}
+
+# After work handed over changed the screen, what the voice is given to see (voice/partner_tools.py `_do_in_hooke`).
+# "unverified": when every step that changed the screen has a verified receipt (the studio's report showed exactly what
+# was asked), the screen goes back as text alone, with no window picture: the voice says the receipts, sooner, with one
+# picture fewer in its conversation; a step not verified still gets the picture. "always": the picture after every
+# change, as before 2026-11-03 (a snapshot after a report wait of up to 2 s).
+LOOK_AFTER = {
+    o.id: o
+    for o in [
+        Option("unverified", "Only when not confirmed",
+               "a picture of Hooke's window after work handed over only when a change was not confirmed by the studio; "
+               "otherwise the screen as text"),
+        Option("always", "After every change", "a picture of Hooke's window after every change work handed over made "
+               "(before 2026-11-03)"),
+    ]
+}
+
+# The live partner's close look (voice/partner_tools.py look_hard): naming a thing exactly, when a few seconds is fine,
+# with the wait said. The vision bench of 2026-10-29 (docs/bench/vision-2026-10-29.md): Gemini 4 Argon named most
+# exactly (80% exact on a click, at 5-9 s); Claude Opus 5.5 is the other choice (about 5 s). The quick look is VISION.
+LOOK_HARD = {k: VISION[k] for k in ("gemini-4-argon", "claude-opus-5-5")}
+
+# The frontier mind behind the one-brain voice (voice/think.py; part-2.5 architecture, item 2): a hard question, many
+# steps, a comparison or a close look, handed over with the user's words and both pictures. On τ-Voice a fast voice with
+# a frontier backend scored 74.5% where the speech model alone scored 45.7%. Measured on the journey bench (pending).
+THINK = {
+    o.id: o
+    for o in [
+        Option("claude-opus-5-5", "Claude Opus 5.5", "the strongest on Hooke's own pictures; refusals said as refusals",
+               model="claude-opus-5-5"),
+        Option("gpt-6.1-sol", "GPT-6.1 Sol", "OpenAI's frontier model; the other choice when Opus refuses",
+               "openai:gpt-6.1-sol@low", model="gpt-6.1-sol"),
+        Option("gpt-6.1-sol-ultrafast", "GPT-6.1 Sol (Ultrafast)",
+               "the same model on OpenAI's fastest tier, at 6x the price; for a mind that keeps up with the voice",
+               "openai:gpt-6.1-sol@low+ultrafast", model="gpt-6.1-sol"),
+    ]
+}
+
+# How the one-brain voice knows a turn (voice/openai_realtime.py). Hold: the talk key or the Talk button is held while
+# the user speaks, and released to answer (turn detection off; nothing it says is cut by a cough). Open: it listens all
+# the time and its own semantic turn detection decides, and the user can talk over it (needs headphones: otherwise it
+# hears itself). GPT-Live ignores it.
+TALK = {
+    o.id: o
+    for o in [
+        Option("hold", "Hold to talk", "hold the talk key or the Talk button while you speak; release to hear it answer"),
+        Option("open", "Open mic", "it listens all the time and you can talk over it; use headphones, or it hears itself"),
+    ]
+}
+
+# The key held to talk with the one-brain voice (the studio's window-level key handler, also while typing). Control+
+# Option is VoiceOver's modifier: with VoiceOver on, choose Right Option. Holding the Talk button always works.
+TALK_KEY = {
+    o.id: o
+    for o in [
+        Option("control-option", "Control+Option",
+               "hold Control+Option with Hooke in front, also while typing; it is VoiceOver's modifier, so with VoiceOver "
+               "on choose Right Option"),
+        Option("right-option", "Right Option", "hold the right Option key alone with Hooke in front"),
+    ]
+}
+
+# The sign it heard you, as you let go of the talk key (the live partner spec, decision 1: a subtle sound or a visual
+# cue, never a canned word; apps/studio/src/heard.ts). The studio plays it on the server's `heard` (voice/partner.py).
+HEARD_CUE = {
+    o.id: o
+    for o in [
+        Option("tone", "Ring and a soft tone", "the hold ring settles and a very soft tone plays"),
+        Option("ring", "Ring only", "the hold ring settles, silently"),
     ]
 }
 
@@ -175,10 +331,51 @@ DISSECT = {
 RESEARCH_ENGINE = {
     o.id: o
     for o in [
+        # The default since 2026-10-30 (Will: "claude opus 5.5 set to default with same KEY"): the Messages API with its
+        # web search and the researcher's own tools (research_worker/engines.ClaudeEngine), ANTHROPIC_API_KEY.
+        Option("claude-opus-5-5", "Claude Opus 5.5 + web search",
+               "writes whole reports, slides and small interactive visuals from the session's data; web search; $4/$20 per MTok",
+               model="claude-opus-5-5"),
         Option("gpt-6.1-sol", "GPT-6.1 Sol + web search", "S5: searched 3/3 with real sources, 9-12 s, ~$0.04-0.05 a lookup", model="gpt-6.1-sol"),
         Option("gemini-3.8-flash", "Gemini 3.8 Flash + Google Search", "S5: 3-6 s, ~$0.002, but often answers from memory without searching", model="gemini-3.8-flash"),
     ]
 }
+
+
+def configured_assistant_defaults(settings, *, rejected=False, pinned=()) -> dict:
+    """Choose initial action models, respecting saved choices and runtime overrides."""
+    if os.environ.get("ANTHROPIC_API_KEY") and not rejected:
+        return {}
+    proposed = {}
+    if os.environ.get("GEMINI_API_KEY"):
+        proposed.update(vision="gemini-3.8-flash", fast="gemini-3.8-flash")
+    elif os.environ.get("OPENAI_API_KEY"):
+        proposed.update(vision="gpt-5.6-luna-priority", fast="gpt-5.6-luna-priority")
+    if os.environ.get("OPENAI_API_KEY"):
+        proposed.update(think="gpt-6.1-sol")
+        if rejected:
+            proposed.update(research="gpt-6.1-sol")
+    defaults = Settings()
+    choices = {k: v for k, v in proposed.items() if k not in pinned and getattr(settings, k) == getattr(defaults, k)}
+    if choices:
+        settings.update(choices)
+    return {k: v for k, v in choices.items() if getattr(settings, k) == v}
+
+
+def research_engine_with_key(name: str) -> str:
+    """The researchers' model to run: the one set, or, when its key is missing and another listed one has its key, the
+    first of those (Will, 30 Oct: researchers "default opus5.5 but can use openai"; never refused for a key another
+    model here has). Only between the frontier ones (RESEARCH_FALLBACK): Gemini Flash "often answers from memory", so a
+    Google key alone is still told plainly what to add. A model this app does not list, or one needing no key, is run as
+    named."""
+    option = RESEARCH_ENGINE.get(name)
+    if option is None or not option.needs or os.environ.get(option.needs) or name not in RESEARCH_FALLBACK:
+        return name
+    return next((i for i in RESEARCH_FALLBACK if RESEARCH_ENGINE[i].needs and os.environ.get(RESEARCH_ENGINE[i].needs)),
+                name)
+
+
+RESEARCH_FALLBACK = ("claude-opus-5-5", "gpt-6.1-sol")
 
 # What draws researchers' pictures (spike S4).
 PRESENTATION = {o.id: o for o in [
@@ -212,6 +409,12 @@ SIGHT = {
 # option, identical three-sequence harness): 3.5 proposed five stale-ID plans; 3.8
 # proposed zero. This narrow correction sequence is not a general quality or latency
 # benchmark. Earlier measurements below remain dated evidence; saved choices persist.
+# Default changed 2026-11-05 to Claude Opus 5.5 fast, the live partner's quick look: the same-hour fast bench is a tie
+# (103 vs 104 of 116, 105 each when "Show me what the researcher found" may use show_me, whose own description it is),
+# at 2.5 times the speed (p50 1.05 s against 2.62 s, never over 3.1 s against a 30.7 s tail). On will-drive, one run
+# each on the same commit at the same time, the hand-offs it planned took p50 2.7 s against 4.9 s, 3 steps failed
+# against 5, judged quality 1.85 against 1.46, and Gemini told a working researcher as finished. It costs about 14
+# times as much a decision ($0.29 against $0.02: the 35.6k-token prompt is not cached). docs/bench/quick-decisions-2026-11-05.md
 BRAIN_FAST = {
     o.id: o
     for o in [
@@ -222,8 +425,25 @@ BRAIN_FAST = {
         # were 36/40 at 0.7 s and acted on cut-off words ("Can you close the"): not for voice.
         Option("gemini-3.5-flash", "Gemini 3.5 Flash", "fast bench 78/80, p50 1.04 s / p90 1.24 s", model="gemini-3.5-flash"),
         Option("gpt-5.6-luna-priority", "GPT-5.6 Luna (priority)", "fast bench 78/80, p50 1.13 s / p90 1.66 s", model="gpt-5.6-luna"),
-        Option("gemini-3.8-flash", "Gemini 3.8 Flash", "fast bench 79/80, p50 2.01 s / p90 3.40 s (2026-10-06; 0.81 s on 10-04)", model="gemini-3.8-flash"),
+        Option("gemini-3.8-flash", "Gemini 3.8 Flash", "fast bench 104/116, p50 2.62 s / p90 3.84 s, 1 call over the 15 s timeout (2026-11-05; 79/80 at 2.01 s on 10-06)", model="gemini-3.8-flash"),
         Option("gemini-3.5-flash-lite", "Gemini 3.5 Flash-Lite", "fast bench: 21/24, p50 0.68 s; answered detail it could not see", model="gemini-3.5-flash-lite"),
+        # Acting-model candidates for driving Hooke by voice (Will, 2026-11-03: one slot every actor uses, Sol Ultrafast
+        # beside Sonnet and the Flash models); compared on the fast bench and the will-drive journey before any default.
+        Option("gpt-6.1-sol-ultrafast", "GPT-6.1 Sol (Ultrafast)", "OpenAI's fastest tier at 6x the price; not yet on the fast bench",
+               model="gpt-6.1-sol"),
+        # Fast bench 2026-11-05 14:48 EST (58 cases x 2), all three at the same time: Gemini 3.8 Flash 104/116 at p50 2.62 s
+        # / p90 3.84 s, max 30.7 s, $0.020 a decision; Claude Opus 5.5 fast 103/116 at 1.05 / 2.02 s, max 3.1 s, $0.29;
+        # Claude Sonnet 5.5 106/116 at 2.19 / 2.75 s, max 4.1 s, $0.072. Six misses each are shared (the bench still
+        # expects new_session, switch_session and revise_work where the prompt now routes to new_project, recall and
+        # name_outline). Over 6 tries each, Opus asks which other cell for "These two are one cell" (0/6, Gemini 6/6) and
+        # Gemini fetches a reference photo for "Make me another picture" (0/6, Opus 6/6). Claude reads the prompt as 35.6k
+        # tokens (Gemini 26k) and nothing of it is cached, so Opus fast costs about 14 times Gemini per decision.
+        Option("claude-sonnet-5-5", "Claude Sonnet 5.5", "fast bench 106/116, p50 2.19 s / p90 2.75 s; $0.07 a decision (2026-11-05)",
+               model="claude-sonnet-5-5"),
+        # The live partner's quick look (Settings.vision) as the quick decision too, so typed questions answered from the
+        # notes come from the same model as the ones that look (2026-11-05 Beta readiness audit).
+        Option("claude-opus-5-5-fast", "Claude Opus 5.5 (fast mode)",
+               "fast bench 103/116, p50 1.05 s / p90 2.02 s, never over 3.1 s; $0.29 a decision (2026-11-05)", model="claude-opus-5-5"),
         Option("off", "Always look first", "every request waits for the vision call (~2 s)"),
     ]
 }
@@ -424,6 +644,18 @@ NAMING = {
     ]
 }
 
+# Which model names an outline (Agent.identify): the close look (LOOK_HARD, Gemini 4 Argon) or the quick look
+# (VISION). Will's own click on his June 14 leaf footage, 29 Oct (scratchpad naming test, 7 runs each): Argon named the
+# oval "stoma" 7 of 7, likely, at 4-6 s; Claude Opus 5.5 fast picked stoma too but marked it unsure in 5 of 7, so the
+# broad group ("plant cell") showed. The 29 Oct vision bench: naming on a click, Argon 80% exact, Opus about 60%.
+NAMING_MODEL = {
+    o.id: o
+    for o in [
+        Option("close-look", "The close look names it", "the close-look model (Gemini 4 Argon): stoma 7 of 7 on Will's click, ~5 s"),
+        Option("quick-look", "The quick look names it", "the quick-look model (Claude Opus 5.5 fast): stoma, unsure, 5 of 7, ~1.5 s"),
+    ]
+}
+
 OUTLINE_REPAIR = {
     o.id: o
     for o in [
@@ -463,15 +695,14 @@ VOICELINK = {
     ]
 }
 
-# How the app tells that the user asked for a big deliverable (a video, a lesson, a report, deep
-# research; orchestrator/research/policy.py). "quote" (default since 2026-10-06, facts not verdicts):
-# the model judges and quotes the user's words, the app checks they were said. "keywords": the
-# request must match a keyword list (as before; it refused "show me step by step how it works").
+# How the app tells that the user asked for a big deliverable (a generated video, a lesson, deep research;
+# orchestrator/research/policy.py). "quote" (default since 2026-10-06, facts not verdicts): the model judges and quotes
+# the user's words, the app checks they were said. The keyword list that was its other option is gone (2026-10-29): a
+# word list decided for the model (it refused "show me step by step how it works", and matched "animation" to a video).
 ADMIT = {
     o.id: o
     for o in [
         Option("quote", "The model says and the app checks", "the model quotes the user's request; the quote must be in what was said"),
-        Option("keywords", "Keyword list", "the request must name a video, lesson, report or deep research (as before)"),
     ]
 }
 
@@ -540,16 +771,29 @@ CLAIM_CHECK = {
     ]
 }
 
-# Where reference photos are searched for (orchestrator/reference.py; bench/reference_bench.py, 2026-10-11, 20
-# subjects asked for live, each photo judged by GPT-6.1 Sol): the grounded web search alone found 20/20, 18 right, p50
-# 10.7 s; Wikimedia Commons' catalogue found 11/20, all right, ~5 s; raced, 20/20 right, p50 6.2 s. Every candidate goes
-# through the same pixel check, which sees the original request (a request for another site refuses Commons).
+# Where reference photos are searched for (orchestrator/reference.py). Every candidate, from either, is looked at the
+# same way (retrieval.look_at_photo: its pixels against the whole request) and the first one accepted wins.
+# bench/reference_bench.py, 2026-10-11, 20 subjects asked live, each photo judged by GPT-6.1 Sol only as "a real
+# photograph of <subject>" (no count, kind of view or "a different one"): the web alone 20/20 found, 18 right, p50
+# 10.7 s; Commons' catalogue 11/20, all right, ~5 s; the race, computed from the two run apart, 20/20, p50 6.2 s.
+# The web has been the default since 2026-10-29: raced, the catalogue (about 0.5 s) wins whenever one of its photos
+# passes, so it is Commons first, and the founder expects the open web first ("why wiki commons?? we have the web");
+# its bench lead was measured by a judge that would have passed the cross-section shown at 17:16 for "just a single
+# stoma"; and that day every catalogue search answered HTTP 403 (Wikimedia's robot policy refused our User-Agent,
+# since fixed in safe_fetch), so it added nothing. The 17:16 cross-section itself came from the web search's own
+# Commons result; the look at its pixels is what now turns such a picture down (checked 2026-10-29 on the saved
+# picture: "cross-section view rather than surface view"). After the fix, "a single stoma, surface view, light
+# microscopy" and the founder's own words, twice each: 4/4 right single-stoma surface views by eye, 11-19 s.
 REFERENCE_SEARCH = {
     o.id: o
     for o in [
-        Option("web+commons", "Web and Commons together", "bench: 20/20 right, p50 6.2 s (Commons first when it has one)",
-               uses=("gemini-api", "wikimedia-commons")),
-        Option("web", "Web search", "bench: 18/20 right, p50 10.7 s (as before 2026-10-11)", uses=("gemini-api",)),
+        Option("web", "Web search", "the open web first; bench 2026-10-11: 18/20 right (subject only), p50 10.7 s; live "
+               "2026-10-29: 2 of 3 right (the third turned down now by the look); with the look, 2/2 single-stoma "
+               "surface views, 11-19 s", uses=("gemini-api",)),
+        Option("web+commons", "Web and Commons together", "Commons raced beside the web, first accepted wins (in effect "
+               "Commons first); bench 2026-10-11: 20/20 right (subject only), p50 6.2 s; live 2026-10-29: its catalogue "
+               "refused 2/2 (HTTP 403); with the look, 2/2 single-stoma surface views, 13-19 s, both from the web (the "
+               "catalogue had none)", uses=("gemini-api", "wikimedia-commons")),
     ]
 }
 
@@ -744,13 +988,45 @@ LIBRARY_LOOKS = {
     ]
 }
 
+# The watcher (orchestrator/view_watch.py): what happens in the view, noticed without being asked, on the settled view
+# from numbers the hub already measures (no model call). Each kind of event has one delivery rule per choice
+# (view_watch.DELIVERY): "quiet" tells the voice a slide move silently and says a focus drift or a counted population's
+# change when nobody is talking; "chatty" says the slide's moves too; "off" watches nothing. A division (no detector
+# yet) would be said at once. bench/watch_bench.py, synthetic eyepiece footage through the hub's own analysis: a pan, a cut
+# and a defocus one event each (0.7, 1.9 and 3.0 s after), a halved light and the knob none, 0 false alarms in an hour.
+WATCH = {
+    o.id: o
+    for o in [
+        Option("quiet", "Quiet", "says when the focus drifts or counted cells change; a move of the slide is only noted; "
+                                 "synthetic bench: 0 false alarms in an hour"),
+        Option("chatty", "Chatty", "also says when the slide settles on a new place"),
+        Option("off", "Off", "watches nothing: speaks only when asked (as before)"),
+    ]
+}
+
+# Guiding the user's hands (orchestrator/guide.py, tool `guide`): who decides each line from the facts the app measures
+# (where the target is from the centre, what the last move did, sharpness against the best found here). bench/guide_bench.py,
+# a synthetic eyepiece with a simulated person following each line (docs/bench/guide.md).
+GUIDE = {
+    o.id: o
+    for o in [
+        Option("gemini-3.5-flash", "Gemini 3.5 Flash decides", "guide bench: 16/16 centred and sharp, median 13.5 s, "
+                                                               "8.5 lines, 0.45 s a line", model="gemini-3.5-flash"),
+        Option("gemini-3.8-flash", "Gemini 3.8 Flash decides", "guide bench: 16/16, median 23 s, 9.5 lines, 1.6 s a line",
+               model="gemini-3.8-flash"),
+        Option("rule", "The app decides", "code moves toward the centre, then climbs the sharpness; no model call; "
+                                          "guide bench 24/24, median 9.3 s (no model latency)"),
+    ]
+}
+
 GROUPS = {"vision": VISION, "pointing": POINTING, "outline": OUTLINE, "voice": VOICE, "brain": BRAIN, "dissect": DISSECT,
           "research": RESEARCH_ENGINE, "presentation": PRESENTATION, "image": IMAGE_MODEL, "sight": SIGHT, "fast": BRAIN_FAST, "cells": CELLS, "quality": QUALITY,
           "speculate": SPECULATE, "reflex": REFLEX, "early_look_typed": EARLY_LOOK_TYPED, "answer_check": ANSWER_CHECK, "completion": COMPLETION, "sampling": SAMPLING, "style": STYLE, "menu": MENU, "outline_check": OUTLINE_CHECK, "track": TRACK,
-          "voicelink": VOICELINK, "admit": ADMIT, "taught": TAUGHT, "lesson_check": LESSON_CHECK, "research_pacing": RESEARCH_PACING, "claim_check": CLAIM_CHECK, "reference_search": REFERENCE_SEARCH, "outline_repair": OUTLINE_REPAIR, "naming": NAMING, "seen": SEEN, "coach": COACH,
+          "voicelink": VOICELINK, "talk": TALK, "talk_key": TALK_KEY, "heard_cue": HEARD_CUE, "partner_acts": PARTNER_ACTS, "partner_speaks": PARTNER_SPEAKS, "handoff_acts": HANDOFF_ACTS, "look_after": LOOK_AFTER, "think": THINK, "look_hard": LOOK_HARD, "admit": ADMIT, "taught": TAUGHT, "lesson_check": LESSON_CHECK, "research_pacing": RESEARCH_PACING, "claim_check": CLAIM_CHECK, "reference_search": REFERENCE_SEARCH, "outline_repair": OUTLINE_REPAIR, "naming": NAMING, "naming_model": NAMING_MODEL, "seen": SEEN, "coach": COACH,
           "closeup": CLOSEUP, "dust": DUST, "embed": EMBED, "zeroshot": ZEROSHOT,
           "outcome_lines": OUTCOME_LINES, "session_context": SESSION_CONTEXT, "row_provenance": ROW_PROVENANCE,
-          "orb_every": MOTION_ORB_EVERY, "library_looks": LIBRARY_LOOKS}
+          "orb_every": MOTION_ORB_EVERY, "library_looks": LIBRARY_LOOKS,
+          "watch": WATCH, "guide": GUIDE}
 
 # A group's choices change while the app runs (your models turned on or off: mine.register; contributed entries proven
 # or withdrawn: kinds.register), on worker threads, while the loop reads them (catalogue, resolve, the shelf). So a
@@ -873,16 +1149,19 @@ class Settings:
                 return chosen[name]  # this request's own choice (contract 7)
         return object.__getattribute__(self, name)
 
-    vision: str = "gemini-3.8-flash"  # camera vision; the fast notes/action path stays separate
+    # The live partner's stack is the default (the live partner spec, section 4): the quick look Claude Opus 5.5 in fast
+    # mode (grounding 44/45 at 0.94 s, best calibrated; docs/bench/vision-2026-10-29.md), the voice gpt-realtime-2.1, the
+    # mind behind it Claude Opus 5.5, the close look Gemini 4 Argon. Typed chat's camera look uses the same eyes.
+    vision: str = "claude-opus-5-5-fast"  # camera vision; the fast notes/action path stays separate
     pointing: str = "box"
     outline: str = "edgetam"
-    voice: str = "gpt-live-1"
+    voice: str = "gpt-realtime-2.1"  # the live partner (VOICE)
     brain: str = "json-actions"
     dissect: str = "grid"
-    research: str = "gpt-6.1-sol"
+    research: str = "claude-opus-5-5"  # researchers think with Opus 5.5 (RESEARCH_ENGINE); "use GPT" picks gpt-6.1-sol
     presentation: str = 'auto'  # qualified retained-input producer; Standard layout only remains an explicit preference
     sight: str = "gemini-3.8-flash"
-    fast: str = "gemini-3.8-flash"  # correctness comparison and prior timing evidence: BRAIN_FAST
+    fast: str = "claude-opus-5-5-fast"  # the quick look as the quick decision too: measured 2026-11-05, see BRAIN_FAST
     image: str = "gpt-image-2.5-flare"
     cells: str = "cellpose-sam"  # EdgeTAM automatic masks in the explicit commercial edition (__post_init__)
     quality: str = "tell"  # how a poor view is handled (QUALITY)
@@ -898,6 +1177,15 @@ class Settings:
     outline_check: str = "fix"  # checking the app's outlines after they are drawn (OUTLINE_CHECK; measured)
     track: str = "objects"  # what keeps an outline on its thing (TRACK)
     voicelink: str = "webrtc"  # native browser media; explicit relay preferences remain supported (VOICELINK)
+    talk: str = "open"  # how the one-brain voice knows a turn (TALK)
+    talk_key: str = "control-option"  # the key held to talk with it (TALK_KEY)
+    heard_cue: str = "tone"  # the sign it heard you (HEARD_CUE)
+    partner_acts: str = "direct"  # how the live partner gets things done in Hooke (PARTNER_ACTS)
+    partner_speaks: str = "as-it-decides"  # when the live partner speaks in a turn (PARTNER_SPEAKS)
+    handoff_acts: str = "hands"  # how work the voice hands over acts in Hooke (HANDOFF_ACTS)
+    look_after: str = "unverified"  # the picture after work handed over changed the screen (LOOK_AFTER)
+    think: str = "claude-opus-5-5"  # the frontier mind behind the one-brain voice (THINK)
+    look_hard: str = "gemini-4-argon"  # the live partner's close look (LOOK_HARD)
     admit: str = "quote"  # how a request for a big deliverable is told apart (ADMIT)
     taught: str = "on"  # matching the labels the user teaches (TAUGHT; measured)
     lesson_check: str = "check"  # are lessons' steps answerable without the picture? (LESSON_CHECK; measured)
@@ -905,9 +1193,10 @@ class Settings:
     # How sourced points are checked on their pages (CLAIM_CHECK; docs/bench/claims.md). "model" since 2026-10-11, the
     # user's call on the bench's trade: "words" passed every negated point as found (57/57).
     claim_check: str = "model"
-    reference_search: str = "web+commons"  # where reference photos are searched for (REFERENCE_SEARCH)
+    reference_search: str = "web"  # where reference photos are searched for (REFERENCE_SEARCH); the open web first
     outline_repair: str = "same"  # what the outline check's redraw draws with (OUTLINE_REPAIR)
     naming: str = "one"  # how every outline the app draws is named (NAMING)
+    naming_model: str = "close-look"  # which model names an outline (NAMING_MODEL)
     seen: str = "on"  # telling naming the outline named earlier today most like this one (SEEN; measured)
     coach: str = "lens"  # the focus meter tells the phone refocusing from the knob (COACH; measured)
     closeup: str = "single"  # close-ups when naming a click (CLOSEUP; measured)
@@ -919,6 +1208,8 @@ class Settings:
     row_provenance: str = "off"  # which models made each outline, in the brain's rows (ROW_PROVENANCE; off until measured)
     orb_every: str = "1"  # how often feature matches vote on the slide's move (MOTION_ORB_EVERY; measured)
     library_looks: str = "off"  # whether new assets' pictures are sent to be filed by look (LIBRARY_LOOKS; off by default)
+    watch: str = "quiet"  # what the watcher says unasked (WATCH; view_watch.DELIVERY)
+    guide: str = "gemini-3.5-flash"  # who decides each line when guiding the user's hands (GUIDE; guide.py)
     # USD a day for all researchers, or None: unlimited (the default; ADR 0004). Set in the
     # studio, by voice or chat (set_research_cap), or MICROMIND_RESEARCH_CAP; kept until changed.
     research_cap: float | None = field(default_factory=lambda: _cap_from_env())
@@ -990,7 +1281,9 @@ class Settings:
     def to_wire(self) -> dict:
         with _not_recorded():  # every setting, for the studio: not what the work in progress used
             return {"vision": self.vision, "pointing": self.pointing, "outline": self.outline, "voice": self.voice,
-                "brain": self.brain, "dissect": self.dissect, "research": self.research, "presentation": self.presentation, "image": self.image, "sight": self.sight, "fast": self.fast, "cells": self.cells, "quality": self.quality, "speculate": self.speculate, "reflex": self.reflex, "early_look_typed": self.early_look_typed, "answer_check": self.answer_check, "completion": self.completion, "sampling": self.sampling, "style": self.style, "track": self.track, "voicelink": self.voicelink, "admit": self.admit, "taught": self.taught, "lesson_check": self.lesson_check, "research_pacing": self.research_pacing, "claim_check": self.claim_check, "reference_search": self.reference_search, "outline_repair": self.outline_repair, "naming": self.naming, "seen": self.seen, "coach": self.coach, "closeup": self.closeup, "dust": self.dust, "embed": self.embed, "zeroshot": self.zeroshot, "outcome_lines": self.outcome_lines, "session_context": self.session_context, "row_provenance": self.row_provenance, "orb_every": self.orb_every, "library_looks": self.library_looks,
+                "brain": self.brain, "dissect": self.dissect, "research": self.research, "presentation": self.presentation, "image": self.image, "sight": self.sight, "fast": self.fast, "cells": self.cells, "quality": self.quality, "speculate": self.speculate, "reflex": self.reflex, "early_look_typed": self.early_look_typed, "answer_check": self.answer_check, "completion": self.completion, "sampling": self.sampling, "style": self.style, "track": self.track, "voicelink": self.voicelink, "talk": self.talk, "talk_key": self.talk_key, "heard_cue": self.heard_cue, "partner_acts": self.partner_acts, "partner_speaks": self.partner_speaks, "handoff_acts": self.handoff_acts, "look_after": self.look_after, "think": self.think, "look_hard": self.look_hard, "admit": self.admit, "taught": self.taught, "lesson_check": self.lesson_check, "research_pacing": self.research_pacing, "claim_check": self.claim_check, "reference_search": self.reference_search, "outline_repair": self.outline_repair, "naming": self.naming, "naming_model": self.naming_model, "seen": self.seen, "coach": self.coach, "closeup": self.closeup, "dust": self.dust, "embed": self.embed, "zeroshot": self.zeroshot, "outcome_lines": self.outcome_lines, "session_context": self.session_context, "row_provenance": self.row_provenance, "orb_every": self.orb_every, "library_looks": self.library_looks,
+                "watch": self.watch,
+                "guide": self.guide,
                 "outlineColor": self.outline_color, "menu": self.menu, "outline_check": self.outline_check, "researchCap": self.research_cap, "quieter": self.quieter, "userLeads": self.user_leads,
                 "level": self.level, "hintsFirst": self.hints_first, "compare": self.compare}
 

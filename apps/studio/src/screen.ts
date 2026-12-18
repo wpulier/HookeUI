@@ -14,6 +14,7 @@ import { sameStudyResource, studyResourceReference } from './workspace-study-res
 import { itemSpace } from './spaces';
 import { scientificPaint, type ScientificPaintObservation } from './scientific-presentation';
 import type { Space } from './spaces';
+import { base64Of, paintSize, paintSteps, type PaintPlan, type PaintText } from './window-paint';
 
 export type Rect4 = [number, number, number, number]; // x, y, width, height (workspace px)
 
@@ -70,7 +71,9 @@ function validScreenReportFailure(value: unknown): value is ScreenReportFailure 
 
 export interface ScreenItem {
   work?: StudioSurfaceLegacy['work'];
-  workspace?:{project:string;tab:string};
+  workspace?:{project:string;tab:string;tabTitle?:string};
+  drawn?: StudioSurfaceLegacy['drawn'];
+  members?: StudioSurfaceLegacy['members'];
   document?: {project:string;tab:string;placement:string;resource:{day:string;id:string;version:number|null;picture:number|null;outputId?:string};representation:string;state:string;focused:boolean};
   workReady?: boolean;
   id: string; // live | layer:<population> | outlines | magnifier | viewer | slidemap | card
@@ -139,7 +142,9 @@ export interface StudioSurfaceLegacy {
   step?: string | null; placement?: string; covers?: boolean; opacity?: number;
   style?: { opacity?: number; fillOpacity?: number; lineWidth?: number; colour?: string; color?: string;
     stroke?: string; fill?: boolean; emphasis?: { members: readonly string[]; rest: 'hide' | 'fade' } };
-  workspace?:{project:string;tab:string};
+  workspace?:{project:string;tab:string;tabTitle?:string;tabs?:readonly VerifierTab[]};
+  drawn?: readonly { id: string; kind: string }[]; // the outlines drawn on the live view now (the "outlines" item)
+  members?: { count: number; drawn: number }; // the population layer's members, and how many are drawn now
   document?: {project:string;tab:string;placement:string;resource:{day:string;id:string;version:number|null;picture:number|null;outputId?:string};representation:string;state:string;focused:boolean};
   workReady?: boolean;
   work?: { researcherId: string; resource: { day: string; id: string; version: number | null } };
@@ -194,7 +199,7 @@ export type StudioBiologicalSelection = { kind: 'outline'; outlineId: string; re
 export interface StudioSelection { presentations: readonly string[]; biological: readonly StudioBiologicalSelection[] }
 export interface WorkspaceSessionOptions {
   focusFallback?: () => HTMLElement | null;
-  onPresentation?: (id: string, root: HTMLElement, title: () => string, foreground: boolean) => void;
+  onPresentation?: (id: string, root: HTMLElement, title: () => string, foreground: boolean, fresh: boolean) => void;
   hiddenHost?: HTMLElement;
   connection: Connection; reporter: ScreenReporter; stage: HTMLElement; panels: PanelStack; interactionHost: HTMLElement;
   proposal: Readonly<Omit<WorkspaceHello, 'type' | 'requestId'>>;
@@ -219,7 +224,7 @@ function observedLegacy(value: StudioSurfaceLegacy): StudioSurfaceLegacy {
   // This closed projection deliberately has no native source, paint or ownership fields.
   const result: StudioSurfaceLegacy = { schema: 'studio-surface-v1', scope: 'dom-observation' };
   if (value.schema !== result.schema || value.scope !== result.scope) throw new Error('Invalid legacy observation scope');
-  const allowed = ['schema', 'scope', 'title', 'shows', 'source', 'beside', 'level', 'pictures', 'step', 'placement', 'covers', 'opacity', 'style', 'work', 'workReady', 'document', 'workspace'];
+  const allowed = ['schema', 'scope', 'title', 'shows', 'source', 'beside', 'level', 'pictures', 'step', 'placement', 'covers', 'opacity', 'style', 'work', 'workReady', 'document', 'workspace', 'drawn', 'members'];
   if (Object.keys(value).some((key) => !allowed.includes(key))) throw new Error('Unknown legacy observation field');
   for (const key of ['title', 'shows', 'source', 'beside', 'step', 'placement'] as const) {
     const field = value[key]; if (field === undefined) continue;
@@ -269,7 +274,27 @@ function observedLegacy(value: StudioSurfaceLegacy): StudioSurfaceLegacy {
     if (resource.version !== null && (!Number.isSafeInteger(resource.version) || resource.version < 0)) throw new Error('Invalid observed work version');
     result.work = structuredClone(work);
   }
-  if(value.workspace){if(Object.keys(value.workspace).sort().join(',')!=='project,tab')throw new Error('Invalid workspace context');boundedIdentity(value.workspace.project);boundedIdentity(value.workspace.tab);result.workspace={...value.workspace};}
+  if(value.drawn!==undefined){
+    if(!Array.isArray(value.drawn)||value.drawn.length>60)throw new Error('Invalid drawn outlines');
+    result.drawn=value.drawn.map(row=>{if(Object.keys(row).sort().join(',')!=='id,kind')throw new Error('Invalid drawn outline');boundedIdentity(row.id);boundedIdentity(row.kind);return {id:row.id,kind:row.kind};});
+  }
+  if(value.members!==undefined){
+    const m=value.members;
+    if(Object.keys(m).sort().join(',')!=='count,drawn'||![m.count,m.drawn].every(v=>Number.isSafeInteger(v)&&v>=0)||m.drawn>m.count)throw new Error('Invalid layer members');
+    result.members={count:m.count,drawn:m.drawn};
+  }
+  if(value.workspace){const keys=Object.keys(value.workspace).filter(k=>k!=='tabs').sort().join(',');if(keys!=='project,tab'&&keys!=='project,tab,tabTitle')throw new Error('Invalid workspace context');boundedIdentity(value.workspace.project);boundedIdentity(value.workspace.tab);
+    // The Tab in front's title (main.ts), at most 80 characters as a Tab title is (workspace_observation.py checks the same).
+    if(value.workspace.tabTitle!==undefined&&(typeof value.workspace.tabTitle!=='string'||!value.workspace.tabTitle||value.workspace.tabTitle.length>80))throw new Error('Invalid workspace context');
+    const tabs=value.workspace.tabs;
+    if(tabs!==undefined&&(!Array.isArray(tabs)||tabs.length>24||tabs.length&&tabs.filter(t=>t.front).length!==1||tabs.some(t=>Object.keys(t).some(k=>!['front','id','title','specimen','kind','holds'].includes(k))||!['front','id','title'].every(k=>k in t)||typeof t.front!=='boolean'||typeof t.title!=='string'||t.title.length>80
+      ||t.kind!==undefined&&!TAB_KINDS.has(t.kind)||t.holds!==undefined&&(!t.holds||typeof t.holds!=='object'||Object.entries(t.holds).some(([k,n])=>!HOLD_KINDS.has(k)||!Number.isSafeInteger(n)||(n as number)<0||(n as number)>999)))))throw new Error('Invalid workspace Tabs');
+    // A Tab's specimen (screen.ts VerifierSpecimen): its state, and its place only when floating.
+    if(tabs?.some(t=>t.specimen!==undefined&&(!t.specimen||!['fill','float','hidden'].includes(t.specimen.state)||Object.keys(t.specimen).some(k=>k!=='state'&&k!=='rect'&&k!=='minimized')
+      ||t.specimen.minimized!==undefined&&(t.specimen.minimized!==true||t.specimen.state!=='float')
+      ||t.specimen.rect!==undefined&&(t.specimen.state!=='float'||!Array.isArray(t.specimen.rect)||t.specimen.rect.length!==4||!t.specimen.rect.every(Number.isFinite)||t.specimen.rect[2]<0||t.specimen.rect[3]<0))))throw new Error('Invalid workspace specimen');
+    tabs?.forEach(t=>boundedIdentity(t.id));
+    result.workspace={...value.workspace,...(tabs?{tabs:tabs.map(t=>({...t,...(t.specimen?{specimen:structuredClone(t.specimen)}:{}),...(t.holds?{holds:{...t.holds}}:{})}))}:{})};}
   if(value.document){
     const d=value.document;
     if(Object.keys(d).some(k=>!['project','tab','placement','resource','representation','state','focused'].includes(k)))throw new Error('Unknown document observation');
@@ -279,6 +304,51 @@ function observedLegacy(value: StudioSurfaceLegacy): StudioSurfaceLegacy {
   }
   return result;
 }
+
+/** A Tab's specimen (the live view) as the report says it: filling the Tab behind its windows, floating as a window
+ * (its place in workspace px, when laid out), or hidden from the Tab. `minimized`: floating as an empty new Tab's
+ * minimized live feed, small in its corner, which goes away once something is placed there (workspace-views.ts pip). */
+export type VerifierSpecimen = { state: 'fill' | 'float' | 'hidden'; rect?: Rect4; minimized?: true };
+export type VerifierTab = { id: string; title: string; front: boolean; specimen?: VerifierSpecimen;
+  /** The Tab's kind (work, output, compare, reader) and what it holds, counted by item kind (workspace-model.ts). */
+  kind?: string; holds?: Partial<Record<string, number>> };
+/** The item kinds a Tab's `holds` may count (workspace-model.ts ITEM_KINDS; workspace_observation.ITEM_KINDS). */
+const HOLD_KINDS = new Set(['table', 'outlines', 'tracks', 'image', 'reference', 'document', 'graph', 'video', 'web-page', 'magnifier', 'note']);
+const TAB_KINDS = new Set(['work', 'output', 'compare', 'reader']);
+/** What Hands' verifier checks an intent's outcome against (the live-partner spec 4.2), kept within the bounds
+ * workspace_observation._legacy accepts: the Project's open Tabs in strip order (24, titles of 80, the one in front
+ * kept), the outlines drawn now (60), and the population layer's members (drawn never over count). */
+export function verifierLegacy(facts: { tabs?: readonly VerifierTab[]; drawn?: readonly { id: string; kind: string }[];
+  members?: { count: number; drawn: number } }): Pick<StudioSurfaceLegacy, 'drawn' | 'members'> & { tabs?: VerifierTab[] } {
+  const out: Pick<StudioSurfaceLegacy, 'drawn' | 'members'> & { tabs?: VerifierTab[] } = {};
+  if (facts.tabs) {
+    const front = facts.tabs.findIndex((t) => t.front);
+    const kept = facts.tabs.slice(0, 24);
+    if (front >= 24) kept[23] = facts.tabs[front];
+    const at = front < 0 ? -1 : Math.min(front, 23);
+    out.tabs = kept.map((t, i) => ({ id: t.id, title: t.title.slice(0, 80), front: i === at, ...(t.specimen ? { specimen: verifierSpecimen(t.specimen) } : {}),
+      ...(t.kind && TAB_KINDS.has(t.kind) ? { kind: t.kind } : {}), ...(t.holds ? { holds: verifierHolds(t.holds) } : {}) }));
+  }
+  if (facts.drawn) out.drawn = facts.drawn.slice(0, 60).map((d) => ({ id: d.id, kind: d.kind }));
+  if (facts.members) {
+    const count = Math.max(0, Math.trunc(facts.members.count)), drawn = Math.max(0, Math.min(count, Math.trunc(facts.members.drawn)));
+    out.members = { count, drawn };
+  }
+  return out;
+}
+/** A Tab's counts by kind within the bounds workspace_observation accepts: known kinds only, whole counts to 999. */
+function verifierHolds(holds: Partial<Record<string, number>>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [kind, n] of Object.entries(holds)) if (HOLD_KINDS.has(kind) && Number.isFinite(n) && (n ?? 0) > 0) out[kind] = Math.min(999, Math.trunc(n!));
+  return out;
+}
+/** A specimen fact within the bounds workspace_observation accepts: a place only when floating, whole px. */
+function verifierSpecimen(s: VerifierSpecimen): VerifierSpecimen {
+  const rect = s.state === 'float' && s.rect && s.rect.every(Number.isFinite) && s.rect[2] >= 0 && s.rect[3] >= 0 ? s.rect.map(Math.round) as Rect4 : undefined;
+  return { state: s.state, ...(rect ? { rect } : {}), ...(s.state === 'float' && s.minimized === true ? { minimized: true as const } : {}) };
+}
+/** The report's own closed check of a surface observation, for tests. */
+export const observeLegacyForTest = (value: StudioSurfaceLegacy): StudioSurfaceLegacy => observedLegacy(value);
 
 function legacyMeaning(legacy: StudioSurfaceLegacy): string {
   return JSON.stringify([legacy.shows ?? null, legacy.source ?? null, legacy.beside ?? null,
@@ -650,7 +720,7 @@ export class WorkspaceSession {
       const context = { ...ready.client, appRunId: ready.appRunId }, options = this.options;
       let windows: WorkspaceWindows | null = null, runtime: WorkspaceRuntime | null = null;
       try {
-        windows = new WorkspaceWindows({ background: requestId => [...this.retainedOpenOrigins.values()].some(origin=>origin.executionRequestId===requestId&&!origin.foreground), focusFallback: options.focusFallback, onPresentation: (id, root, title, foreground, requestId) => {
+        windows = new WorkspaceWindows({ background: requestId => [...this.retainedOpenOrigins.values()].some(origin=>origin.executionRequestId===requestId&&!origin.foreground), focusFallback: options.focusFallback, onPresentation: (id, root, title, foreground, requestId, op) => {
           const entry = [...this.retainedOpenOrigins].find(([, origin]) => origin.executionRequestId === requestId);
           const origin = entry?.[1];
           if (origin) {
@@ -661,7 +731,8 @@ export class WorkspaceSession {
             root.dataset.workspaceHidden = String(document.body.dataset.workspaceProject !== origin.project || document.body.dataset.activeWorkspaceView !== origin.tab);
             this.retainedOpenOrigins.delete(entry![0]);
           }
-          options.onPresentation?.(id, root, title, foreground && root.dataset.workspaceHidden !== 'true');
+          // Only a fresh foreground result can reveal the stage. Restoring a Project must leave its page alone.
+          options.onPresentation?.(id, root, title, foreground && root.dataset.workspaceHidden !== 'true', !origin && op === 'open');
         }, host: options.stage, hiddenHost: options.hiddenHost, panels: options.panels, context, facts: options.windowFacts,
           openCapture: (target, parent) => this.openResearchCapture(target, parent),
           retryLive: (id) => runtime?.retryLive(id),
@@ -788,6 +859,16 @@ export class WorkspaceSession {
     this.sharingState(code);
   }
   stopWorkspaceSharing(): void { this.releaseTab('share-required'); }
+  /** The granted tab share's newest frame, at most `maxSide` px (the one-brain voice's window snapshot): copied in the
+   * asking task, drawn and encoded off it; null without a live share, so the caller captures the window instead. */
+  async shareSnapshot(maxSide = 1280, quality = 0.8): Promise<{ jpeg: string; w: number; h: number } | null> {
+    const tab = this.tab;
+    if (!tab || this.disposed || !this.pair || tab.track.readyState !== 'live' || !tab.track.enabled || tab.track.muted
+      || tab.video.srcObject !== tab.stream || tab.video.readyState < 2 || !tab.video.videoWidth || !tab.video.videoHeight) return null;
+    const bitmap = await createImageBitmap(tab.video).catch(() => null);
+    if (!bitmap) return null;
+    try { return await encodePicture(bitmap, maxSide, quality); } catch { return null; } finally { bitmap.close(); }
+  }
   /** Must be called directly by the user's share click, before transient activation ends. */
   async shareWorkspaceTab(): Promise<void> {
     this.releaseTab('share-required');
@@ -1058,6 +1139,10 @@ export class WorkspaceSession {
   frontPresentation(saved: import('./workspace-study-restoration').StudyRetainedView): boolean {
     return this.pair?.windows.frontPresentation(saved) ?? false;
   }
+  /** Arrange's tile for a native window by its id (WorkspaceWindows.placeWindow); true when there is nothing more to do. */
+  placeWindow(id: string, rect: readonly number[]): boolean {
+    return this.pair?.windows.placeWindow(id, rect) ?? true;
+  }
   openRetainedResource(saved: import('./workspace-study-restoration').StudyRetainedView, foreground = true): Promise<void> {
     if (this.disposed || !this.pair) return Promise.reject(new Error('Reconnect before reopening retained evidence.'));
     const existing = this.pair.windows.retainedViews().find(view => { const ref=studyResourceReference(view.resource); return this.pair?.windows.root(view.id).dataset.workspaceView === document.body.dataset.activeWorkspaceView && ref && sameStudyResource(ref,saved.resource) && (!saved.placementId || this.pair?.windows.root(view.id).dataset.placementId===saved.placementId); });
@@ -1128,46 +1213,291 @@ export class WorkspaceSession {
   dispose(): void { if (this.disposed) return; this.disposed = true; this.retire(); }
 }
 
-/** A picture of the workspace as composed now: the live view and every open panel's own pictures at
- * their places, each other panel as its outline and title. JPEG, base64 (look_at_screen). */
-export function composeScreen(root: HTMLElement = document.body, quality = 0.7): string {
-  const w = innerWidth;
-  const h = innerHeight;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return '';
-  ctx.fillStyle = getComputedStyle(document.body).backgroundColor || '#111';
-  ctx.fillRect(0, 0, w, h);
-  const visible = (el: Element) => {
-    const r = el.getBoundingClientRect();
+/** The windows and panels captureWindow draws: each is a frame of its own, filled with its background, with its
+ * pictures inside it and its title on its bar. */
+export const SCREEN_FRAMES = '[data-screen-title], section.workspace-window, #study-artifacts > [data-placement-id], #workspace-tabs-strip, #session-rail';
+const SCREEN_TEXT_MS = 70; // text (titles, Tab names, table rows) stops being read past this much work
+/** captureWindow's own work in any one task stays about this short (ms), so the live view keeps every frame. */
+export const SLICE_MS = 6;
+
+type Box = { left: number; top: number; width: number; height: number };
+interface ScreenNode { el: Element; rect: Box }
+type ScreenText = PaintText;
+/** What captureWindow draws, gathered from the page (screenLayout): frames in paint order, pictures with the frame
+ * they are in, and text lines at their places. Plain data, so it is tested without a browser. */
+export interface ScreenLayout {
+  frames: (ScreenNode & { title: string; background: string; z: number })[];
+  pictures: (ScreenNode & { frame: number | null; opacity: number })[];
+  text: ScreenText[];
+}
+
+const shown = (el: Element, view: [number, number]): Box | null => {
+  const r = el.getBoundingClientRect();
+  if (r.width <= 4 || r.height <= 4 || r.right <= 0 || r.bottom <= 0 || r.left >= view[0] || r.top >= view[1]) return null;
+  if ((el as HTMLElement).closest?.('[hidden], [data-workspace-hidden="true"]')) return null;
+  const style = getComputedStyle(el);
+  if (style.visibility === 'hidden' || style.display === 'none' || Number(style.opacity) === 0) return null;
+  return { left: r.left, top: r.top, width: r.width, height: r.height };
+};
+const words = (value: string | null | undefined, max = 120) => (value ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
+
+/** A frame's title: a window's own title bar, else its heading, else what it is called. */
+export function frameTitle(el: Element): string {
+  const own = el.querySelector('.workspace-window-title, [id$="-title"], h1, h2, h3, header');
+  const title = words(own?.textContent, 80);
+  const name = (el as HTMLElement).dataset?.screenTitle ?? el.getAttribute('aria-label') ?? '';
+  return title && name && title !== name ? `${name}: ${title}` : title || words(name, 80);
+}
+
+/** The windows and panels shown, in paint order: by z-index, then page order (a later sibling covers an earlier one). */
+function layoutFrames(root: ParentNode, view: [number, number]): ScreenLayout['frames'] {
+  const frames: ScreenLayout['frames'] = [];
+  for (const el of Array.from(root.querySelectorAll(SCREEN_FRAMES))) {
+    const rect = shown(el, view);
+    if (!rect) continue;
     const style = getComputedStyle(el);
-    return r.width > 4 && r.height > 4 && style.visibility !== 'hidden' && style.display !== 'none' && !(el as HTMLElement).closest('[hidden]');
-  };
+    frames.push({ el, rect, title: frameTitle(el), background: style.backgroundColor, z: Number(style.zIndex) || 0 });
+  }
+  return frames.map((f, i) => ({ f, i })).sort((a, b) => a.f.z - b.f.z || a.i - b.i).map(x => x.f);
+}
+
+/** The pictures shown (canvas, img, video) with the frame each is in; never the voice's own marks. */
+function layoutPictures(root: ParentNode, view: [number, number], frames: ScreenLayout['frames']): ScreenLayout['pictures'] {
+  const pictures: ScreenLayout['pictures'] = [];
   for (const el of Array.from(root.querySelectorAll('canvas, img, video'))) {
-    if (!visible(el)) continue;
-    const r = el.getBoundingClientRect();
-    try {
-      ctx.globalAlpha = Number(getComputedStyle(el).opacity || 1);
-      ctx.drawImage(el as CanvasImageSource, r.left, r.top, r.width, r.height);
-    } catch {
-      // a picture from elsewhere that cannot be read back: its place is drawn instead
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = '#888';
-      ctx.strokeRect(r.left, r.top, r.width, r.height);
+    if ((el as HTMLElement).closest?.('#voice-marks')) continue;
+    const rect = shown(el, view);
+    if (!rect) continue;
+    const holder = (el as HTMLElement).closest?.(SCREEN_FRAMES);
+    const at = holder ? frames.findIndex(f => f.el === holder) : -1;
+    pictures.push({ el, rect, frame: at < 0 ? null : at, opacity: Number(getComputedStyle(el).opacity || 1) });
+  }
+  return pictures;
+}
+
+/** The text that says what is shown, one element read at a time (null when it had nothing), so a reader can stop or
+ * pause between any two: the frames' titles, the Tab names (the one in front selected), the table rows in view cell
+ * by cell (60 rows, 12 cells at most) and headings. */
+function* layoutText(root: ParentNode, view: [number, number], frames: ScreenLayout['frames']): Generator<ScreenText | null, void> {
+  for (const f of frames) if (f.title) yield { text: f.title, rect: { left: f.rect.left, top: f.rect.top, width: f.rect.width, height: 20 }, kind: 'title' };
+  for (const tab of Array.from(root.querySelectorAll('.workspace-tab-label'))) {
+    const rect = shown(tab, view);
+    yield rect ? { text: words(tab.textContent, 40), rect, kind: 'tab', selected: !!tab.closest('[aria-selected="true"]') } : null;
+  }
+  let rows = 0;
+  for (const table of Array.from(root.querySelectorAll('table'))) {
+    if (rows >= 60) break;
+    if (!shown(table, view)) { yield null; continue; }
+    for (const row of Array.from((table as HTMLTableElement).rows ?? [])) {
+      if (rows >= 60) break;
+      const rect = shown(row, view);
+      if (!rect) { yield null; continue; }
+      rows++;
+      for (const cell of Array.from(row.cells ?? []).slice(0, 12)) {
+        const box = shown(cell, view), value = words(cell.textContent, 40);
+        yield box && value ? { text: value, rect: box, kind: cell.tagName === 'TH' ? 'header' : 'cell' } : null;
+      }
     }
   }
-  ctx.globalAlpha = 1;
-  ctx.font = '13px system-ui, sans-serif';
-  for (const el of Array.from(root.querySelectorAll('[data-screen-title]'))) {
-    if (!visible(el)) continue;
-    const r = el.getBoundingClientRect();
-    ctx.strokeStyle = '#cfd6e6';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(r.left + 0.5, r.top + 0.5, r.width - 1, r.height - 1);
-    ctx.fillStyle = '#cfd6e6';
-    ctx.fillText((el as HTMLElement).dataset.screenTitle ?? '', r.left + 6, r.top + 16);
+  let headings = 0;
+  for (const heading of Array.from(root.querySelectorAll('h1, h2, h3, .mm-row-title'))) {
+    if (headings++ > 200) break;
+    if (heading.closest('table')) continue;
+    const rect = shown(heading, view), value = words(heading.textContent, 80);
+    yield rect && value ? { text: value, rect, kind: heading.classList.contains('mm-row-title') ? 'row' : 'heading' } : null;
   }
-  return canvas.toDataURL('image/jpeg', quality).split(',', 2)[1] ?? '';
+}
+
+/** Kept unless it says again what is already written there (a heading that is also a frame's title). */
+function addText(text: ScreenText[], item: ScreenText): void {
+  if (text.length >= 400) return;
+  if ((item.kind === 'heading' || item.kind === 'row') && text.some(t => t.text === item.text && Math.abs(t.rect.top - item.rect.top) < 24)) return;
+  text.push(item);
+}
+
+/** The page as captureWindow draws it, in the viewport `view` (CSS px), at once (tests and tools). */
+export function screenLayout(root: ParentNode, view: [number, number], budgetMs = SCREEN_TEXT_MS, now: () => number = () => performance.now()): ScreenLayout {
+  const started = now();
+  const frames = layoutFrames(root, view);
+  const pictures = layoutPictures(root, view, frames);
+  const text: ScreenText[] = [];
+  for (const item of layoutText(root, view, frames)) {
+    if (item) addText(text, item);
+    if (now() - started > budgetMs) break;
+  }
+  return { frames, pictures, text };
+}
+
+export type WindowPicture = { jpeg: string; w: number; h: number };
+type Surface = { width: number; height: number; context: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null };
+/** What a capture copies pictures and paints with: the browser's own (browserCapture), or a test's. */
+export interface CaptureEnv {
+  /** The picture as it is now; null when it cannot be read back (another origin's, not loaded). Called in the task
+   * the capture starts in, so the picture is the one on screen then. */
+  grab(el: Element): Promise<ImageBitmap | null>;
+  background(): string;
+  /** Paint and encode the plan (the bitmaps are the painter's to close): a worker's, else here in short steps. */
+  paint(plan: PaintPlan, quality: number, pause: () => Promise<void>, now: () => number): Promise<WindowPicture>;
+}
+
+const sameOrigin = (src: string) => {
+  try { const url = new URL(src, location.href); return url.protocol === 'blob:' || url.protocol === 'data:' || url.origin === location.origin; }
+  catch { return false; }
+};
+
+/** Paint and encode on this thread, a step at a time (no step over SLICE_MS), then encode in a task of its own: for a
+ * browser whose workers have no canvas. */
+export async function paintInSteps(plan: PaintPlan, quality: number, pause: () => Promise<void>, now: () => number, io: {
+  surface(width: number, height: number): Surface; encode(surface: Surface, quality: number): Promise<Blob>; base64(blob: Blob): Promise<string> }): Promise<WindowPicture> {
+  const [w, h] = paintSize(plan);
+  const surface = io.surface(w, h);
+  try {
+    if (!surface.context) return { jpeg: '', w: 0, h: 0 };
+    let sliceAt = now();
+    for (const step of paintSteps(surface.context, plan)) {
+      void step;
+      if (now() - sliceAt >= SLICE_MS) { await pause(); sliceAt = now(); }
+    }
+    await pause();
+    const jpeg = await io.base64(await io.encode(surface, quality));
+    return { jpeg, w: surface.width, h: surface.height };
+  } finally {
+    for (const p of plan.pictures) p.bitmap?.close();
+  }
+}
+
+const browserIO = {
+  surface: (width: number, height: number): Surface => {
+    if (typeof OffscreenCanvas === 'function') {
+      const canvas = new OffscreenCanvas(width, height);
+      return Object.assign(canvas, { context: canvas.getContext('2d') });
+    }
+    const canvas = Object.assign(document.createElement('canvas'), { width, height });
+    return Object.assign(canvas, { context: canvas.getContext('2d') });
+  },
+  encode: (surface: Surface, quality: number): Promise<Blob> => 'convertToBlob' in surface
+    ? (surface as unknown as OffscreenCanvas).convertToBlob({ type: 'image/jpeg', quality })
+    : new Promise((resolve, reject) => (surface as unknown as HTMLCanvasElement).toBlob((blob) => blob ? resolve(blob) : reject(new Error('encode failed')), 'image/jpeg', quality)),
+  base64: base64Of,
+};
+
+/** The capture worker (capture-worker.ts), made on first use; null once it has shown it cannot paint here. */
+type Painter = { worker: Worker; jobs: Map<number, { resolve: (picture: WindowPicture) => void; reject: (error: Error) => void }>; next: number };
+let painter: Painter | null = null;
+let painterBroken = typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function';
+function paintWorker() {
+  if (painterBroken) return null;
+  if (painter) return painter;
+  try {
+    const worker = new Worker(new URL('./capture-worker.ts', import.meta.url), { type: 'module' });
+    const made: Painter = { worker, jobs: new Map(), next: 0 };
+    worker.onmessage = (event: MessageEvent<{ id: number; jpeg?: string; w?: number; h?: number; error?: string }>) => {
+      const job = made.jobs.get(event.data.id);
+      made.jobs.delete(event.data.id);
+      if (!job) return;
+      if (event.data.error !== undefined) {
+        painterBroken = true; painter = null; worker.terminate(); // its canvas cannot paint here: paint on this thread from now on
+        job.reject(new Error(event.data.error));
+      } else job.resolve({ jpeg: event.data.jpeg ?? '', w: event.data.w ?? 0, h: event.data.h ?? 0 });
+    };
+    worker.onerror = () => {
+      painterBroken = true; painter = null; worker.terminate();
+      for (const job of made.jobs.values()) job.reject(new Error('the capture worker stopped'));
+      made.jobs.clear();
+    };
+    painter = made;
+    return made;
+  } catch {
+    painterBroken = true;
+    return null;
+  }
+}
+
+/** The browser's: pictures copied with createImageBitmap in the asking task, painted and encoded in the capture worker
+ * (the bitmaps moved to it, not copied), else on this thread in short steps. */
+export const browserCapture: CaptureEnv = {
+  grab: async (el) => {
+    if (el instanceof HTMLImageElement && (!el.complete || !el.naturalWidth || !sameOrigin(el.currentSrc || el.src))) return null;
+    if (el instanceof HTMLVideoElement && el.readyState < 2) return null;
+    if (el instanceof HTMLCanvasElement && (!el.width || !el.height)) return null;
+    try { return await createImageBitmap(el as ImageBitmapSource); } catch { return null; }
+  },
+  background: () => getComputedStyle(document.body).backgroundColor || '#111',
+  paint: (plan, quality, pause, now) => {
+    const worker = paintWorker();
+    if (!worker) return paintInSteps(plan, quality, pause, now, browserIO);
+    return new Promise<WindowPicture>((resolve, reject) => {
+      const id = ++worker.next;
+      const timer = setTimeout(() => { if (worker.jobs.delete(id)) reject(new Error('the capture took too long')); }, 3_000);
+      worker.jobs.set(id, { resolve: (p) => { clearTimeout(timer); resolve(p); }, reject: (e) => { clearTimeout(timer); reject(e); } });
+      const bitmaps = plan.pictures.map(p => p.bitmap).filter((b): b is ImageBitmap => !!b);
+      worker.worker.postMessage({ id, plan, quality }, bitmaps);
+    });
+  },
+};
+
+/** The next task (a message to ourselves): the browser may paint a frame before it. */
+export function nextTask(): Promise<void> {
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => { channel.port1.close(); resolve(); };
+    channel.port2.postMessage(null);
+  });
+}
+
+/** A picture (a shared tab's frame) at most `maxSide` px, JPEG, base64: painted and encoded off the asking task. */
+export async function encodePicture(source: ImageBitmap, maxSide: number, quality: number, env: CaptureEnv = browserCapture): Promise<WindowPicture | null> {
+  const box = { left: 0, top: 0, width: source.width, height: source.height };
+  const plan: PaintPlan = { view: [source.width, source.height], scale: Math.min(1, maxSide / Math.max(source.width, source.height, 1)),
+    background: '#000', pictures: [{ bitmap: source, rect: box, frame: null, opacity: 1 }], frames: [], text: [] };
+  const picture = await env.paint(plan, quality, nextTask, () => performance.now());
+  return picture.jpeg ? picture : null;
+}
+
+/** A picture of the window as it is now, for a model to read, without holding up the live view (review 2026-10-29):
+ * the pictures are copied in the task that asks (so they are the ones on screen at the key press), then the text is
+ * read, the picture drawn and encoded in later tasks, none with more than about SLICE_MS of this work. The live view
+ * and every picture are at their places, each window and panel filled, outlined and titled, and the text that says
+ * what they are (Tab names, table rows in view, headings) written where it is. At most `maxSide` px; JPEG, base64.
+ * `longestTaskMs` is the longest single task of its own work (the frame-timing probe's number). */
+export async function captureWindow(root: HTMLElement = document.body, options: { quality?: number; maxSide?: number; view?: [number, number];
+  now?: () => number; yieldTask?: () => Promise<void>; env?: CaptureEnv } = {}): Promise<WindowPicture & { longestTaskMs: number; totalMs: number }> {
+  const { quality = 0.7, maxSide = 1280, env = browserCapture, yieldTask = nextTask } = options;
+  const now = options.now ?? (() => performance.now());
+  const view = options.view ?? [innerWidth, innerHeight];
+  const started = now();
+  let sliceAt = started, longest = 0;
+  const pause = async () => { longest = Math.max(longest, now() - sliceAt); await yieldTask(); sliceAt = now(); };
+  const wait = async <T>(work: Promise<T>): Promise<T> => { longest = Math.max(longest, now() - sliceAt); const value = await work; sliceAt = now(); return value; };
+  // In the asking task: where the windows are, and their pictures as they are now.
+  const frames = layoutFrames(root, view);
+  const pictures = layoutPictures(root, view, frames);
+  const grabs = pictures.map((p) => env.grab(p.el).catch(() => null));
+  const background = env.background();
+  let painted = false;
+  try {
+    await pause();
+    // The text, a slice at a time, stopping after SCREEN_TEXT_MS of reading in all.
+    const text: ScreenText[] = [];
+    let read = 0, sliceStart = now();
+    for (const item of layoutText(root, view, frames)) {
+      if (item) addText(text, item);
+      if (now() - sliceStart < SLICE_MS) continue;
+      read += now() - sliceStart;
+      if (read > SCREEN_TEXT_MS) break;
+      await pause();
+      sliceStart = now();
+    }
+    await pause(); // the last of the reading, and the painting, are tasks of their own
+    const bitmaps = await wait(Promise.all(grabs));
+    const plan: PaintPlan = { view, scale: Math.min(1, maxSide / Math.max(view[0], view[1], 1)), background,
+      pictures: pictures.map((p, i) => ({ bitmap: bitmaps[i], rect: p.rect, frame: p.frame, opacity: p.opacity })),
+      frames: frames.map(f => ({ rect: f.rect, background: f.background })), text };
+    painted = true; // the painter closes the bitmaps from here
+    const picture = await wait(env.paint(plan, quality, pause, now));
+    longest = Math.max(longest, now() - sliceAt);
+    return { ...picture, longestTaskMs: Math.round(longest * 10) / 10, totalMs: Math.round(now() - started) };
+  } finally {
+    if (!painted) for (const bitmap of await Promise.all(grabs)) bitmap?.close();
+  }
 }

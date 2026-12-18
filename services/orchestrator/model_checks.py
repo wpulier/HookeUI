@@ -59,7 +59,7 @@ STOMA_BOX = (825.0, 350.0, 885.0, 430.0)
 DISC = (695.0, 360.0, 395.0)
 PRIORITY = "research"  # the GPU workers' lowest class: served only when nothing of the app's own waits
 CLOUD_PROBES = ("vision", "text", "image", "video", "voice", "webrtc", "fal")
-VIDEO_USD = 0.40  # Veo 3.1 Fast's shortest clip (4 s at budget.PRICES' $0.10 a second): not run unless asked
+VIDEO_USD = 0.40  # Gemini Omni 1.1 Flash's shortest clip asked (4 s at budget.PRICES' $0.10 a second): not run unless asked
 # How long one probe may take, its model's load included: micro-sam loaded cold in 120 s under load on 2026-10-11 and
 # SAM 3.1 on this Mac loads 3.5 GB; a cloud call answers in seconds; a video in minutes.
 TIMEOUT_S = {"local": 600.0, "cloud": 120.0, "video": 420.0, "voice": 60.0}
@@ -104,6 +104,8 @@ METHOD_PROBES = {
     # The pointing reflex's model (brain/loop.py Brain.reflex): "lean" is the fast model's default, the others named.
     ("reflex", "lean"): ("vision", "gemini-3.8-flash"), ("reflex", "lean-3.5-flash"): ("vision", "gemini-3.5-flash"),
     ("reflex", "lean-lite"): ("vision", "gemini-3.5-flash-lite"),
+    # Guiding the user's hands (guide.py): the named model judging each line, asked as Agent.vision asks it, text only.
+    ("guide", "gemini-3.5-flash"): ("vision", "gemini-3.5-flash"), ("guide", "gemini-3.8-flash"): ("vision", "gemini-3.8-flash"),
     # Photo search: both run the grounded lookup and its pixel check (research_worker.retrieval: LOOKUP_MODEL); Commons'
     # catalogue beside it is a web service with no model of its own.
     ("reference_search", "web"): ("text", "gemini:gemini-3.8-flash"),
@@ -115,10 +117,11 @@ METHOD_PROBES = {
 }
 # What runs each model fixed in the code (contract/capabilities.json roles "fixed:..."; their fallbacks).
 FIXED_PROBES = {
-    "fixed:video": ("video", "veo"), "fixed:lesson-check": ("text", "gemini"), "fixed:lesson-writer": ("text", "anthropic"),
+    "fixed:video": ("video", "gemini-omni"), "fixed:lesson-check": ("text", "gemini"), "fixed:lesson-writer": ("text", "anthropic"),
     "fixed:lesson-writer:fallback": ("text", "openai"), "fixed:editor": ("text", "openai"),
     "fixed:find-all": ("fal", "sam3.1-all"), "fixed:group-names": ("zeroshot", "medsiglip"),
     "fixed:link": ("link", "trackastra"), "fixed:retrieval": ("text", "gemini"),
+    "fixed:voice-words": ("transcribe", "openai"),
 }
 # The catalog model whose pinned files each local model and implementation needs: looked for as readiness does (the
 # models folder, or an old cache at the pinned revision), so a check never starts a download of gigabytes unless asked
@@ -181,14 +184,16 @@ def _build() -> list[Entry]:
                                  WEIGHTS.get(impl.id) or next((WEIGHTS[s] for s in impl.steps if s in WEIGHTS), ""),
                                  chosen))
                 continue
-            if option.id in VISION and rid in ("vision", "sight", "fast"):
+            if option.id in VISION and rid in ("vision", "sight", "fast", "look_hard"):
                 probe = ("vision", option.id)  # Agent.vision(option): the same provider spec in each of the three
             elif rid == "zeroshot":
                 probe = ("zeroshot", "medsiglip")
             elif rid == "voice":
                 probe = ("voice", option.id)
-            elif rid in ("research", "presentation"):
-                probe = ("text", _provider(option.id) + ":" + option.id)
+            elif rid in ("research", "presentation", "think"):
+                # An OpenAI option's own spec when it has one (gpt-6.1-sol-ultrafast is gpt-6.1-sol on another tier,
+                # never a model of that name), else the model named by the option's id.
+                probe = ("text", option.spec if option.spec.startswith("openai:") else _provider(option.id) + ":" + option.id)
             elif rid == "image":
                 probe = ("image", option.id)
             elif chosen in METHOD_PROBES:
@@ -455,10 +460,18 @@ class Checker:
         self.cost = 0.0
         self.voice_connect = None  # GPT-Live's connection (openai_live `connect`): the SDK's unless a test gives one
         self.voice_speech: bytes | None = None  # the spoken request's PCM (a test's); else `speak(SPOKEN)`
+        self.voice_picture: bytes | None = None  # the one-brain voice's check: a picture it is shown (none: words only)
         self.voice_prompt: str | None = None  # the app's voice prompt (the bench gives route.voice_prompt(app.brain))
 
     async def run(self, chosen: list[Entry]) -> list[dict]:
-        """Each entry's state, its probe run once for every entry that shares it; in the list's order."""
+        """Each entry's state, its probe run once for every entry that shares it; in the list's order. Its calls are
+        the check's own record, never real use of the model (observed.py "use")."""
+        from . import observed
+
+        with observed.not_use():
+            return await self._run(chosen)
+
+    async def _run(self, chosen: list[Entry]) -> list[dict]:
         groups: dict[tuple, list[Entry]] = {}
         for entry in chosen:
             groups.setdefault(entry.probe, []).append(entry)
@@ -736,7 +749,8 @@ class Checker:
         return _answered(result.data, getattr(result, "error", None), model, getattr(result, "usage", {}) or {})
 
     async def _text(self, what: str) -> dict:
-        provider, _, model = what.partition(":")
+        provider, _, rest = what.partition(":")
+        model = rest.partition("@")[0]
         if provider == "anthropic":
             return await _anthropic(model, self.environ)
         if provider == "gemini":
@@ -746,7 +760,8 @@ class Checker:
         else:
             from .vision import make_vision
 
-            result = await make_vision(f"openai:{model}@low").ask([], TEXT_PROMPT, max_output_tokens=200)
+            result = await make_vision(what if "@" in rest else f"openai:{model}@low").ask([], TEXT_PROMPT,
+                                                                                           max_output_tokens=200)
         return _answered(result.data, getattr(result, "error", None), model, getattr(result, "usage", {}) or {})
 
     async def _image(self, model: str) -> dict:
@@ -775,25 +790,38 @@ class Checker:
         return {"detail": f"{made} picture made", "costUsd": round((20 * price.get("text_in", 5) + 1120 * price.get("image_out", 30)) / 1e6, 4)}
 
     async def _video(self, model: str) -> dict:
-        from research_worker.researcher import VIDEO_MODEL
-
+        """The video model as researchers ask it (research_worker/video.py: Gemini Omni 1.1 Flash), its shortest clip."""
         from google import genai
-        from google.genai import types
 
-        client = genai.Client()
-        operation = await client.aio.models.generate_videos(model=VIDEO_MODEL, prompt="A green leaf cell, still.",
-                                                            config=types.GenerateVideosConfig(duration_seconds=4))
-        for _ in range(60):
-            if operation.done:
-                break
-            await asyncio.sleep(5)
-            operation = await client.aio.operations.get(operation)
-        if not operation.done:
-            raise RuntimeError("no video after 5 minutes")
-        videos = getattr(operation.response, "generated_videos", None) or []
-        if not videos:
+        from research_worker import video
+
+        data = await video.make(genai.Client(), "A green leaf cell, still.", None, video.SECONDS[0])
+        if not data:
             raise RuntimeError("it answered with no video")
-        return {"detail": "a 4 s video made", "costUsd": VIDEO_USD}
+        return {"detail": f"a {video.SECONDS[0]} s video made", "costUsd": VIDEO_USD}
+
+    async def _transcribe(self, provider: str) -> dict:
+        """The one-brain voice's transcription model writes down a spoken request (macOS `say`, as the voice check)."""
+        import io
+        import wave
+
+        from openai import AsyncOpenAI
+
+        from .voice.openai_realtime import TRANSCRIBE_MODEL
+
+        pcm = self.voice_speech if self.voice_speech is not None else await asyncio.to_thread(speak, SPOKEN)
+        wav = io.BytesIO()
+        with wave.open(wav, "wb") as out:
+            out.setnchannels(1)
+            out.setsampwidth(2)
+            out.setframerate(VOICE_RATE)
+            out.writeframes(pcm)
+        client = AsyncOpenAI(max_retries=0)
+        said = await client.audio.transcriptions.create(model=TRANSCRIBE_MODEL, file=("said.wav", wav.getvalue()))
+        text = str(getattr(said, "text", "") or "")
+        if "stoma" not in text.lower():
+            raise RuntimeError(f"it wrote {text[:80]!r} for {SPOKEN!r}")
+        return {"detail": f"wrote {text[:60]!r}"}
 
     async def _voice(self, model: str) -> dict:
         """GPT-Live hears a spoken request (the words synthesized as bench/gpt_live_spike.py does: macOS `say`, 16 kHz)
@@ -802,7 +830,15 @@ class Checker:
         delegate: the first cloud check, 2026-10-11 08:31, waited 30 s for one; GPT-Live takes no typed user turns."""
         from .voice.base import ToolSpec, VoiceConfig
         from .voice.openai_live import OpenAILiveSession
+        from .voice import openai_realtime
 
+        if model in (openai_realtime.MODEL, "gpt-realtime-2.1-mini"):
+            # The one-brain voice: a session over the WebSocket that takes a picture and words, calls a tool, reads its
+            # output and answers aloud (its WebRTC call needs a browser; the bench's journeys check that).
+            found = await openai_realtime.probe(model, image=self.voice_picture, open_sideband=self.voice_connect)
+            return {"detail": f"called {found['call']['name']} and answered aloud, first audio "
+                              f"{found['firstAudioMs'][-1] if found['firstAudioMs'] else '?'} ms after asking",
+                    "ms": found["firstAudioMs"][-1] if found["firstAudioMs"] else None, "costUsd": found["usd"]}
         pcm = self.voice_speech if self.voice_speech is not None else await asyncio.to_thread(speak, SPOKEN)
         delegated = asyncio.get_running_loop().create_future()
 
@@ -813,8 +849,11 @@ class Checker:
 
         tool = ToolSpec("ask_app", "Hand the user's request to the app, which sees the microscope and acts.",
                         {"type": "object", "properties": {"question": {"type": "string"}}}, handler)
-        session = OpenAILiveSession(VoiceConfig(model=model, system_prompt=self.voice_prompt or voice_prompt(),
-                                                tools=[tool], input_rate=VOICE_RATE), connect=self.voice_connect)
+        from .voice.google_interactions import GOOGLE_MODELS, GoogleSession
+        config = VoiceConfig(model=model, system_prompt=self.voice_prompt or voice_prompt(),
+                             tools=[tool], input_rate=VOICE_RATE)
+        session = (GoogleSession(config) if model in GOOGLE_MODELS else
+                   OpenAILiveSession(config, connect=self.voice_connect))
         t0 = time.perf_counter()
         await session.start()
         try:
@@ -831,14 +870,14 @@ class Checker:
             try:
                 at = await asyncio.wait_for(delegated, 20.0)
             except asyncio.TimeoutError:
-                raise RuntimeError("GPT-Live did not hand the spoken request to the app within 20 s of the words") from None
+                raise RuntimeError("The voice did not hand the spoken request to the app within 20 s of the words") from None
         finally:
             await session.close()
         after = at - (spoken_end or at)
         # No list price for GPT-Live here (budget.PRICES): estimated from the session's length at gpt-realtime's about
         # $0.06 a minute of audio (an estimate, said as one).
         return {"detail": f"handed over {after:.1f} s after the words ended", "ms": round(after * 1000),
-                "costUsd": round((time.perf_counter() - t0) / 60 * 0.06, 4)}
+                "costUsd": round((time.perf_counter() - t0) / 60 * (0.105 if model in GOOGLE_MODELS else 0.05), 4)}
 
 
 SPOKEN = "Please outline the stoma on the slide."

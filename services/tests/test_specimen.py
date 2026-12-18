@@ -20,15 +20,15 @@ def test_a_presentation_or_a_walkthrough_is_an_explicit_lesson_request():
     assert explicit_refusal(said, "standard", "lesson", "make a little presentation") is None
     assert explicit_refusal("can you walk me through it", "standard", "lesson", "walk me through it") is None
     assert explicit_refusal("tell me about it", "standard", "lesson")  # no quote: not asked for
-    for words in (said, "can you walk me through it"):  # the keyword rule saw these too
-        assert explicit_refusal(words, "standard", "lesson", mode="keywords") is None
+    for words in (said, "can you walk me through it"):  # the keyword rule is gone: the quote decides, never a word
+        assert explicit_refusal(words, "standard", "lesson", mode="keywords")
 
 
 def test_the_request_counts_from_the_last_half_minute_of_speech():
     conversation = day_conversation()
-    conversation.add("user", "voice", "I want a magnification of both, snapshot them and make a little presentation")
-    old = conversation.add("user", "voice", "make me a quiz")
-    old.at = time.time() - 120  # too long ago
+    conversation.was_heard("make me a quiz")
+    conversation.heard[-1] = (time.time() - 120, "make me a quiz")
+    conversation.was_heard("I want a magnification of both, snapshot them and make a little presentation")
     services = Services(hub=None, agent=SimpleNamespace(conversation=conversation))
     said = recent_request(services, ToolContext("voice", 1, 7, "and open a researcher to do it"))
     assert "presentation" in said and "quiz" not in said

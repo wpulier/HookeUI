@@ -80,6 +80,7 @@ def _copy_history(value, saved):
 
 class PreparedArray:
     def __init__(self, store, project, session, revision, original, reference, *, provenance=None):
+        store = store.for_session(session, write=False)
         self._provenance = None if provenance is None else _json(provenance)
         store.array_source(project, session, revision, original)
         record = arrays._manifest(store, project, reference)
@@ -109,6 +110,7 @@ class PreparedArray:
 
 class ProjectCopy:
     def __init__(self, store, saved, prepared):
+        store = store.for_session(saved.session, write=True)
         prepared = prepared if type(prepared) is list else [prepared]
         # Shared admission rejects mixed bases, duplicate components and incomplete
         # provenance before copying any bytes. The single-array format is retained.
@@ -117,7 +119,7 @@ class ProjectCopy:
         self.publication = ArrayPublication(store, saved, prepared, self.transaction)
         document = saved.document
         view = document['state'].get('scientificView')
-        if (document['kind'] != 'scene' or type(view) is not dict or set(view) not in ({'runtime', 'inputs'}, {'runtime','inputs','layers'}, {'runtime','inputs','files'}, {'runtime','inputs','layers','tool'}, {'runtime','inputs','layers','initializeTool'}, {'runtime','inputs','layers','initializeTool','recipeTool'})
+        if (document['kind'] != 'scene' or type(view) is not dict or set(view) not in ({'inputs'}, {'inputs','layers'}, {'runtime', 'inputs'}, {'runtime','inputs','layers'}, {'runtime','inputs','files'}, {'runtime','inputs','layers','tool'}, {'runtime','inputs','layers','initializeTool'}, {'runtime','inputs','layers','initializeTool','recipeTool'})
                 or type(view['inputs']) is not dict
                 or any(ref not in document['resources'] for ref in view['inputs'].values())):
             raise InvalidProject('This scientific document needs a declared copy integration before it can be copied')

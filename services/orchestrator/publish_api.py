@@ -76,8 +76,8 @@ def _api(token: str | None = None):
 
 def _ok(status: int, data, what: str):
     if status >= 400:
-        message = data.get("message") if isinstance(data, dict) else ""
-        raise CantPublish(f"GitHub refused {what} ({status}{': ' + str(message)[:160] if message else ''})")
+        from .github_rest import refused
+        raise CantPublish(refused(what, status, data))
     return data
 
 

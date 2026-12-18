@@ -15,6 +15,7 @@ the viewer, descriptions, the subject). Midnight does nothing.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import threading
@@ -213,6 +214,7 @@ class App:
     _sessions_sent: float = field(default=-1e9, repr=False)
     _sessions_sending: set = field(default_factory=set, repr=False)
     _research_working: dict = field(default_factory=dict, repr=False)
+    conductor: object = field(default=None, repr=False)  # outside agents Hooke starts (agents/conductor.py, ADR 0029)
     _key_admin: object = field(default=None, repr=False)
     _loop: object = field(default=None, repr=False)  # the app's event loop, once started
     _pages: dict = field(default_factory=dict, repr=False)  # open_page's waits: id -> the studio's reply (page-opened)
@@ -223,8 +225,28 @@ class App:
     _capabilities_sent: dict | None = field(default=None, repr=False)  # the last full capabilities built for studios
 
     @classmethod
-    def build(cls, bridge_url: str, paths: Paths | None = None, use_gpu: bool = True) -> "App":
-        paths = paths or Paths.from_env()  # where everything is saved, decided once (paths.py)
+    def build(cls, bridge_url: str, paths: Paths | None = None, use_gpu: bool = True,
+              *, project_locations=None) -> "App":
+        """Build one host; an explicit location resolver enables isolated portability qualification.
+
+        This internal dependency is not accepted from HTTP, saved files or an
+        environment toggle. Ordinary startup retains its existing storage policy.
+        The built host owns the resolver until its producers have stopped.
+        """
+        paths = paths or Paths.from_env()
+        if project_locations is not None:
+            from .project_roots import ProjectLocationError
+            if project_locations.legacy.resolve() != paths.sessions.resolve():
+                raise ProjectLocationError('Project locations must belong to this host’s session store')
+        try:
+            return cls._build(bridge_url, paths, use_gpu, project_locations=project_locations)
+        except BaseException:
+            if project_locations is not None:
+                project_locations.close()
+            raise
+
+    @classmethod
+    def _build(cls, bridge_url, paths, use_gpu, *, project_locations):
         from .scientific_import_transaction import recover
         from .scientific_projects import ProjectStore
         recover(ProjectStore(paths.results / "projects"), paths.sessions)
@@ -232,7 +254,7 @@ class App:
         hub.execution = execution.ExecutionLog.from_env(publish=hub.broadcast_execution)
         # The session and its conversations (day/store.py, ADR 0017): the one the app was last in, rebuilt from its
         # journal, so a restart comes back to the same session and conversation.
-        day = SessionStore.resume(root=paths.sessions, clock=session_clock())
+        day = SessionStore.resume(root=paths.sessions, clock=session_clock(), locations=project_locations)
         # Every session's journal read once now, before the event loop runs: after this the list only reads where a
         # journal grew (day/catalogue.py), so a reading on the loop (a new id, the session wire) stays small.
         day.catalogue.list()
@@ -256,6 +278,8 @@ class App:
             env_runner.register()
         except Exception:  # noqa: BLE001 - registered again on the first catalog change
             pass
+        from .options import configured_assistant_defaults
+        configured_assistant_defaults(hub.settings)
         restored_defaults = restore_prefs(hub.settings, day)
         # A second stack started for a side-by-side bench may start on other settings (MICROMIND_SETTINGS, JSON:
         # group -> option, bench/voice_journeys/stack.py); refused ones are logged like any settings change.
@@ -290,6 +314,9 @@ class App:
                       tags=lambda: {"day": day.sid, "thread": day.active_id})
         if started_with:
             agent.log(started_with)
+        # Classifying's vision models (classify.py) are the agent's own clients: one key change drops them all, and a
+        # stand-in agent stands in for them too. Read at each call, so a replaced `agent.vision` is the one used.
+        hub.vision_for = lambda option: agent.vision(option)
         # Labels the user teaches (taught.py, option TAUGHT): the user's, from every session (ADR 0017), written per
         # date with the session they were taught in; every new outline cropped as it appears and, while TAUGHT is
         # on, matched on the heavy GPU worker.
@@ -357,9 +384,9 @@ class App:
                                    session=lambda: day.sid, store=day)
         day.listeners.append(research.session_event)
         research.log = agent.log  # lesson checks, stalls and claims checks (W6-3, W6-4)
-        # Each run's conversation with its model, round by round: a performance log beside the interaction log
-        # (logs/transcripts/<day>/<rid>.jsonl, docs/saves.md), pruned with the other dated logs.
-        research.transcripts = paths.logs / "transcripts"
+        # Research traces explain retained work and survive performance-log pruning (ADR 0027).
+        # Existing logs/transcripts remain readable in place until explicit collection.
+        research.transcripts = paths.research / "transcripts"
         presenter = Presenter(hub, research, outcomes=day.outcomes_of, prefs=(day.prefs.get, day.set_pref))  # how the user did on lesson steps (quiz.py)
         subjects = SubjectTracker(day, conversation, hub.scene, hub.broadcast)
         subjects.held = lambda: hub.view_held  # the studio covers the live view: a look in flight is not the subject
@@ -400,6 +427,30 @@ class App:
                       log=agent.log)
         hub.on_frame.append(coach.frame)
         hub.coach = coach
+        # The watcher (view_watch.py): what happens in the view (the slide settling on a new place, the focus drifting,
+        # counted cells no longer where they were), noticed unasked from what the hub already measures, each kind told to
+        # the one-brain voice by its rule (option WATCH); GPT-Live has no lines of this kind. Every event is logged.
+        from .view_watch import ViewWatch
+
+        def watch_told(event, rule: str) -> str:
+            happened = getattr(getattr(brain, "voice", None), "happened", None) if brain is not None else None
+            if not callable(happened):
+                return "no voice"
+            task = asyncio.get_running_loop().create_task(happened(
+                event.kind, event.text(), ref=event.id, delivery=rule, marks=event.marks(), frame=event.frame_ref()))
+            task.add_done_callback(lambda t: t.cancelled() or t.exception())  # a closed voice says nothing; never raised
+            return "voice"
+
+        def um_per_px():
+            reading = hub.scale_reading()
+            return reading.um_per_px if reading is not None else None
+
+        view_watch = ViewWatch(hub, deliver=watch_told, quiet=lambda: hub.settings.quieter or hub.settings.user_leads,
+                               sweep=lambda: None if coach.sweeping_since is None else ("phone" if coach.phone else "knob"),
+                               um_per_px=um_per_px, log=agent.log,
+                               schedule=lambda read: asyncio.get_running_loop().call_soon(read))
+        hub.on_frame.append(view_watch.frame)  # after the coach's: its sweep for this frame is known
+        hub.view_watch = view_watch
         # The frames of the last turn of the focus knob, for a focus stack (sweep.py, enhance.py).
         sweep = SweepBuffer(hub.source.get)
         hub.on_frame.append(sweep.frame)
@@ -460,6 +511,81 @@ class App:
 
         watcher = Watcher(motion_share(hub), look_question(hub, agent), watched, log=agent.log)
         hub.on_still_change.append(watcher.appeared)
+        # Guiding the user's hands (guide.py, tool `guide`): one short line at a time until a thing is centred and sharp,
+        # decided by the fast model (option GUIDE) from what the hub measures on every frame; said by the voice when one is
+        # on (an event of its own kind, newest first), and filed in the chat as the conversation's record.
+        from .guide import Guide
+
+        async def ask_guide(prompt: str) -> dict | None:
+            from .options import VISION
+
+            option = hub.settings.guide if hub.settings.guide in VISION else hub.settings.fast  # GUIDE's own model
+            result = await agent.vision(option).ask([], prompt, max_output_tokens=300)
+            return result.data if isinstance(result.data, dict) else None
+
+        def guide_said(g, line: dict) -> None:
+            import json
+
+            origin = g.origin
+            final = line.get("event") != "line"
+            with contextlib.suppress(Exception):
+                dialogue.notice(producer={"kind": "guide", "id": g.id}, event=line.get("event") or "line",
+                                summary=line.get("say") or "", facts={"guide": line}, asked=origin.get("asked"),
+                                origin={"day": origin.get("day"), "thread": origin.get("thread"),
+                                        "delegationId": origin.get("delegation_id"), "turnId": origin.get("turn_id"),
+                                        "requestId": origin.get("request_id"), "actionId": origin.get("action_id")},
+                                tone="error" if line.get("event") == "failed" else "info",
+                                refs={"objectIds": [g.target]})
+            with contextlib.suppress(Exception):  # the line on the live view: the target ringed, an arrow, the words
+                hub.broadcast({"type": "guide", "id": g.id, "active": line.get("event") == "line",
+                               "event": line.get("event") or "line", "target": g.target, "say": line.get("say") or "",
+                               "slide": line.get("slide"), "focus": line.get("focus"), "state": line.get("state") or ""})
+            if line.get("told"):
+                return  # the tool's answer says it: filed, not said twice
+            voice = getattr(brain, "voice", None) if brain is not None else None
+            happened = getattr(voice, "happened", None)
+            facts = json.dumps({"guiding": g.name, "line": line.get("say"), "state": line.get("state"),
+                                "slide": line.get("slide"), "focus": line.get("focus"), "fromCentre": line.get("fromCentre"),
+                                "ended": line.get("event") if final else None}, ensure_ascii=False)
+            if callable(happened):  # the one brain: its own words for the line, at once
+                marks = [{"target": f"outline:{g.target}", "style": "box"}] if line.get("n") == 1 or final else None
+                kind, ref = "guide", g.id
+                if line.get("critical"):  # "Stop." or the end: cuts in, never replaced; a waiting line is moot now
+                    from .voice.events import bus_of
+
+                    with contextlib.suppress(Exception):
+                        bus_of(brain).withdraw("guide")
+                    kind, ref = "guide-stop", f"{g.id}:{line.get('event')}:{line.get('n')}"
+                task = asyncio.get_running_loop().create_task(happened(kind, facts, ref=ref, marks=marks))
+                task.add_done_callback(lambda t: t.cancelled() or t.exception())
+                return
+            owner = origin.get("voice_owner")
+            if owner is not None and not getattr(owner, "closed", True) and voice is owner:
+                narrator.offer(Line(facts, "requested", delegation_id=origin.get("delegation_id"),
+                                    asked=origin.get("asked"), delivery="interrupt", provenance="data",
+                                    turn_id=origin.get("turn_id"), request_id=origin.get("request_id"),
+                                    action_id=origin.get("action_id"), voice_owner=owner))
+
+        guide = Guide(hub, judge=lambda: hub.settings.guide, ask_model=ask_guide, say=guide_said,
+                      sweep=lambda: None if coach.sweeping_since is None else ("phone" if coach.phone else "knob"),
+                      um_per_px=um_per_px, log=agent.log)
+        hub.on_frame.append(guide.frame)  # after the coach's: its sweep for this frame is known
+        hub.guide = guide
+        # The microscope's motors, camera and light, when a scope bridge was started with this app (scope.py,
+        # services/scope_bridge): every receipt filed in the session's journal, with what was asked.
+        from .scope import from_environment
+
+        scope = from_environment()
+
+        def scope_journal(receipt: dict, ctx) -> None:
+            asked = getattr(ctx, "asked", None)
+            dialogue.notice(producer={"kind": "scope", "id": str(receipt.get("id") or "")}, event=str(receipt.get("status")),
+                            summary=f"Microscope: {receipt.get('kind')} {receipt.get('status')}"
+                                    + (f": {receipt['why']}" if receipt.get("why") else ""),
+                            facts={"receipt": receipt}, asked=asked,
+                            origin={"day": getattr(asked, "day", None), "thread": getattr(asked, "thread", None),
+                                    "turnId": getattr(ctx, "turn_id", None), "requestId": getattr(ctx, "request_id", None)},
+                            tone="error" if receipt.get("status") == "failed" else "info")
 
         async def ask_quietly(prompt: str) -> dict:
             """The day's memory asks the fast model (summaries, settled facts); never on a reply's path."""
@@ -482,12 +608,14 @@ class App:
                             presenter=presenter, day=day, memory=memory, subjects=subjects, sight=sight, narrator=narrator,
                             outline_seen=partial(outline_seen, hub, lambda: sight.view),
                             publish_settings=lambda: app.publish_settings(), sweep=sweep,
-                            clip=clip, watcher=watcher, slidemap=slidemap, history_log=paths.interaction_log, snapshots=paths.snapshots, bookmarks=bookmarks, registrations=registrations, log=agent.log,
+                            clip=clip, watcher=watcher, guide=guide, scope=scope, scope_journal=scope_journal, slidemap=slidemap, history_log=paths.interaction_log, snapshots=paths.snapshots, bookmarks=bookmarks, registrations=registrations, log=agent.log,
+                            agents=lambda: app.conductor,  # outside agents Hooke starts (ADR 0029), made with the App below
                             capabilities=lambda: app.capabilities_wire(counts=False),  # the agent reads what the Capabilities page shows
                             capability_status=lambda: app.capability_status(),  # its awareness: the rows alone, fresh
                             # The Models page's download queue and its card, for the agent (brain/toolbox/catalog.py)
                             downloads=_LazyDownloads(lambda: app), installs=_LazyDownloads(lambda: app, "installs"), open_page=lambda client, page: app.open_page(client, page),
                             put_on_stage=lambda aid: app.put_on_stage(aid),
+                            sessions_changed=lambda: app.sessions_changed(at_once=True),
                             workspace_tabs=lambda ctx, args: app.hub.workspace_tabs.run(ctx, args),
                             observe=lambda model: app.observe(model, timeout=5.0),  # asked again before the agent answers
                             turn_on=lambda job, asked=None, expected=None: app.turn_on.start(job, asked=asked, expected=expected),  # Turn on, on the user's yes (turn_on tool)
@@ -501,6 +629,9 @@ class App:
         from .scientific_projects import ProjectStore
         from .paths import envs as environment_root
         projects = ProjectStore(paths.results / 'projects', runtime_root=environment_root())
+        if project_locations is not None:
+            from .project_stores import ProjectStores
+            projects = ProjectStores(projects, project_locations)
         hub.screen = Screen(hub.broadcast)  # what the studio reports it shows; the verbs' changes (screen.py)
         hub.resources = Index(hub, results=results, projects=projects, research=research, snapshots=paths.snapshots, bookmarks=bookmarks,
                               registrations=registrations, identity=hub.identity, memory=memory, seen=seen, taught=taught,
@@ -527,7 +658,8 @@ class App:
                           snapshots=paths.snapshots, origin_of=origin_of)
         hub.library = library
         # Yours: the user's own and the examples a session has used (any session's sources, the catalogue's).
-        library.used = lambda: {aid for info in day.catalogue.list() for aid in opened_sources(info)}
+        library.used = lambda: {aid for info in day.catalogue.list() for aid in opened_sources(info)
+                                if aid not in getattr(info, 'source_references', {})}
         # The library's looks (library_looks.py): one look at each new asset files it by what is in it, with the fast
         # vision model when it can run here (its key); what the running look saw while it was on stage is told as data.
         from .library_looks import LibraryLooks
@@ -545,7 +677,8 @@ class App:
 
         hub.library_looks = LibraryLooks(
             library, lambda aid: thumbnails_of(hub).get(aid, LIBRARY, ""), look_vision,
-            seen_on=lambda aid: [name for info in day.catalogue.list() for name, source in info.seen if source == aid],
+            seen_on=lambda aid: [name for info in day.catalogue.list() for name, source in info.seen
+                                 if source == aid and aid not in getattr(info, 'source_references', {})],
             log=agent.log, chosen=lambda: not day.local_only and hub.settings.library_looks == "on")
         hub.stage_meta = None  # the asset on stage's metadata, for the Board's line (brain/context.py); None on live
         hub.stage_image_json = None
@@ -556,9 +689,11 @@ class App:
 
         def staged() -> str | None:
             meta = hub.stage_meta
-            return meta.get("id") if isinstance(meta, dict) and is_asset_id(meta.get("id")) else None
+            return meta.get("id") if isinstance(meta, dict) and not meta.get('retained') and is_asset_id(meta.get("id")) else None
 
-        subjects.pinned = lambda: str(library.edits(staged()).get("specimen") or "") if staged() else ""
+        subjects.pinned = lambda: (str((hub.stage_meta or {}).get('specimen') or '')
+            if (hub.stage_meta or {}).get('retained') and (hub.stage_meta or {}).get('specimenBy') == 'user'
+            else str(library.edits(staged()).get("specimen") or "") if staged() else "")
         subjects.on_named.append(lambda name: library.set_meta(staged(), {"specimen": name}, by="user") if staged() else None)
         scale.asset_set = lambda aid, fields: library.set_meta(aid, fields, by="user")
 
@@ -572,7 +707,7 @@ class App:
             name, date = str(entry["pictures"][0]), str(entry.get("day") or "")
             optics = {"objective": float(scale.objective)} if scale.asset is None and scale.objective else (
                 {k: v for k, v in (scale.asset or {}).items() if k != "id"})
-            library.register(f"result:{date}/{entry['id']}/0", results.root / date / name, title=str(entry.get("title") or "Clearer picture"),
+            library.register(f"result:{date}/{entry['id']}/0", results.folder_for(date, entry.get("session")) / name, title=str(entry.get("title") or "Clearer picture"),
                              at=float(entry.get("at") or time.time()), origin=entry.get("session"), optics=optics)
 
         results.on_saved.append(clearer_saved)
@@ -816,6 +951,12 @@ class App:
                   datasets=datasets, rig=rig)
         services.workspace_context = app.workspace_context
         app.registrations = registrations
+        from .agents.conductor import Conductor
+        from .agents.hooke_side import HookeSide
+
+        # Outside agents the user asks Hooke to start (ADR 0029): what they report spending counts in the day's allowance.
+        app.conductor = Conductor(paths.home, HookeSide(app))
+        research.spending.others.append(app.conductor.spent_on)
         # Dataset tables (datatables.py): measured tables pooled and edited, each version with its rows; a correction of a
         # population a following table pooled makes its next version, debounced and read off the loop.
         from .datatables import DataTables
@@ -829,6 +970,8 @@ class App:
                                                 {'analysis': analyze, 'graph': graph})
         from .workspace_tabs import WorkspaceTabs
         hub.workspace_tabs = WorkspaceTabs(app)
+        from .experiments import experiments_of
+        experiments_of(hub, day, app)  # experiments (Part 2.5, W5): their plans' cards, their runs and their results
         from .capabilities import Verdicts
 
         app.verdicts = Verdicts(paths.verdicts)
@@ -992,11 +1135,21 @@ class App:
         profile = self.hub.screen._profile(socket)
         ctx = self.workspace_context(socket, request_id=profile.ref.connection_epoch, owner="server:metadata")
         lease = None
+        store = self.services.prepared_sources
         try:
-            lease = self.services.prepared_sources.resolve(SourceRef.from_wire(supplied), context=ctx)
+            lease = store.resolve(SourceRef.from_wire(supplied), context=ctx)
             return lease.source
-        except PresentationError:
-            raise ObservationError("SOURCE_UNRESOLVED", "no exact prepared source grant for this connection") from None
+        except PresentationError as error:
+            refused = ObservationError("SOURCE_UNRESOLVED", "no exact prepared source grant for this connection")
+            # Ended, not wrong: nothing is granted under this key for this connection any more (its window was
+            # closed and its pin released, or it was never granted here; or a live source whose close took its
+            # visibility, pinned only by that close's read-only borrow, so its live check fails `delivery_revoked`).
+            # Screen leaves that window out of the report. Facts differing from a source still prepared, and a live
+            # window still claiming to draw from a producer that stopped (its visibility owner is still there; the
+            # studio says it failed, then `_workspace_failed_source` takes it), stay refused.
+            refused.ended = (error.code in ("source_not_prepared", "delivery_revoked")
+                             and not store.prepared_key(supplied.get("key"), ctx))
+            raise refused from None
         finally:
             if lease is not None and lease.release is not None:
                 lease.release()  # only this synchronous metadata borrow; window owns its pin
@@ -1105,6 +1258,9 @@ class App:
 
         self._stopping = False
         looplag.warm_imports()  # what would stall the loop when first used, imported now off it (looplag.WARM_IMPORTS)
+        if self.conductor is not None:  # connections a crash left to agents Hooke started are revoked (ADR 0029)
+            await asyncio.to_thread(self.conductor.recover)
+            self._tasks.append(asyncio.create_task(asyncio.to_thread(self.conductor.warm)))  # off the loop, never awaited
         self._tasks.append(asyncio.create_task(self.warm_vision()))
         from . import fiji_sandbox
 
@@ -1333,6 +1489,11 @@ class App:
             self.dialogue.notice(producer={"kind": "turn-on", "id": job}, event="on", summary=says, facts={"job": job}, asked=asked)
         except Exception as exc:  # noqa: BLE001 - Activity said it; the conversation's line is logged when it fails
             self.agent.log({"kind": "turn-on", "error": f"{type(exc).__name__}: {exc}"})
+        # The one-brain voice says it in one line when nobody is talking (voice/partner.py `happened`); GPT-Live has none.
+        happened = getattr(getattr(getattr(self, "brain", None), "voice", None), "happened", None)
+        if callable(happened):
+            with contextlib.suppress(RuntimeError):  # no running loop (a test's direct call): nothing to say it on
+                asyncio.get_running_loop().create_task(happened("capability-on", says, ref=job))
 
     async def activate_mine(self, key: str, *, asked=None, attempt=None) -> dict:
         """An owned setup check of a user's weights on the public synthetic example; never private bench footage."""
@@ -1627,7 +1788,20 @@ class App:
                     await warm()
 
     async def stop(self) -> None:
+        try:
+            await self._stop()
+        finally:
+            media = getattr(self, '_project_stage_media', None)
+            if media is not None:
+                media.retire()
+            if getattr(self.day, 'locations', None) is not None:
+                # Completion/cancellation is not proof all writer threads ended.
+                # Fence later admission and hold leases until process teardown.
+                self.day.locations.retire()
+
+    async def _stop(self) -> None:
         self._stopping = True
+        self.hub.identity.io.retire()
         if getattr(self, "scientific_uploads", None) is not None:
             await asyncio.to_thread(self.scientific_uploads.close)
         from . import readiness
@@ -1686,6 +1860,8 @@ class App:
         if self.hub.loop_lag is not None:
             self.hub.loop_lag.stop()
         self.research.stop()
+        if self.conductor is not None:
+            await self.conductor.close()  # every agent Hooke started ends, its connection revoked
         if getattr(self, "registrations", None) is not None:
             await asyncio.to_thread(self.registrations.stop)  # its jobs ended, recorded interrupted
         await self.hub.stop()
@@ -1724,6 +1900,8 @@ class App:
                        "why": event.get("why")}
             self.hub.broadcast(cleared)
             self.dialogue.marker(dict(cleared))
+            for wire in self.experiments_wire():  # the Project opened's experiments, as its cards
+                self.hub.broadcast(wire)
             if event.get("why") == "switch":
                 self.say_resumed()
         if kind == "quiz-outcome":
@@ -1740,13 +1918,17 @@ class App:
                 elif voice is not None and not voice.closed:
                     asyncio.ensure_future(voice.inject(self.brain.voice_recap(), respond=False, source="recap",
                                                        facts={"why": kind}))
+                    # The one-brain voice's Project brief follows at once (voice/partner.py project_changed).
+                    changed = getattr(voice, "project_changed", None)
+                    if kind == "session-opened" and asyncio.iscoroutinefunction(changed):
+                        asyncio.ensure_future(changed())
         # The sessions list (the header chip's menu and the sessions rail): at once when a session opens or is named,
         # and, when what the open session holds changes (a product, a source, a researcher, a conversation), at most
         # every 2 s.
         if kind == "session-renamed":
             self.hub.broadcast(self.subjects.wire())
             self.sessions_changed(at_once=True)
-        elif kind == "session-opened":
+        elif kind in ("session-opened", "session-archived"):
             self.sessions_changed(at_once=True)
         elif kind in ("research-linked", "thread-opened") or (kind in ("made", "evidence-saved", "tracks-saved", "result")
                                                               and product_of(event) is not None) or (
@@ -1865,31 +2047,40 @@ class App:
                 out[session.sitting] = out.get(session.sitting, 0) + 1
         return out
 
-    def scientific_inputs(self) -> dict[str, int]:
-        """Each session's scientific inputs (imported files and folders, scientific_projects.ProjectStore). Reads the
-        store: off the event loop (`sessions_message`)."""
-        projects = getattr(getattr(self.hub, "resources", None), "projects", None)
-        try:
-            return projects.inputs_by_session() if projects is not None else {}
-        except OSError:
+    def material_input_adjustments(self, infos) -> dict:
+        """Off-loop canonical inventory projection, scanning each backing store once."""
+        from .project_material import additional_inputs, attach_usage
+        index = getattr(self.hub, "resources", None)
+        if index is None or index.projects is None:
             return {}
+        groups = index.projects.scan_sessions(info.id for info in infos)
+        result = {}
+        for info in infos:
+            saved, problems = groups[info.id]
+            entries = [index.project_entry(item) for item in saved]
+            unreadable = [*problems, *attach_usage(entries, index.projects)]
+            result[info.id] = {'additional': additional_inputs(entries, info),
+                               'incomplete': bool(unreadable)}
+        return result
 
     def sessions_wire(self, infos=None, working: dict | None = None, inputs: dict | None = None) -> dict:
         """Every session, the most recently used first (protocol.ts SessionsList): each the catalogue's own row
         (day/catalogue.py: what Made in this session lists, its researchers, its conversations) with the researchers
-        working in it now. Its inputs are the library's opened sources and its scientific inputs (F-L8-6: a project
-        holding only imported scientific files said "0 inputs"). Reads the journals and the scientific store: off the
+        working in it now. Its inputs use the shared material selections, including Study assignments and pinned
+        dependencies, plus journal sources not already represented by an exact retained input. Reads off the
         event loop (`sessions_message`)."""
         infos = self.day.catalogue.list() if infos is None else infos
         working = self.working_by_session() if working is None else working
-        inputs = self.scientific_inputs() if inputs is None else inputs
+        inputs = self.material_input_adjustments(infos) if inputs is None else inputs
         rows = []
         for info in infos:
             row = {**info.wire(), "working": int(working.get(info.id, 0))}
             if info.id == self.day.sid:  # the open session's, as its own wire counts it (held footage too)
                 row["counts"] = self.subjects.counts(info)
             if inputs.get(info.id):
-                row["counts"] = {**row["counts"], "sources": row["counts"].get("sources", 0) + inputs[info.id]}
+                row["counts"] = {**row["counts"], "sources": row["counts"].get("sources", 0) + inputs[info.id]['additional']}
+                if inputs[info.id]['incomplete']:
+                    row["counts"]['sourcesIncomplete'] = True
             rows.append(row)
         # Where every Project is saved on this Mac, said with ~ (thesis question 12: the Projects page and Help say it).
         root = str(self.paths.sessions).replace(str(Path.home()), "~", 1)
@@ -1898,7 +2089,10 @@ class App:
     async def sessions_message(self) -> dict:
         """The sessions list, its journals and scientific inputs read in a thread."""
         working = self.working_by_session()
-        infos, inputs = await asyncio.to_thread(lambda: (self.day.catalogue.list(), self.scientific_inputs()))
+        def read():
+            infos = self.day.catalogue.list()
+            return infos, self.material_input_adjustments(infos)
+        infos, inputs = await asyncio.to_thread(read)
         return self.sessions_wire(infos, working, inputs)
 
     def hold_until_landed(self, held: bool, expires: bool = True) -> None:
@@ -1927,7 +2121,7 @@ class App:
         hub = self.hub
         meta = asset.metadata() if asset is not None else None
         previous = getattr(hub, "stage_meta", None)
-        if (previous or {}).get("id") != (meta or {}).get("id"):
+        if ((previous or {}).get("id"), (previous or {}).get("retained")) != ((meta or {}).get("id"), (meta or {}).get("retained")):
             from . import ticket
             from .population import layer_of
 
@@ -1940,7 +2134,9 @@ class App:
         if fields is None:
             self.reopen_layer(asset)
         if hub.scale is not None:
-            hub.scale.use_asset(asset.id if asset is not None else None, asset.scale_optics() if asset is not None else None)
+            hub.scale.use_asset(asset.id if asset is not None else None,
+                                asset.scale_optics() if asset is not None else None,
+                                read_only=bool((meta or {}).get('retained')))
         if fields is None or "specimen" in fields:
             if fields is None:
                 self.subjects.source_changed(asset.user_specimen() if asset is not None else "")
@@ -2001,6 +2197,17 @@ class App:
         """Session `sid`'s sources (sources.rows): the open session's from its store, another's from its journal, each
         with the other sessions that use it (every session's journal, read by the catalogue)."""
         from . import sources
+
+        locations = getattr(self.day, 'locations', None)
+        portable = await asyncio.to_thread(locations.project, sid) if locations is not None else None
+        if portable is not None:
+            from .project_stage_media import sources as retained_sources
+            def read_retained():
+                record = next((i for i in self.day.catalogue.list() if i.id == sid), None)
+                if record is None:
+                    return {"session": sid, "onStage": None, "sources": [], "removed": []}
+                return retained_sources(self.hub.resources.projects, sid, record)
+            return await asyncio.to_thread(read_retained)
 
         library = getattr(self.hub, "library", None)
         if library is None:
@@ -2075,9 +2282,12 @@ class App:
     async def put_on_stage(self, aid: str) -> dict:
         """One of the user's assets on stage, as the studio's Add does (the `source` command, held at its start): it is
         the session's from then on (ADR 0022's amendment). The library's add_asset tool."""
-        from .commands import source
+        from .commands import source, source_retain
 
-        return await source(self, None, {"open": aid, "paused": True})
+        sid = self.day.sid
+        kept = await source_retain(self, None, {'asset': aid, 'session': sid})
+        return await source(self, None, {"open": aid, "paused": True, 'session': sid,
+                                        **({'retained': kept['retained']} if kept.get('retained') else {})})
 
     async def open_page(self, client, page: str, timeout: float = 4.0) -> dict | None:
         """Ask the studio that made the request (every studio when none did) to open a page ("#models/<id>") and wait for
@@ -2206,9 +2416,9 @@ class App:
         from . import readiness
 
         with self.environment_display(), readiness.batch():
-            return {"capabilities": self._capability_rows(counts=False)["capabilities"]}
+            return self._capability_rows(counts=False, rows_only=True)
 
-    def _capability_rows(self, counts: bool) -> dict:
+    def _capability_rows(self, counts: bool, *, rows_only: bool = False) -> dict:
         from . import capabilities
 
         verdicts = self.verdicts
@@ -2221,7 +2431,8 @@ class App:
                                  version=verdicts.version if verdicts is not None else "",
                                  problems=self.worker_problems(),
                                  checks=checks.latest() if checks is not None else None,
-                                 running=checks.running if checks is not None else None, counts=counts)
+                                 running=checks.running if checks is not None else None, counts=counts,
+                                 rows_only=rows_only)
         return wire
 
     def _capabilities_wire(self, counts: bool) -> dict:
@@ -2295,6 +2506,43 @@ class App:
                 out[op.selected_by] = problem
         return out
 
+    async def prepare_auto_voice(self):
+        """Auto only. A rejected default planner must not strand every action.
+        No Project content goes to this check. Never repeat an attempted task or save new preferences.
+        """
+        import httpx
+        from research_worker import api_usage
+        from . import key_tests
+        from .options import configured_assistant_defaults
+        name = "ANTHROPIC_API_KEY"
+        key = os.environ.get(name)
+        sid = self.day.sid
+        if not key or self.day.local_only:
+            return {}
+        def probe():
+            with httpx.Client(timeout=1.5) as client:
+                return key_tests.check("anthropic", key, client).state
+        state = self.key_admin.checked.get(name, {}).get("outcome")
+        if state not in ("accepted", "rejected"):
+            try:
+                state = await asyncio.wait_for(asyncio.to_thread(probe), 2)
+            except (TimeoutError, api_usage.ProviderRefused):
+                return {}
+        if self.day.sid != sid or self.day.local_only or os.environ.get(name) != key:
+            return {}
+        if state in ("accepted", "rejected"):
+            self.key_admin.checked[name] = {"outcome": state, "at": time.strftime("%H:%M")}
+        if state != "rejected":
+            return {}
+        pinned = set(self.day.prefs.get("defaults") or {})
+        with contextlib.suppress(ValueError, TypeError):
+            pinned.update(json.loads(os.environ.get("MICROMIND_SETTINGS") or "{}"))
+        changed = configured_assistant_defaults(self.hub.settings, rejected=True, pinned=pinned)
+        if changed:
+            self.agent.log({"kind": "voice-auto-models", "models": changed, "reason": "default key rejected"})
+            self.publish_settings()
+        return changed
+
     def publish_settings(self) -> None:
         """Settings changed: every studio gets them, and the capabilities they change (what is off); Activity says what
         changed and who changed it."""
@@ -2321,7 +2569,26 @@ class App:
                 *([self.slidemap.wire()] if self.slidemap is not None else []), self.subjects.wire(),
                 *([self.datasets.wire()] if self.datasets is not None else []),
                 *([self.rig.wire()] if self.rig is not None else []),
-                self.research_list(), self.day.wire(), self.dialogue.history(), self.execution_wire()]
+                self.research_list(), *self.experiments_wire(), *self.project_cards_wire(), self.day.wire(),
+                self.dialogue.history(),
+                self.execution_wire()]
+
+    def project_cards_wire(self) -> list[dict]:
+        """The open Project's Project cards (brain/toolbox/projects.py): a tidy proposed, a "which one?"; none when none."""
+        cards = getattr(self.hub, "project_cards", None)
+        wire = cards.wire_list(self.day.sid) if cards is not None else None
+        return [wire] if wire and wire["cards"] else []
+
+    def experiments_wire(self) -> list[dict]:
+        """The open Project's experiments, as cards (experiments.py); none when there are none."""
+        experiments = getattr(self.hub, "experiments", None)
+        if experiments is None:
+            return []
+        try:
+            wire = experiments.wire_list(self.day.sid)
+        except Exception:  # noqa: BLE001 - a store that cannot be read never fails a studio's connect
+            return []
+        return [wire] if wire["experiments"] else []
 
     def layer_wires(self) -> list[dict]:
         """The population and the motion tracks shown over the live view (if any) and their layers' state, as

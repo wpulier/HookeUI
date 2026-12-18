@@ -29,11 +29,12 @@ from .intent import log_override
 from .registry import CameraSelection, Registry, Steps, ToolContext, ToolFailed, ToolRun, action_number, actions_wire, dependent, parse_actions
 from .state import Conversation
 from .admission import AdmissionDenied, MAX_CALLS
-from .dispatch import PLANNER_OUTPUT_TOKENS, Refused as CallRefused, answer_phase, capture_answer_attempts, dispatch_answer
+from .dispatch import (POLICY_KINDS, PLANNER_OUTPUT_TOKENS, Refused as CallRefused, answer_phase, capture_answer_attempts,
+                       dispatch_answer)
 
 MAX_TARGETS = 15
 # Tools that take the user to another conversation or session: the request and its answer are filed where they end up.
-MOVES = ("switch_thread", "switch_session", "new_session")
+MOVES = ("switch_thread", "switch_session", "new_project", "new_session")
 PLANNER_TIMEOUT_S = 15.0  # bounded room for complete plans; entered cancellations stay spent
 # Why this task's last quick decision did not come, when the network refused it (a ContextVar: concurrent requests
 # never read each other's). The no-picture path says it instead of "did not answer".
@@ -293,6 +294,9 @@ class Brain:
         self.presenter = None  # orchestrator/presenter.Presenter: the result viewer
         self.voice_notes: list[str] = []  # chat happenings the voice should know, sent with the next view note
         self.board = None  # board.Board: what is on screen (app.App.build sets it)
+        from .narrator import Said
+
+        self.said = Said()  # what the voice was asked to say, by identity: one per brain, so every Talk session shares it
 
     async def _look(self, question, view, *, phase="look", **kwargs):
         with answer_phase(phase):
@@ -630,7 +634,7 @@ class Brain:
         table, selected = context.scene_table(moment)
         tool_text = (look.tool_text if look is not None and look.moment is moment
                      else (self.registry.prompt_section(), table, selected))
-        from .claims import observation_limit
+        from .claims import Draft, observation_limit
 
         draft_offered = False
 
@@ -641,7 +645,9 @@ class Brain:
             if (not draft_offered and draft is not None and answer and not unavailable
                     and not query_dependent and not any(run.ok is False for run in runs)):
                 draft_offered = True
-                task = asyncio.create_task(draft(answer))
+                # The steps it still waits on travel with it: with any, it is a plan, not an outcome (claims.Draft).
+                pending = [name for name, _ in actions] + [run.tool for run in runs if run.ok is None]
+                task = asyncio.create_task(draft(Draft(answer, pending)))
                 self._drafts = {t for t in getattr(self, "_drafts", set()) if not t.done()} | {task}
 
         async def think(q: str, pointing_now: str, phase="look", *, preceding=()):
@@ -732,6 +738,12 @@ class Brain:
                 if early is not None:
                     early.drop()  # the request is gone (cancelled): its look goes with it
                 raise
+            if quick is not None and quick.about_last:
+                # About the last result (the model's judgment): the turn carries that thing's record, read as a query,
+                # and the answer is written from it (fast.reading_last_result).
+                from .fast import reading_last_result
+
+                quick.actions = reading_last_result(quick.actions)
             if early is not None and quick is not None and (not quick.needs_look or quick.actions):
                 # The notes answer it, or its steps change the board the look planned on (a look that knows them
                 # replaces it, below): dropped and refunded before the steps or any query round are sent, so the
@@ -832,6 +844,10 @@ class Brain:
             except BaseException:
                 tools.resolve_first_guess(self.hub, guess, [])
                 raise
+            if data.get("about_last") is True:  # the look's judgment, as the fast pass's: the record is read too
+                from .fast import reading_last_result
+
+                data["actions"] = actions_wire(reading_last_result(parse_actions(data.get("actions"))))
             goal_actions = data.get("actions")
         think_ms = used["latency_ms"]
         calls = budget.used
@@ -971,7 +987,17 @@ class Brain:
                            and not runs and not ctx.objects and not targets and not superseded)
         needs_recovery = any(r.ok is False for r in runs)
         # COMPLETION "unfinished": a plan that worked is the answer (a failure or a query still goes back).
-        needs_completion = bool(runs) and bool(used.get("fast")) and settings.completion == "every-plan"
+        # The planner must say the whole request is this one change. Only a matching
+        # rendering receipt can finish it here. A query, saved resource or question still
+        # needs a grounded answer, and _reconcile retains its independent checks.
+        single_effect = (channel == "chat" and getattr(quick, "single_effect", False)
+                         and quick.intent == "request" and not quick.needs_look and bool(answer)
+                         and len(runs) == 1 and not asked and not answer_limits
+                         and runs[0].ok is True and not runs[0].resource and not runs[0].resize_note
+                         and runs[0].tool in ("present", "zoom", "show_measurements")
+                         and (runs[0].outcome or {}).get("status") == "confirmed")
+        needs_completion = (bool(runs) and bool(used.get("fast")) and settings.completion == "every-plan"
+                            and not single_effect)
         guarded_continuation = needs_execution or needs_recovery or needs_completion
         retired_continuation = False
         def continuation_current():
@@ -1249,7 +1275,7 @@ class Brain:
             # request with no executed steps need outcome grounding too, within this turn's existing call budget.
             grounded = guarded_continuation or bool(runs) or bool(objects) or bool(answer_limits) or (
                 quick is not None and quick.intent == "request" and not runs)
-            if settings.answer_check == "contradicted":
+            if settings.answer_check == "contradicted" or single_effect:
                 # Only when what happened contradicts the answer (ANSWER_CHECK). Failed, unfinished or unshown steps
                 # and a changed researcher are `_reconcile`'s own problems either way; here: a query whose result no
                 # answer saw, a step that opened or made a saved resource (a success does not say it was the one
@@ -1293,6 +1319,7 @@ class Brain:
             "turnId": user_turn.id,
             "asked": asked_in,  # not for the wire: the server files the shown answer with it
             "objectIds": ctx.objects,
+            "targets": len(targets),  # the things its look asked to outline: an outline was asked for when any
             # Retain each actual step, including failed attempts before useful
             # later work; a later outline does not replace the earlier receipt.
             "actions": [r.wire() for r in runs],
@@ -1796,9 +1823,10 @@ class Brain:
                 return await asyncio.wait_for(decide(moment or self.moment(when_asked), question, self.agent.vision(model), self.registry.prompt_section(),
                                                      model, followup=followup, point_only=point_only), timeout=PLANNER_TIMEOUT_S)
         except CallRefused as exc:
-            if not exc.retry and not followup and not point_only:
+            if exc.kind in POLICY_KINDS and not followup and not point_only:
                 # The example's local-only policy or the monthly cap: the full look would be refused the same way, so
-                # the request says this one's words. A follow-up round keeps the answer it already has.
+                # the request says this one's words. A follow-up round keeps the answer it already has. A refusal of this
+                # model (retired, out of credit, its key) falls back: the full look may be another model's.
                 raise
             _QUICK_REFUSED.set(exc)
             return self._quick_fell_back(exc, model, followup)

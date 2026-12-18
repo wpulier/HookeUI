@@ -30,8 +30,7 @@ import time
 from pathlib import Path
 from typing import Awaitable, Callable
 
-import httpx
-
+from ..frames import bridge_client
 from . import manifest, store
 from .checks import Light
 from .manifest import folder_bytes
@@ -51,7 +50,7 @@ def dataset_id(epoch: float) -> str:
 
 
 async def post_bridge(bridge_url: str, path: str) -> dict:
-    async with httpx.AsyncClient(timeout=5.0) as client:
+    async with bridge_client(bridge_url, timeout=5.0) as client:
         response = await client.post(f"{bridge_url.rstrip('/')}{path}")
         response.raise_for_status()
         return response.json()

@@ -2,7 +2,7 @@ import type { AssetMeta, FrameHeader, SessionRow } from './protocol';
 import type { ResourceEntry } from './madetoday';
 
 export type StudyLayout = 'baseline' | 'global' | 'contextual';
-export type StudySection = 'inputs' | 'projects' | 'library' | 'tools' | 'results' | 'history' | 'research';
+export type StudySection = 'inputs' | 'projects' | 'library' | 'tools' | 'results' | 'history' | 'research' | 'agents';
 export interface StudySnapshot {
   operationInput?: import('./workspace-views-model').WorkspaceInput;
   connected: boolean;
@@ -36,7 +36,7 @@ export interface StudyRun {
   interrupted?: boolean;
 }
 export interface StudyResource extends ResourceEntry {
-  source?: ResourceEntry['source'] & { sourceImage?: { asset?: string; [key: string]: unknown } };
+  source?: ResourceEntry['source'] & { sha256?: string; sourceImage?: { asset?: string; [key: string]: unknown } };
   madeBy?: ResourceEntry['madeBy'] & { execution?: string; operation?: string; policy?: string; origin?: string };
 }
 export type ResultGroup = 'artifacts' | 'answers' | 'records';

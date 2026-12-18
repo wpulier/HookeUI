@@ -1,4 +1,5 @@
-import {selectObservedWorkspaceInput} from './workspace-input';
+import {selectObservedWorkspaceInput,exactInputObserved} from './workspace-input';
+import { SourceIntake } from './source-intake';
 import { scientificAskSelection } from './scientific-ask-input';
 import { ActivityNavigation, type ActivitySurface } from './workspace-study-navigation';
 import { workspaceInput } from './workspace-views-model';
@@ -6,6 +7,8 @@ import {documentSurfaces} from './workspace-document-surfaces';
 import { bridgeAddress } from './bridge-address';
 import { artifactPresentation, openStudyCapture, openStudyComparison, openStudyMasks, openStudyTable, openStudyText } from './workspace-study-content';
 import { studyArtifacts } from './workspace-study-artifacts';
+import { openTableWindow } from './agent-table';
+import { openWebWindow } from './web-window';
 import { openStudyScientific } from './scientific-document';
 import { SetupNote } from './setup-note';
 import { SetupProgress } from './setup-progress';
@@ -20,13 +23,14 @@ document.documentElement.dataset.buildDigest = __MICROMIND_BUILD__.sourceDigest 
 import { itemSpace } from './spaces';
 import type { WorkspaceViewport } from './workspace-runtime';
 import { livePlacementObject } from './window-placement';
-import { composeScreen, rectOf, renderHint, saidOnce, ScreenReporter, WorkspaceSession, magnifierSurface, surfaceVisible, type StudioSurfaceCollection, type StudioSurfaceLegacy, type StudioSelection, type PresentMessage, type ScreenItem } from './screen';
+import { captureWindow, verifierLegacy, rectOf, renderHint, saidOnce, ScreenReporter, WorkspaceSession, magnifierSurface, surfaceVisible, type StudioSurfaceCollection, type StudioSurfaceLegacy, type StudioSelection, type PresentMessage, type ScreenItem, type VerifierSpecimen, type VerifierTab } from './screen';
 import './style.css';
 import { assertNever, Connection, type CapabilitiesWire, type AssetMeta, type SessionCleared, type SessionState, type DatasetState, type DayState, type ArenaState, type ClientCommand, type Health, type Reveal, type Scores, type ServerMessage, type Settings, type TopProgram, type ToolRun, type Trial } from './protocol';
 import { BoxDrag, frameBox } from './boxdrag';
 import { ChatLog } from './chatlog';
 import { endsVoiceTurn, type LocalNoticeOptions } from './chatmodel';
 import { AskRequests, askError } from './ask-feedback';
+import { assistantBlockReason, assistantChip } from './assistant-readiness';
 import { ExecutionRecordingControl } from './executionlog';
 import { ExecutionHistory } from './executionhistory';
 import { AssetsView } from './assets';
@@ -68,7 +72,22 @@ import { configureStarterModels, noteCapabilities } from './starter-models';
 import { listVolumes } from './volumespanel';
 import { openAddKey } from './addkey';
 import { ARM_DASH, OUTLINE_COLORS, View } from './view';
+import { LiveVoice,canHold } from './live-voice';
 import { VoiceClient, type VoiceEvent, type VoiceState } from './voice';
+import { MicCard, micPermission, needsMicCard, type MicPermission } from './mic-card';
+import { TalkHold, TalkTurns, talkKey, talkKeyWords, type TalkKey } from './talk';
+import { CursorPainter, PartnerCursor, Takeover } from './drive';
+import { HeardRing, HeardTone, heardCue, heardHandler, type HeardCue } from './heard';
+import './drive.css';
+import { FlightStrip, flightPills, voiceEntries, VOICE_SOURCE, type FlightEntry } from './handoffs';
+import { VoicePresence } from './voice-presence';
+import './handoffs.css';
+import './experiment-card.css';
+import './project-card.css';
+import { elementPlace, fovCrop, Marks, SvgMarksPainter, type MarkDocument, type MarkElement, type MarkHooks, type Place } from './marks';
+import './marks.css';
+import './mic-card.css';
+import { partnerHandler, windowSnapshot, type WindowCapture } from './partner';
 import { opensWorkForUser, ShowingBar } from './showing';
 import { StudioShell, navigateStudio, workspaceConnectionNotice } from './studio-shell';
 import './studio-shell.css';
@@ -79,15 +98,17 @@ import { ResultFocus } from './result-focus';
 import { SessionsModel, sessionName } from './sessions';
 import { SessionMenu } from './session-menu';
 import { SideBar, type SideSection } from './sidebar';
-import { cameraHomeWanted, emptyCameraHomeWanted, ConnectionStart, LAND_WAIT_MS, lookState, onStart, StageGate, startMayLand, viewOnOpen, type Landing, type StartLook } from './session-view';
+import { cameraHomeWanted, emptyCameraHomeWanted, ConnectionStart, LAND_WAIT_MS, lookState, onStart, StageGate, startMayLand, switchBlock, viewOnOpen, type Landing, type StartLook } from './session-view';
 import { addFiles, isAssetFeed, joinedSince, liveState, plainError, SourcesModel, SourcesSection, stageOf, type SourceRow, type SourcesState } from './sources';
 import { assetFor, isOwnFootage, libraryUrl, readLibrary } from './asset-library';
 import { SessionHome } from './session-home';
 import { ExampleGuide, type OnboardingState } from './onboarding';
 import { LibraryPage } from './library-page';
+import { WorkflowPage } from './workflow-page';
 import { SessionsPage } from './sessions-page';
 import { GearMenu } from './gear';
 import { agentConnections } from './agent-connections';
+import { agentsPanel } from './agents-panel';
 import { ActionsPanel, type ToolList } from './actions-panel';
 import { MeasurementsPage, measurementsHash, measurementsTarget, measurementsPin, type MeasurementPin } from './measurements';
 
@@ -196,6 +217,15 @@ const slideMap = new SlideMapPanel((command) => connection.send(command), () => 
 const mapButton = element<HTMLButtonElement>('map');
 mapButton.addEventListener('click', () => slideMap.toggle());
 slideMap.onToggle = (open) => mapButton.setAttribute('aria-pressed', String(open));
+// What is in flight, over the composer (handoffs.ts): the voice's hand-offs to Hooke's brain (the chat's rows) and the
+// researchers at work in this Project, each entry jumping to its row or card (else its Tab); gone when nothing runs.
+const flightStrip = new FlightStrip();
+function flightResearchers(): void {
+  flightStrip.set('researchers', [...research.sessions.values()]
+    .filter((s) => s.purpose === 'research' && isWorking(s) && (!sitting || (s.sitting || s.day) === sitting))
+    .map((s) => ({ key: `researcher:${s.rid}`, name: s.name, since: s.started ?? s.created, doing: researcherCardView(s).sub,
+      go: () => { if (!chat.revealResearcher(s.rid)) openStudyResearch(s.rid); } })));
+}
 // The shelf (the Working strip's researchers: working, or new work not opened yet) and the side bar's Researchers
 // (every researcher of this session). Its count is its cards (researchersCount), never the quick lookups.
 function openStudyResearch(rid: string): void {
@@ -208,6 +238,7 @@ const shelf = new Shelf((rid) => openStudyResearch(rid), (rid) => connection.sen
 shell.strip.openList = (where) => { if(where==='activity'){showActivity(true);return;} if(document.body.dataset.workspaceStudy==='true')window.dispatchEvent(new CustomEvent('workspace-study-section',{detail:'research'}));else sideBar.open('researchers', true); };
 function renderResearchers(): void {
   shelf.update(research.sessions.values(), viewer.state, sitting);
+  flightResearchers();
   // The side bar's Researchers: the cards, compact, drawn while that section shows (and when it is opened).
   if (sideBar.showing('researchers') || document.body.dataset.workspaceStudy==='true') sideResearchers.update(research.sessions.values(), viewer.state, sitting);
   countResearchers();
@@ -357,11 +388,16 @@ renderRecord();
 // conversation, `session`, `sessions`) moves everything.
 let sitting = ''; // the session open now (its sid, opaque): its researchers are on the shelf
 const sessionsModel = new SessionsModel((command) => connection.send(command));
+function newProjectFromMenu(): boolean {
+  if(document.body.dataset.workspaceStudy !== 'true') return sessionsModel.create();
+  window.dispatchEvent(new Event('hooke-new-project'));
+  return true;
+}
 const sessionMenu = new SessionMenu(sessionsModel, element<HTMLButtonElement>('session'), element<HTMLElement>('session-panel'),
-  { openAll: () => navigateStudio('#sessions') });
+  { openAll: () => navigateStudio('#sessions'), newProject:newProjectFromMenu });
 // All sessions (#sessions): every session as a gallery, as All assets is the library (sessions-page.ts).
 const sessionsPanel = element<HTMLElement>('sessions-page');
-const sessionsPage = new SessionsPage(sessionsPanel, sessionsModel, (hash) => navigateStudio(hash));
+const sessionsPage = new SessionsPage(sessionsPanel, sessionsModel, (hash) => navigateStudio(hash), newProjectFromMenu);
 // The side bar is the session (sidebar.ts): its assets, Made, Researchers and Activity, one at a time in a column on
 // the live view's left. Each section is drawn by its own view, once: Made by madetoday.ts, Activity by the chat's own
 // list (chatlog.ts, so an answer's ⓘ opens it at its request), Researchers by researcher-cards.ts.
@@ -403,13 +439,20 @@ const sideResearchers = new ResearcherCards((rid) => { shelf.markOpened(rid); op
 // capabilities message's; its forms are the tools' own arguments (GET /api/actions). The dock's view tools move in.
 let studyActionOwner: string | null = null;
 let studyTransition = false;
-let studyInputNavigation:((source:string,title:string,session:string,position:number)=>Promise<boolean>)|null=null;
+let studyInputNavigation:((source:string,title:string,session:string,position:number,retained?:AssetMeta['retained'])=>Promise<boolean>)|null=null;
+const sourceIntake = new SourceIntake(() => sessionsModel.current,
+  (asset,session,request) => connection.request('source-retain',{asset,session}, request), () => openToken, sessionStorage);
 /** User choices open a dedicated work Tab; internal restoration still uses putOnStage. */
 async function openUserInput(target:string,options:{asset?:AssetMeta;at?:number;paused?:boolean;session?:string;say?:(text:string)=>void}={}):Promise<boolean>{
-  if(document.body.dataset.workspaceStudy!=='true')return putOnStage(target,options);
+  const session=options.session??sessionsModel.current;
   try{
+    if(sessionsModel.opening())throw new Error('Wait for this Project to finish opening.');
+    const admitted=await sourceIntake.prepare(target,session,options.asset?.retained);
+    if(!admitted.ready)return false;
+    if(sessionsModel.opening())return false;
+    if(document.body.dataset.workspaceStudy!=='true')return putOnStage(target,{...options,session,retained:admitted.retained});
     if(!studyInputNavigation)throw new Error('Wait for the workspace to finish opening.');
-    return await studyInputNavigation(target,target==='live'?'Live camera':options.asset?.title??'Saved input',options.session??sessionsModel.current,options.at??0);
+    return await studyInputNavigation(target,target==='live'?'Live camera':options.asset?.title??'Saved input',session,options.at??0,admitted.retained);
   }catch(error){showHint(error instanceof Error?error.message:String(error),true);return false;}
 }
 const studySessionSwitch = new StudySessionSwitch();
@@ -540,6 +583,7 @@ const libraryPage = new LibraryPage(element<HTMLElement>('assets'), {
 let sourcesBefore: SourcesState | null = null;
 sourcesModel.onChange(() => {
   renderSources(); libraryPage.refresh();
+  window.dispatchEvent(new Event('hooke-project-library-changed'));
   const after = sourcesModel.state;
   const joined = joinedSince(sourcesBefore, after);
   sourcesBefore = after ? { ...after, sources: [...after.sources] } : null;
@@ -555,9 +599,9 @@ const home = new SessionHome(element<HTMLElement>('session-home'), {
   addFiles: (files) => void addFromMac(files).catch(error => showHint(error instanceof Error ? error.message : String(error), true)),
   library: () => navigateStudio('#assets'),
   projects: () => navigateStudio('#sessions'),
-  // Or a question: the Assistant opens and the request is sent in the user's words, admitted there as any request to
-  // start a researcher (nothing needs to be on the Stage).
-  research: (question) => { window.dispatchEvent(new CustomEvent('workspace-study-assistant')); return ask(`Start a researcher on this question: ${question}`); },
+  overview: () => window.dispatchEvent(new Event('workspace-project-overview')),
+  // Review a question before sending it. Keep the original if another draft is in progress.
+  research: question => window.dispatchEvent(new CustomEvent('hooke-research-new', {detail:question, cancelable:true})),
   reconnect: () => { stageChosen(); return feed.reconnect(); },
   troubleshoot: () => phonePanel.setOpen(true, { camera: true }),
   noCamera: () => { stageChosen(); void phonePanel.chooseSource('none'); },
@@ -849,16 +893,11 @@ function renderSetup(wire: CapabilitiesWire): void {
   setupChip.title = chip.title;
   setupNotice.update(wire);
 }
-/** The composer's model chip: the Assistant's chat model, the one that looks at the view and answers (Seeing), by its
- * one name ("Gemini 3.8 Flash"); it opens the Models defaults (every job's model), the same picker as before. */
+/** The composer's model chip: the models that answer a typed question, Quick decisions then Seeing (assistantChip); it
+ * opens the Models defaults (every job's model), the same picker as before. */
 function renderComposerModel(wire: CapabilitiesWire): void {
-  const role = wire.roles.find((r) => r.id === 'vision');
-  const option = role?.options.find((o) => o.id === role.current);
-  const name = option?.label ?? '';
-  // A chosen model without its key says so here, before the first question finds out (readiness: its next step is the key).
-  const key = option && !option.available && option.readiness?.next?.kind === 'key' ? option.readiness : null;
-  composer.setModel(name, key ? `${name}: ${key.word.charAt(0).toLowerCase()}${key.word.slice(1)}. Add it in Models › Keys, or choose the models for each job`
-    : name ? `The Assistant answers with ${option?.said ?? name}. Choose the models for each job` : 'Choose the models for each job', key ? 'needs a key' : '');
+  const chip = assistantChip(wire);
+  composer.setModel(chip.words, chip.title, chip.needs, chip.more);
 }
 const source = element<HTMLButtonElement>('source');
 const cameraPanel = element<HTMLElement>('camera-panel');
@@ -919,8 +958,18 @@ askStatus.textContent = 'Connecting to the studio…'; askForm.before(askStatus)
 let workspaceReady = false;
 const askRequests = new AskRequests();
 const askScope = () => ({ day: day?.id ?? null, thread: day?.active ?? null });
+function askBlocked(): string | null {
+  return assistantBlockReason(actionsPanel.capabilities(), workspaceReady, askRequests.pending(askScope()));
+}
 function updateAskAvailability(): void {
-  composer.send.disabled = !workspaceReady || askRequests.pending(askScope());
+  const reason = askBlocked();
+  composer.send.disabled = Boolean(reason);
+  for (const action of starters.querySelectorAll<HTMLButtonElement>('[data-ask]')) {
+    action.disabled = Boolean(reason);
+    action.title = reason ?? '';
+  }
+  document.dispatchEvent(new Event('hooke-assistant-readiness'));
+  for (const form of document.querySelectorAll('.study-ask-composer')) form.dispatchEvent(new Event('assistant-readiness'));
 }
 updateAskAvailability();
 const verdict = element<HTMLElement>('verdict');
@@ -958,18 +1007,95 @@ const comparePicker = new ComparePicker(element<HTMLFormElement>('compare-body')
 // Voice conversation (Talk button).
 const talkButton = element<HTMLButtonElement>('talk');
 const talkLabel = talkButton.querySelector<HTMLSpanElement>('.talk-label')!;
+const liveVoice = new LiveVoice(talkButton,changes=>{sendSettings(changes);renderTalk();});
 const voiceControls = Object.assign(document.createElement('div'), {className: 'voice-session-controls', hidden: true});
 const voiceStatus = Object.assign(document.createElement('span'), {className: 'voice-session-status'});
 voiceStatus.setAttribute('role', 'status');
 const voiceMute = Object.assign(document.createElement('button'), {type: 'button', textContent: 'Mute microphone'});
-voiceMute.onclick = () => { voice.setMuted(!voice.muted); voiceMute.textContent = voice.muted ? 'Unmute microphone' : 'Mute microphone'; voiceMute.setAttribute('aria-pressed', String(voice.muted)); };
+voiceMute.onclick = () => { voice.setMuted(!voice.muted); renderVoiceStatus(); voiceMute.textContent = voice.muted ? 'Unmute microphone' : 'Mute microphone'; voiceMute.setAttribute('aria-pressed', String(voice.muted)); };
 const voiceActivity = Object.assign(document.createElement('button'), {type: 'button', textContent: 'Activity'});
 voiceActivity.onclick = () => showActivity(true);
 voiceControls.append(voiceStatus, voiceMute, voiceActivity);
 talkButton.closest('form')!.prepend(voiceControls);
-const voice = new VoiceClient(handleVoice, renderVoiceState, (level) =>
-  talkButton.style.setProperty('--level', Math.min(1, level * 4).toFixed(2)),
-);
+const voiceEnd = Object.assign(document.createElement('button'), {type: 'button', className: 'voice-session-end', textContent: 'End Talk', hidden: true});
+voiceEnd.onclick = () => voice.stop();
+// After the voice gave up on a lost connection (or any failure): one press to talk again.
+const voiceRetry = Object.assign(document.createElement('button'), {type: 'button', className: 'voice-session-retry', textContent: 'Talk again', hidden: true});
+voiceRetry.onclick = () => startTalk();
+voiceControls.append(voiceEnd, voiceRetry);
+// Hold to talk's listening ring (marks.css): shown only while the key or Talk is held, wherever the Assistant is.
+const holdRing = Object.assign(document.createElement('div'), {className: 'talk-hold-ring', hidden: true});
+holdRing.setAttribute('role', 'status');
+holdRing.append(Object.assign(document.createElement('span'), {className: 'talk-hold-dot'}),
+  Object.assign(document.createElement('span'), {className: 'talk-hold-words', textContent: 'Listening'}));
+document.body.append(holdRing);
+const voice = new VoiceClient(handleVoice, renderVoiceState, (level) => {
+  const value = Math.min(1, level * 4).toFixed(2);
+  talkButton.style.setProperty('--level', value);
+  holdRing.style.setProperty('--level', value);
+  presence.mark.style.setProperty('--level', value);
+});
+
+// The voice's state, always in sight and true (voice-presence.ts): the server's `voice-state`, the user's own key held,
+// and Hooke's work in flight counted from the strip over the composer. Beside Talk (its mark and the status line), in
+// the Assistant header (a chip by its title), and with the Assistant closed as the presence pill in the Working strip.
+/** Whether the Assistant itself shows now (the Stage bar's Assistant pressed; the older layout: the chat not folded). */
+function assistantShown(): boolean {
+  if (document.body.dataset.workspaceStudy === 'true') {
+    const toggle = document.querySelector('.study-agent-toggle');
+    return toggle ? toggle.getAttribute('aria-pressed') === 'true' : true;
+  }
+  return document.body.dataset.chat !== 'hidden';
+}
+function openAssistant(): void {
+  if (document.body.dataset.workspaceStudy === 'true') window.dispatchEvent(new Event('workspace-show-agent'));
+  else setChatHidden(false);
+}
+const presence = new VoicePresence({
+  talk: () => voice.state,
+  openMic: () => voice.talkMode !== undefined && voice.talkMode !== 'hold' && !voice.muted,
+  held: () => { try { return !!talkHold.held && turns.open; } catch { return false; } }, // before Talk's hold is made: none
+  working: () => flightStrip.working,
+  assistantShown,
+  openAssistant,
+  sink: (pills) => shell.strip.set('voice', pills),
+  header: () => document.querySelector<HTMLElement>('.study-right-header'),
+  talkButton,
+  rendered: () => watchAssistant(),
+});
+const voiceLine = Object.assign(document.createElement('span'), {className: 'voice-session-line'});
+voiceStatus.replaceWith(voiceLine);
+voiceLine.append(presence.mark, voiceStatus);
+// The Assistant opening or closing: the presence pill shows or goes (its button's pressed state, read once it exists).
+let assistantWatched: Element | null = null;
+const assistantWatch = typeof MutationObserver === 'function' ? new MutationObserver(() => presence.render()) : null;
+function watchAssistant(): void {
+  if (!assistantWatch) return;
+  const toggle = document.querySelector('.study-agent-toggle');
+  if (!toggle || toggle === assistantWatched) return;
+  assistantWatched = toggle;
+  assistantWatch.observe(toggle, { attributes: true, attributeFilter: ['aria-pressed'] });
+}
+assistantWatch?.observe(document.body, { attributes: true, attributeFilter: ['data-chat', 'data-study-inspector', 'data-assistant-over'] });
+// Hooke's own work in flight on the Working strip too (hand-offs and think jobs; researchers have the shelf's pills),
+// from the same list as the strip over the composer, so both count the same; the voice's state counts it as well.
+const flightHidden = new Set<string>();
+function showFlight(entry: FlightEntry): void {
+  const shown = assistantShown();
+  if (!shown) openAssistant();
+  if (shown) entry.go(); else requestAnimationFrame(() => requestAnimationFrame(() => entry.go()));
+}
+function renderFlight(entries: readonly FlightEntry[]): void {
+  for (const key of [...flightHidden]) if (!entries.some((entry) => entry.key === key)) flightHidden.delete(key);
+  shell.strip.set('handoffs', flightPills(entries, flightHidden, showFlight, (key) => { flightHidden.add(key); renderFlight(flightStrip.entries); }));
+  renderVoiceStatus();
+}
+flightStrip.onChange = renderFlight;
+/** The server's list of Hooke's work in flight joins the one list (a key its row or researcher shows is not doubled). */
+function revealFlight(key: string): void {
+  if (key.startsWith('handoff:') && chat.revealHandoff(key.slice(8))) return;
+  showActivity(true);
+}
 
 // The chat: the conversation open now, typed and spoken (chatlog.ts). Its Activity is the side bar's Activity.
 const activityNavigation = new ActivityNavigation({
@@ -993,6 +1119,29 @@ const downloadPills = new DownloadPills((model) => { if (!actionsPanel.showDownl
   (pills) => shell.strip.set('downloads', pills));
 element<HTMLButtonElement>('activity-toggle').addEventListener('click', () => showActivity(!activityShown()));
 element<HTMLButtonElement>('activity-close').addEventListener('click', () => showActivity(false));
+/** The experiments the server has told this studio of, by Project and id (experiment-card.ts; experiments.py). */
+const experiments = new Map<string, import('./experiment-card').ExperimentWire>();
+async function experimentAct(action: 'run' | 'change' | 'continue' | 'stop' | 'open', x: import('./experiment-card').ExperimentWire): Promise<void> {
+  if (action === 'change') { // the user's own words change it: the composer, ready for them
+    const fill = `Change ${x.name}: `;
+    composer.set(fill); question.focus(); question.setSelectionRange(fill.length, fill.length);
+    return;
+  }
+  try {
+    const reply = await connection.request('experiment', { action, id: x.id, ...(action === 'run' ? { version: x.version } : {}) });
+    if (!reply.ok) showHint(String(reply.error || 'That did not work.'), true);
+  } catch { showHint('The connection was lost; the experiment’s card shows what happened once it is back.', true); }
+}
+/** The Project cards the server has told this studio of, by id (project-card.ts; brain/toolbox/projects.py). */
+const projectCards = new Map<string, import('./project-card').ProjectCardWire>();
+async function projectCardPress(press: import('./project-card').ProjectCardPress, x: import('./project-card').ProjectCardWire): Promise<void> {
+  try {
+    const reply = 'open' in press
+      ? await connection.request('session', { action: 'switch', id: press.open }) // Open: the studio's own switch
+      : await connection.request('project-card', { action: press.action, id: x.id });
+    if (!reply.ok) showHint(String(reply.error || 'That did not work.'), true);
+  } catch { showHint('The connection was lost; the card shows what happened once it is back.', true); }
+}
 const chat = new ChatLog(element<HTMLOListElement>('log'), starters, {
   activity: element<HTMLOListElement>('activity-log'),
   openActivity: () => showActivity(true),
@@ -1019,11 +1168,16 @@ const chat = new ChatLog(element<HTMLOListElement>('log'), starters, {
   },
   // Researcher cards under the request that started each (chat-cards.ts), said as their Tab and pill say them.
   researchCards: { list: () => research.sessions.values(), view: researcherCardView, open: (rid) => openStudyResearch(rid) },
+  // Experiment cards under the request that planned each: the plan, Run it and Change, how it goes, its results.
+  experimentCards: { list: () => experiments.values(), act: experimentAct },
+  // Project cards under the request that made each: a tidy with Do it and Not now, then Undo; "which Project?" rows.
+  projectCards: { list: () => projectCards.values(), press: projectCardPress, current: () => sessionsModel.current },
   cells: { make: (state, label) => litCell(state, { size: 12, label }), set: (cell, state, label) => setLitCell(cell as SVGSVGElement, state, { size: 12, label }) },
   ResizeObserver: typeof ResizeObserver === 'function' ? ResizeObserver : null,
   describe: (ids) => notes.describeObjects(ids),
   hint: (text) => chat.system(text),
   steps: (steps) => { assistantSteps = steps; stepPills.update(steps); },
+  flight: (entries) => flightStrip.set('handoffs', entries),
   voiceLive: () => voice.state === 'live' || voice.state === 'connecting',
   unread: () => {
     if (document.body.dataset.chat === 'hidden') chatUnread.hidden = false;
@@ -1108,6 +1262,12 @@ function handleMessage(message: ServerMessage): void {
     case 'agent-connections': // an outside agent asked to connect, or the list changed (ADR 0026)
       agentConnections.message(message);
       break;
+    case 'agents': // the outside agents Hooke started changed (ADR 0029): the Agents panel
+      agentsPanel.message(message);
+      break;
+    case 'onboarding-changed': // an agent moved the walkthrough on (the door's example): its card rereads where it is
+      void exampleGuide.agentAdvanced();
+      break;
     case 'presentation-admitted': // WorkspaceSession owns placement correlation.
     case 'workspace-ready': // Link owns correlated settlement; runtime installation is separate.
       break;
@@ -1158,6 +1318,7 @@ function handleMessage(message: ServerMessage): void {
       chat.apply(message); // the chat shows the active conversation
       break;
     case 'session-cleared': // the shared View dispatcher retired old overlay identities; Made in this session is another's
+      marks.clear(); // what the voice pointed at belonged to the Project left
       madeToday.sessionChanged();
       measurementsPage.sessionChanged();
       connectionStart.cleared();
@@ -1166,6 +1327,7 @@ function handleMessage(message: ServerMessage): void {
     case 'thread': // the active conversation as it was shown: replaces the log
     case 'chat':
     case 'chat-action':
+    case 'handoff': // a request the voice handed to Hooke's brain, as it goes (handoffs.ts)
     case 'app-notice':
     case 'activity': // a line of Activity: a request's record, a click, a studio action, a setting, a model, a researcher
     case 'execution':
@@ -1182,6 +1344,16 @@ function handleMessage(message: ServerMessage): void {
       break;
     case 'notes':
       notes.apply(message);
+      break;
+    case 'project-card':
+    case 'project-cards':
+      for (const x of message.type === 'project-card' ? [message.card] : message.cards) projectCards.set(x.id, x);
+      chat.projectCardsChanged();
+      break;
+    case 'experiment':
+    case 'experiments':
+      for (const x of message.type === 'experiment' ? [message.experiment] : message.experiments) experiments.set(`${x.session}:${x.id}`, x);
+      chat.experimentsChanged();
       break;
     case 'research':
     case 'research-list':
@@ -1260,7 +1432,8 @@ function handleMessage(message: ServerMessage): void {
       renderSetup(message);
       for (const p of pickers) p.render(message); // both menus draw this list too: one source, nothing to keep in step
       renderComposerModel(message);
-      actionsPanel.setCapabilities(message); // the Actions panel's rows and whether each can run here
+      liveVoice.available(message.roles.find(role=>role.id==='voice')?.options??[]);
+      actionsPanel.setCapabilities(message); updateAskAvailability(); // the Actions panel's rows and whether each can run here
       { const names = new Map((message.models ?? []).map((row) => [row.id, row.name] as [string, string]));
         if (JSON.stringify([...names]) !== JSON.stringify([...catalogNames])) { catalogNames = names; research.render(); } }
       downloadPills.update(message.setup?.downloads ?? [], message.models ?? []); // Ready only when its model is
@@ -1268,7 +1441,14 @@ function handleMessage(message: ServerMessage): void {
       break;
     case 'settings':
       view.outlineStyle = message.settings.style ?? 'classic';
+      // The one-brain voice talks over WebRTC only; its TALK and talk key decide how Talk is held (talk.ts).
+      voiceSetting = message.settings.voice ?? '';
+      talkSetting = message.settings.talk === 'open' ? 'open' : 'hold';
+      talkKeySetting = talkKey(message.settings.talk_key);
+      heardCueSetting = heardCue(message.settings.heard_cue);
+      liveVoice.settings(voiceSetting,talkSetting);
       voice.link = message.settings.voicelink === 'webrtc' ? 'webrtc' : 'relay';
+      renderTalk();
       view.outlineColor = OUTLINE_COLORS[message.settings.outlineColor ?? 'pink'] ?? OUTLINE_COLORS.pink;
       outlineColourName = message.settings.outlineColor ?? 'pink';
       break;
@@ -1277,12 +1457,18 @@ function handleMessage(message: ServerMessage): void {
       appObjective = message.objective;
       renderStatus();
       break;
+    case 'guide':
+      view.guide = { ...message, at: performance.now() };
+      break;
     case 'coach':
       view.coach = message;
       if (message.advice && message.advice !== lastAdvice) showHint(message.advice);
       lastAdvice = message.advice;
       break;
     case 'thinking':
+      // A voice hand-off's working signal is its row's and the voice's state's (handoffs.ts, voice-presence.ts): it never
+      // turns the typed request's slot on or clears it early.
+      if (message.channel === 'voice') break;
       chat.thinking(message.on, message.phase);
       break;
     case 'arena': {
@@ -1327,12 +1513,10 @@ function handleMessage(message: ServerMessage): void {
         chat.settled(); // the request is over: its slot goes (its answer, if any, arrived before this reply)
         const failure = askRequests.settle(message.requestId, message.ok, message.error, askScope(), question.value);
         updateAskAvailability();
-        // Whoever sent this request (a New researcher Tab) learns whether the Assistant accepted it.
-        // `refused`: the answer's start_researcher refusal (a missing key, the cap…), so that Tab says it at once.
         const runs = (message as { actions?: ToolRun[] }).actions ?? [];
-        const refused = runs.some((run) => run.tool === 'start_researcher' && run.ok) ? null
-          : runs.find((run) => run.tool === 'start_researcher' && run.ok === false)?.summary ?? null;
-        document.dispatchEvent(new CustomEvent('hooke-ask-settled', { detail: { requestId: message.requestId, ok: message.ok, error: failure?.error ?? null, refused } }));
+        document.dispatchEvent(new CustomEvent('hooke-ask-settled', {
+          detail: { requestId: message.requestId, ok: message.ok, error: failure?.error ?? message.error ?? null, runs }
+        }));
         if (failure) {
           diagnostic(failure.error, { day: failure.day, thread: failure.thread, deduplicate: false });
           if (failure.current) {
@@ -1410,6 +1594,20 @@ function handleMessage(message: ServerMessage): void {
       });
       break;
     }
+    case 'table-window': { // the Assistant's measurements table, in the window Open in Measurements opens (agent-table.ts)
+      const result = openTableWindow(message, { current: () => reporter.matchesStructuralPin(message.workspacePin) });
+      connection.send({ type: 'table-window-result', id: message.id, session: message.session, workspacePin: message.workspacePin, result });
+      reporter.askNow(); // done is the report showing it there (table_window.py)
+      if (document.hidden) reportWorkspace(performance.now());
+      break;
+    }
+    case 'web-window': { // a web page or video from the web, in a sandboxed window on this Tab (web-window.ts; web_window.py)
+      const result = openWebWindow(message, { current: () => reporter.matchesStructuralPin(message.workspacePin) });
+      connection.send({ type: 'web-window-result', id: message.id, session: message.session, workspacePin: message.workspacePin, result });
+      reporter.askNow(); // done is the report showing it there, its frame loaded (web_window.py)
+      if (document.hidden) reportWorkspace(performance.now());
+      break;
+    }
     case 'reader': // the Assistant opens (or closes) a Data item in the reader on this Tab (ticket 66, D6; data_reader.py)
       // workspace-study.ts opens it as a Data row's click does; done is the screen report showing it, so report now.
       window.dispatchEvent(new CustomEvent('hooke-reader-request', { detail: { ...message, check: () => reporter.matchesStructuralPin(message.workspacePin) } }));
@@ -1427,7 +1625,11 @@ function handleMessage(message: ServerMessage): void {
     }
     case 'screen-look': // look_at_screen: a picture of the workspace as composed now
       // Canonical acquisition never falls back to a DOM/media approximation.
-      if (message.schema !== 'workspace-capture-v1') connection.send({ type: 'screen-image', id: message.id, jpeg: composeScreen() });
+      if (message.schema !== 'workspace-capture-v1') {
+        // Composed in short tasks (captureWindow), so the live view keeps its frames while it is taken.
+        const id = message.id;
+        void captureWindow(document.body).then((shot) => shot.jpeg, () => '').then((jpeg) => connection.send({ type: 'screen-image', id, jpeg }));
+      }
       break;
     case 'sources': // the open session's sources changed (ADR 0022): the side bar's Assets draws them
       // Something was put on stage, here or in another studio: a new session's home has had its answer.
@@ -1652,50 +1854,317 @@ document.addEventListener('keydown', (event) => {
   if (index >= 0 && index < trial.arms.length) setSolo(view.solo === trial.arms[index].letter ? null : trial.arms[index].letter);
 });
 
-talkButton.addEventListener('click', () => {
+// Talk: a click starts and ends the conversation (GPT-Live, and the one brain with an open mic); with the one brain
+// in hold mode the conversation stays connected and each turn is held (TalkHold below), so a click only connects.
+talkButton.addEventListener('click', (event) => {
+  if (holdToTalk()) {
+    // Held by the pointer (TalkHold); a keyboard press connects, and End Talk ends.
+    if (event.detail === 0 && (voice.state === 'off' || voice.state === 'error')) startTalk();
+    return;
+  }
   if (voice.state === 'live' || voice.state === 'connecting') {
     voice.stop();
     return;
   }
-  if (!workspaceSession || !workspaceReady) { showHint('Reconnect to the studio before starting Talk.'); return; }
-  if (scientificAskSelection()) { showHint('Talk uses the Stage. Remove the saved attachment before starting Talk.'); return; }
-  void voice.start(workspaceSession.voiceTarget());
+  startTalk();
 });
+
+function startTalk(): void {
+  if (document.body.dataset.studyNeutral === 'true') {
+    document.querySelector<HTMLButtonElement>('.launcher-assistant button[title="Dictate a message to Hooke"]')?.click();
+    return;
+  }
+  if (!workspaceSession || !workspaceReady) { showHint('Reconnect to the studio before starting Talk.'); return; }
+  if (liveVoice.unavailable) {
+    showHint('Choose a ready voice or add a provider key in Models.');
+    navigateStudio('#models');
+    return;
+  }
+  if (scientificAskSelection()) { showHint('Talk uses the Stage. Remove the saved attachment before starting Talk.'); return; }
+  // Not allowed yet: the microphone card first, whose button starts Talk in its own click (mic-card.ts).
+  const card = needsMicCard(micState, micHeardBefore(), macApp);
+  if (card) { micCard.show(card); setChatHidden(false, false); renderTalk(); return; }
+  connectTalk();
+}
+
+/** Talk connects now, in the click or key press that asked for it (its audio is allowed to start in that gesture). */
+function connectTalk(): void {
+  if (!workspaceSession) return;
+  const { model, talk }=liveVoice;
+  liveVoice.connected(model);
+  void voice.start({...workspaceSession.voiceTarget(),model,talk,route:liveVoice.automatic?'auto':undefined});
+}
+
+// The microphone moment (mic-card.ts; Will's feel check, 29 Oct). The permission is read ahead of any press, so a press
+// decides at once, inside its own gesture; a prompt that is up is the card's "Allow" state, never "Connecting".
+let micState: MicPermission = 'unknown';
+const macApp = !!(window as unknown as { webkit?: { messageHandlers?: unknown } }).webkit?.messageHandlers;
+/** Waiting on a microphone prompt that is really up (a granted microphone opens at once: nothing to wait for). */
+function micWaiting(): boolean {
+  return voice.awaitingMic && (micCard.state !== null || micState !== 'granted');
+}
+function micHeardBefore(): boolean {
+  try { return localStorage.getItem('mic-heard') === '1'; } catch { return false; }
+}
+const micCard = new MicCard({
+  act: () => { micCard.show('asking'); connectTalk(); },
+  words: () => ({ keyWords: talkKeyWords(talkKeySetting), macApp }),
+});
+void micPermission((navigator as unknown as { permissions?: Parameters<typeof micPermission>[0] }).permissions, (state) => {
+  micState = state;
+  // Turned on from the site settings while the card says it is off: the card goes, and the next press starts Talk.
+  if (state === 'granted' && micCard.state === 'blocked') { micCard.hide(); renderTalk(); }
+}).then((state) => { micState = state; });
+askForm.before(micCard.root);
+askForm.before(flightStrip.root); // right over the composer
+askForm.before(agentsPanel.asksRoot); // an outside agent's ask, answered here or by voice (ADR 0029)
+
+// --- The one-brain voice (PARTNER_VOICE): hold to talk, its window snapshots and its marks (talk.ts, marks.ts). ---
+let voiceSetting = '';
+let talkSetting: 'hold' | 'open' = 'hold';
+let talkKeySetting: TalkKey = 'control-option';
+let heardCueSetting: HeardCue = 'tone';
+/** Whether Talk is held for each turn: the session's own word once it has said it, else the settings. */
+function holdToTalk(): boolean {
+  if (document.body.dataset.studyNeutral === 'true') return false;
+  if (voice.state === 'live' || voice.state === 'connecting') {
+    if (voice.talkMode !== undefined) return voice.talkMode === 'hold'; // GPT-Live announces none: a toggle
+    if (voice.state === 'live') return false;
+  }
+  return canHold(liveVoice.model) && liveVoice.talk === 'hold';
+}
+// Held turns (talk.ts TalkTurns): with Talk off, the key connects only once held alone, so a VoiceOver command never
+// opens the microphone or a paid call; the button connects at once.
+const turns = new TalkTurns({
+  voice,
+  start: startTalk,
+  began: (n) => {
+    marks.clear(); // barge-in: what it pointed at goes with what it was saying
+    renderVoiceStatus();
+    // What the window looks like as the user starts to speak, sent with the turn (amendment 1). The pictures are
+    // taken in this task; the rest is composed without holding up the live view (screen.ts captureWindow).
+    void windowSnapshot(`talk-${n}`, 1280, windowCapture).then((shot) => voice.tellVoice(shot));
+  },
+  changed: () => renderTalk(),
+});
+const talkHold = new TalkHold({
+  enabled: holdToTalk,
+  key: () => talkKeySetting,
+  press: () => { takeover.input('talk'); heardRing.clear(); turns.press(); }, // told first: nothing the partner queued runs after you speak
+  heldAlone: (via) => turns.heldAlone(via),
+  release: () => {
+    const said = turns.open;
+    if (said) heardRing.released(); // the ring stays as sent until the server says it heard the turn (heard.ts)
+    turns.release();
+    // Nothing is said to be sent until the server says it took the turn (`heard`): a turn it drops (too short, or lost
+    // on a reconnect) never shows as waiting for an answer (Will's feel check, 29 Oct).
+    if (said) renderVoiceStatus();
+  },
+  cancel: (why) => { const said = turns.open; heardRing.clear(); turns.cancel(why); if (said) renderVoiceStatus(); },
+});
+// The sign it heard you (heard.ts; the live-partner spec, decision 1): the ring settles and, with HEARD_CUE "tone", a
+// soft tone plays in the voice's own speaker context, once per turn and never for one older than the newest begun.
+const heardRing = new HeardRing({ render: () => renderTalk() });
+const heardTone = new HeardTone({ shared: () => voice.cueContext() });
+const heardSign = heardHandler({ turn: () => turns.turn, cue: () => heardCueSetting, settle: () => heardRing.settle(), tone: () => heardTone.play() });
+talkHold.attach(window, document);
+talkHold.attachButton(talkButton);
+// The Project voice has authority in its Project. While choosing a destination only
+// the launcher's composer receives speech, and no background microphone can act on the previous Project.
+const launcherVoice = new MutationObserver(() => {
+  if (document.body.dataset.studyNeutral === 'true') {
+    talkHold.cancel();
+    if (voice.state === 'live' || voice.state === 'connecting') voice.stop();
+  }
+});
+launcherVoice.observe(document.body, {attributes:true, attributeFilter:['data-study-neutral']});
+
+/** The window now for the voice: a granted tab share's frame, else the window composed (screen.ts). */
+const windowCapture: WindowCapture = {
+  share: async (side) => workspaceSession ? workspaceSession.shareSnapshot(side) : null,
+  compose: (side) => captureWindow(document.body, { maxSide: side }),
+};
+
+const marksPainter = new SvgMarksPainter(document);
+const canvasRect = (box: [number, number, number, number]): [number, number, number, number] => {
+  const r = view.canvas.getBoundingClientRect();
+  return [r.left + box[0], r.top + box[1], box[2] - box[0], box[3] - box[1]];
+};
+const liveShown = () => { const r = view.canvas.getBoundingClientRect(); return r.width > 2 && r.height > 2 && !view.canvas.closest('[hidden]'); };
+const markHooks: MarkHooks = {
+  doc: document as unknown as MarkDocument,
+  viewport: () => [innerWidth, innerHeight],
+  outline: (id) => {
+    if (!view.hasObject(id)) return { why: 'not-found' };
+    if (!liveShown()) return { why: 'hidden' };
+    const box = view.objectInView(id) ? view.objectCanvasBox(id) : null;
+    return box ? { rect: canvasRect(box) } : { why: 'out-of-view' };
+  },
+  member: (population, member) => {
+    if (!liveShown()) return { why: 'hidden' };
+    const box = view.memberCanvasBox(population, member);
+    return typeof box === 'string' ? { why: box } : { rect: canvasRect(box) };
+  },
+  population: (id) => {
+    if (!liveShown()) return { why: 'hidden' };
+    const box = view.populationCanvasBox(id);
+    return typeof box === 'string' ? { why: box } : { rect: canvasRect(box) };
+  },
+  anchor: (ref) => {
+    const h = view.header;
+    if (!h) return null;
+    // The frame the model saw; one too old to place is taken as the frame shown now.
+    const offset = view.frameOffset(ref?.id) ?? view.frameOffset();
+    return offset ? { crop: ref?.crop ?? fovCrop(h.fov, h.w, h.h), offset } : null;
+  },
+  frame: (points, anchor) => {
+    if (!liveShown()) return { why: 'hidden' };
+    const placed = view.sourcePointsOnCanvas(points, anchor.offset);
+    if (!placed) return { why: 'out-of-view' };
+    // Moved out of the eyepiece: not drawn over the dark around it.
+    const disc = view.discOnCanvas();
+    const cx = placed.reduce((a, p) => a + p[0], 0) / placed.length, cy = placed.reduce((a, p) => a + p[1], 0) / placed.length;
+    if (disc && Math.hypot(cx - disc[0], cy - disc[1]) > disc[2]) return { why: 'out-of-view' };
+    const r = view.canvas.getBoundingClientRect();
+    return placed.map(([x, y]) => [r.left + x, r.top + y]);
+  },
+  panel: (name) => panelPlace(name),
+  researcherRids: (n) => {
+    const numbered = [...research.sessions.values()].filter((s) => s.n === n && s.purpose === 'research');
+    const here = numbered.filter((s) => !sitting || s.sitting === sitting);
+    return (here.length ? here : numbered).map((s) => s.rid);
+  },
+};
+const marks = new Marks({ hooks: markHooks, paint: (drawn, now) => marksPainter.paint(drawn, now), frame: (fn) => requestAnimationFrame(fn) });
+
+/** A panel by its screen-report name (SCREEN_PANELS, the live view, the Tab row). */
+function panelPlace(name: string): Place {
+  if (name === 'live') return liveShown() ? { rect: canvasRect([0, 0, view.canvas.getBoundingClientRect().width, view.canvas.getBoundingClientRect().height]) } : { why: 'hidden' };
+  if (name === 'workspace-tabs') return elementPlace(document.getElementById('workspace-tabs-strip') as unknown as MarkElement | null, [innerWidth, innerHeight]);
+  const entry = SCREEN_PANELS.find(([id]) => id === name);
+  if (!entry) return { why: 'not-found' };
+  const [, panel, root] = entry;
+  if (!panel.isOpen() || panel.isVisible?.() === false) return { why: 'hidden' };
+  const r = panel.footprint() ?? document.getElementById(root)?.getBoundingClientRect() ?? null;
+  return r && r.right - r.left > 2 && r.bottom - r.top > 2 ? { rect: [r.left, r.top, r.right - r.left, r.bottom - r.top] } : { why: 'hidden' };
+}
+
+/** The partner's own messages: a snapshot to take now (act, then look), marks to draw or clear (partner.ts). */
+// Hands (drive.ts): the partner cursor before each intent, and the user's input taking control back in that task.
+const partnerCursor = new PartnerCursor({ hooks: markHooks, paint: (state) => cursorPainter.paint(state), reply: (command) => voice.tellVoice(command),
+  frame: (fn) => requestAnimationFrame(fn), still: typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches });
+const cursorPainter = new CursorPainter(document);
+const takeover = new Takeover({ cursor: partnerCursor, send: (command) => voice.tellVoice(command) });
+takeover.attach(window);
+voice.onPartner = partnerHandler({ reply: (command) => voice.tellVoice(command), capture: windowCapture, marks,
+  drive: { cursor: partnerCursor, takeover }, heard: (message) => { if (heardSign(message)) renderVoiceStatus(); },
+  // The voice's state, the server's: shown at once, and its own list of Hooke's work joins the one in-progress list.
+  voiceState: (message) => { presence.serverState(message); flightStrip.set(VOICE_SOURCE, voiceEntries(message, revealFlight)); renderVoiceStatus(); } });
+voice.onInput = (active) => {
+  voiceLine.toggleAttribute('data-input', active);
+  if (active && talkButton.dataset.output === 'muted') marks.clear();
+};
+voice.onOutput = (muted) => {
+  if (muted) {
+    talkButton.dataset.output = 'muted';
+    if (voiceLine.hasAttribute('data-input')) marks.clear();
+  } else delete talkButton.dataset.output;
+};
 
 // While connecting the word is "Cancel" (its accessible name says Cancel Talk, and the status above says it is
 // connecting): the composer's row keeps the Assistant's model named in full beside it (hooke-words, 2026-10-25).
+// Held turns say what holding does instead: Hold to talk, Listening while held.
 function talkLabelText(state: VoiceState): string {
+  if (micWaiting()) return 'Microphone';
+  if (holdToTalk() && (state === 'off' || state === 'error')) return 'Start voice';
+  if (holdToTalk()) return turns.open ? 'Listening' : state === 'connecting' ? 'Connecting' : 'Hold to talk';
   if (state === 'live') return 'End Talk';
   if (state === 'connecting') return 'Cancel';
   return 'Talk';
 }
 
+/** The parts of Talk that depend on how it is held: its word, its name, End Talk and Mute, the listening ring. */
+function renderTalk(): void {
+  const state = voice.state, hold = holdToTalk(), keyWords = talkKeyWords(talkKeySetting);
+  talkLabel.textContent = talkLabelText(state);
+  if (hold) {
+    talkButton.setAttribute('aria-label', state === 'off' || state === 'error' ? 'Connect voice to hold to talk' : `Hold to talk (or hold ${keyWords})`);
+    talkButton.title = state === 'off' || state === 'error' ? `Talk about the view: click to connect, then hold Talk or ${keyWords} while you speak`
+      : `Hold to talk, or hold ${keyWords}; Escape while holding drops it`;
+  } else {
+    if (state === 'connecting') talkButton.setAttribute('aria-label', 'Cancel Talk'); else talkButton.removeAttribute('aria-label');
+    talkButton.title = state === 'live' || state === 'connecting' ? 'End Talk (delegated work continues)' : 'Talk about the view (uses the microphone)';
+  }
+  voiceEnd.hidden = !hold || (state !== 'live' && state !== 'connecting');
+  voiceRetry.hidden = state !== 'error';
+  voiceMute.hidden = state !== 'live' || hold; // held turns: the microphone is on only while held
+  const holding = !!talkHold.held && (turns.open || turns.pending);
+  if (holding) talkButton.dataset.holding = ''; else delete talkButton.dataset.holding;
+  // After a release the ring stays as sent, then settles once heard (heard.ts HeardRing); its words fade, unchanged.
+  const after = holding ? null : heardRing.state;
+  holdRing.hidden = !holding && !after;
+  holdRing.dataset.state = after ?? (turns.open ? 'listening' : 'connecting');
+  if (holding) holdRing.lastElementChild!.textContent = turns.open ? 'Listening' : micCard.state ? 'Turn on the microphone first'
+    : voice.state === 'live' ? 'Hold to talk' : 'Connecting… keep holding';
+}
+
 function renderVoiceState(state: VoiceState, detail?: string): void {
   talkButton.setAttribute('aria-pressed', String(state === 'live'));
   talkButton.dataset.state = state;
-  talkLabel.textContent = talkLabelText(state);
-  if (state === 'connecting') talkButton.setAttribute('aria-label', 'Cancel Talk'); else talkButton.removeAttribute('aria-label');
   voiceControls.hidden = state === 'off';
-  voiceMute.hidden = state !== 'live';
-  voiceStatus.textContent = state === 'connecting' ? detail ?? 'Connecting microphone and voice provider…'
-    : state === 'error' ? detail ?? 'Voice needs attention. Open Activity.' : voice.muted ? 'Microphone muted' : 'Listening';
-  talkButton.title = state === 'live' || state === 'connecting' ? 'End Talk (delegated work continues)' : 'Talk about the view (uses the microphone)';
-  if (state === 'error' && detail) chat.system(detail);
+  if(state==='off'||state==='error')liveVoice.connected();
+  // The microphone's own wait is the card's (mic-card.ts): "Connecting" is only the real connect.
+  if (micWaiting()) micCard.show('asking');
+  else if (state === 'live' || (state === 'connecting' && micCard.state === 'asking')) micCard.hide();
+  else if (state === 'error' && voice.micBlocked) micCard.show('blocked');
+  if (state === 'live') { try { localStorage.setItem('mic-heard', '1'); } catch { /* not remembered */ } }
+  // A Talk session's state is its own: nothing an earlier one said is kept (the server says the new one's as it goes).
+  if (state !== 'live') { presence.reset(); flightStrip.set(VOICE_SOURCE, []); }
+  presence.render();
+  voiceStatus.textContent = statusLine(detail);
+  turns.stateChanged(state, !!talkHold.held);
+  if (state === 'off' || state === 'error') { marks.clear(); heardRing.clear(); }
+  renderTalk();
+  if (state === 'error' && detail && !voice.micBlocked) chat.system(detail); // a blocked microphone: the card says it
   if (state !== 'live') {
-    setVoiceWorking(false);
     chat.voice.stopped();
     clearStateHint('voice');
   }
+}
+
+/** Talk's status line: the microphone's wait, connecting and a problem in their own words; live, what the voice is
+ * doing (voice-presence.ts: "Thinking", "Speaking · 2 working", "Hooke is working · 2"), else how to talk. */
+function statusLine(detail?: string): string {
+  if (micWaiting()) return 'Allow the microphone to talk';
+  if (voice.state === 'connecting') return detail ?? 'Connecting to the voice…';
+  if (voice.state === 'error') return detail ?? 'Voice needs attention. Open Activity.';
+  const view = presence.view;
+  if (view.status) return view.also ? `${view.status} · ${view.also}` : view.status;
+  return holdToTalk() ? holdWords() : voice.muted ? 'Microphone muted' : 'Listening';
+}
+/** The voice's state drawn again, and the status line with it (live only: connecting and problems keep their words). */
+function renderVoiceStatus(): void {
+  presence.render();
+  if (voice.state === 'live') voiceStatus.textContent = statusLine();
+}
+
+/** The status while turns are held: what to do now. */
+function holdWords(): string {
+  return turns.open ? 'Listening · let go to send, Escape to drop it' : `Hold ${talkKeyWords(talkKeySetting)} or Talk, and speak`;
 }
 
 function handleVoice(event: VoiceEvent): void {
   switch (event.kind) {
     case 'status': {
       const phase = String(event.data?.phase ?? '');
-      const words: Record<string,string> = {listening:'Listening · speak when ready', processing:'Heard you · waiting for a response', speaking:'Speaking', muted:'Microphone muted', reconnecting:'Reconnecting audio…'};
-      voiceStatus.textContent = (words[phase] ?? 'Voice needs attention') +
-        (voice.muted && phase !== 'muted' ? ' · microphone muted' : '');
-      if (phase === 'listening') showStateHint('voice', 'Listening. Ask about the view or your work.');
+      const hold = holdToTalk();
+      // A voice that sends no state of its own (GPT-Live) is shown from these; the one brain's are the server's.
+      presence.setFallback(phase === 'processing' ? 'processing' : phase === 'speaking' ? 'speaking' : phase === 'listening' ? 'listening' : null);
+      if (phase === 'muted' || phase === 'reconnecting') voiceStatus.textContent = phase === 'muted' ? 'Microphone muted' : 'Reconnecting…';
+      else if (!['listening', 'processing', 'speaking'].includes(phase)) voiceStatus.textContent = 'Voice needs attention';
+      else { renderVoiceStatus(); if (voice.muted && !hold) voiceStatus.textContent += ' · microphone muted'; }
+      if (phase === 'listening') showStateHint('voice', hold ? `Hold ${talkKeyWords(talkKeySetting)}, or hold Talk, and ask about the view or your work.` : 'Listening. Ask about the view or your work.');
+      marks.phase(phase); // marks stay while it speaks and go a moment after
       break;
     }
     case 'diagnostic': {
@@ -1709,7 +2178,12 @@ function handleVoice(event: VoiceEvent): void {
       break;
     }
     case 'model':
+      if (event.data?.autoModels) {
+        const models = [...new Set(Object.values(event.data.autoModels))].join(', ');
+        chat.system(`The default planner rejected its key. Auto is using ${models} for unpinned actions until restart. Check Models to change this.`);
+      }
       showStateHint('voice', `Connecting to ${String(event.data?.label ?? 'the voice model')}…`);
+      renderTalk(); // the session said how it hears you (hold or open)
       break;
     case 'input_transcript': // interim transcripts replace each other until the final one
       if (!event.data?.journaled) chat.voice.heard(event.text, !!event.data?.interim);
@@ -1718,17 +2192,17 @@ function handleVoice(event: VoiceEvent): void {
       if (!event.data?.journaled) chat.voice.said(event.text);
       break;
     case 'interrupted':
-      break; // the user talking over the voice ends neither line; its words may go on
+      marks.clear();renderVoiceStatus();break;
     case 'turn_complete':
       if (endsVoiceTurn(event)) chat.voice.turnEnd();
       break;
-    // The voice handed something to the app: the Talk dot breathes while it works (the chat
-    // stays for what was said; the view shows what was done).
+    // The voice handed something to the app: for a voice that sends no state of its own (GPT-Live), it is thinking until
+    // the result comes (never a timer); the one brain's state is the server's (voice-state).
     case 'tool_call':
-      setVoiceWorking(true);
+      presence.setFallback('tool');
       break;
     case 'tool_result':
-      if (!event.data?.interim) setVoiceWorking(false);
+      if (!event.data?.interim) presence.setFallback(null);
       break;
     case 'error':
       chat.system(`Voice: ${String(event.data?.message ?? 'something went wrong')}`);
@@ -1736,16 +2210,6 @@ function handleVoice(event: VoiceEvent): void {
   }
 }
 
-let workingTimer = 0;
-function setVoiceWorking(on: boolean): void {
-  window.clearTimeout(workingTimer);
-  if (on) {
-    talkButton.dataset.working = '';
-    workingTimer = window.setTimeout(() => delete talkButton.dataset.working, 20000);
-  } else {
-    delete talkButton.dataset.working;
-  }
-}
 
 /** A capability's run page (a run pill, a researcher's Used row): its task in Tools, or its Models entry. */
 function openRunPage(capability: string): void {
@@ -1754,21 +2218,25 @@ function openRunPage(capability: string): void {
   else actionsPanel.open(capability);
 }
 function ask(text: string, capabilityTrial?: string): boolean {
+  return sendAsk(text, capabilityTrial) !== null;
+}
+function sendAsk(text: string, capabilityTrial?: string, research = false): string | null {
   const trimmed = text.trim();
-  if (!trimmed) return false;
+  if (!trimmed) return null;
+  const blocked = askBlocked();
+  if (blocked) { askStatus.hidden = false; askStatus.textContent = blocked; return null; }
   // The frame on screen when you asked is the one the answer is about.
   try {
     if (!workspaceSession) throw new Error('Workspace connection is unavailable');
     const selected = scientificAskSelection();
     const id = workspaceSession.ask(trimmed, {capabilityTrial, ...(selected ? { scientificInput: selected.input } : {})});
-    askRequests.started(id, trimmed, askScope()); updateAskAvailability();
-    document.dispatchEvent(new CustomEvent('hooke-ask-sent', { detail: { requestId: id, text: trimmed } }));
+    askRequests.started(id, research ? '' : trimmed, askScope()); updateAskAvailability();
     askStatus.hidden = true;
     chat.sent(); // your own send: the log follows to its end
-    return true;
+    return id;
   } catch (error) {
     requestSendFailed(error);
-    return false;
+    return null;
   }
 }
 
@@ -1776,6 +2244,11 @@ function diagnostic(error: unknown, options: LocalNoticeOptions = { deduplicate:
   chat.system(askError(error), options);
   return () => {}; // Activity retains local occurrences after a transient condition retires.
 }
+// The Project arrangement's own checks that did not pass (workspace-views.ts layoutDiagnostic): Activity, never a toast.
+window.addEventListener('workspace-layout-diagnostic', (event) => {
+  const detail = (event as CustomEvent<unknown>).detail;
+  if (typeof detail === 'string' && detail) diagnostic(new Error(detail));
+});
 function requestSendFailed(error: unknown): void {
   updateAskAvailability(); diagnostic(error, { deduplicate: false });
   askStatus.hidden = false;
@@ -1788,10 +2261,9 @@ askForm.addEventListener('submit', (event) => {
 
 for (const button of starters.querySelectorAll<HTMLButtonElement>('button')) {
   button.addEventListener('click', () => {
-    // A starter either asks at once, or puts the start of a request in the box to finish (Start a researcher…).
-    const fill = button.dataset.fill;
-    if (fill === undefined) { ask(button.dataset.ask ?? button.textContent ?? ''); return; }
-    composer.set(fill); question.focus(); question.setSelectionRange(fill.length, fill.length);
+    if (button.dataset.starter === 'research') window.dispatchEvent(new Event('hooke-research-new'));
+    else if (button.dataset.starter === 'study') window.dispatchEvent(new Event('hooke-study-new'));
+    else ask(button.dataset.ask ?? button.textContent ?? '');
   });
 }
 
@@ -1892,7 +2364,7 @@ const phonePanel = new PhonePanel(element('phone-panel'), source, bridgeBase, (t
 phonePanel.onDoctor = () => renderStatus();
 phonePanel.onStage = () => {
   if (!isAssetFeed(feed.state)) return null;
-  const title = sourcesModel.row(stageOf(feed.state, sourcesModel.state))?.title || feed.state?.footageTitle || 'a recording or picture';
+  const title = sourcesModel.state?.onStageAsset?.title || sourcesModel.row(stageOf(feed.state, sourcesModel.state))?.title || feed.state?.footageTitle || 'a recording or picture';
   return studyFeedSelector ? `${feed.state?.playback?.still ? 'Saved image' : 'Prerecorded video'} · ${title}` : title;
 };
 phonePanel.goLive = () => void openUserInput('live');
@@ -1929,7 +2401,7 @@ function renderStatus(): void {
   // One of the user's own recordings or pictures (the server put it on stage: the bridge's `asset:<path>`), or test
   // footage (the camera menu's, which stands for the live camera).
   const asset = isAssetFeed(feed.state) || !!feed.choosing?.name.startsWith('asset:');
-  const stageRow = isAssetFeed(feed.state) ? sourcesModel.row(stageOf(feed.state, sourcesModel.state)) : undefined;
+  const stageRow = isAssetFeed(feed.state) ? sourcesModel.state?.onStageAsset ?? sourcesModel.row(stageOf(feed.state, sourcesModel.state)) : undefined;
   // What plays is named by its title everywhere (the one being switched to, at once).
   const playingTitle = feed.choosing?.title ?? (footage ? stageRow?.title || feed.state?.footageTitle || footage.split('/').pop() || footage : '');
   const still = !feed.choosing && !!feed.state?.playback?.still;
@@ -2227,7 +2699,7 @@ function renderSources(): void {
  * when `paused` (a picture is always held). Opening associates: it is the session's from then on. The chip and the
  * player say it at once; a new session's home goes once it is there. Returns whether it is. */
 async function putOnStage(target: string, options: { at?: number; paused?: boolean; asset?: AssetMeta; session?: string;
-  say?: (text: string) => void } = {}): Promise<boolean> {
+  retained?: AssetMeta['retained']; say?: (text: string) => void } = {}): Promise<boolean> {
   stageChosen(); // something was put on stage: a start's landing never replaces it
   const asset = target === 'live' ? null : options.asset ?? sourcesModel.row(target) ?? null;
   // Already the camera: the session is told, and the camera is not restarted (a switch waits for its frames again).
@@ -2236,6 +2708,7 @@ async function putOnStage(target: string, options: { at?: number; paused?: boole
   renderSources();
   // `session`: a landing's, so a session left meanwhile never has another's source put in it (commands.py `source`).
   const command = { open: target, ...(target !== 'live' && options.paused ? { paused: true } : {}),
+    ...((options.retained ?? asset?.retained) ? {retained:options.retained ?? asset?.retained} : {}),
     ...(asset && typeof options.at === 'number' && options.at > 0 ? { at: options.at } : {}), ...(already ? { switch: false } : {}),
     ...(options.session ? { session: options.session } : {}) };
   const error = already
@@ -2990,11 +3463,13 @@ function screenItems(): ScreenItem[] {
   const items: ScreenItem[] = [{ id: 'live', kind: 'live', open: true, visible: true, opacity: view.liveOpacity,
     rect: rectOf(view.canvas.getBoundingClientRect()), z: 0 }];
   const population = populationScreenItem(view);
-  if (population) items.push(population);
+  // What Hands' verifier checks (screen.ts verifierLegacy): the layer's members drawn now, the outlines drawn now.
+  const members = view.layerMembers();
+  if (population) items.push({ ...population, ...(members ? verifierLegacy({ members }) : {}) });
   const tracks = tracksScreenItem(view);
   if (tracks) items.push(tracks);
   items.push({ id: 'outlines', kind: 'outlines', visible: view.outlinesVisible && !view.hideOverlays, opacity: view.outlinesOpacity,
-    style: { colour: outlineColourName, fill: view.outlineStyle === 'classic' }, z: 2 });
+    style: { colour: outlineColourName, fill: view.outlineStyle === 'classic' }, z: 2, ...verifierLegacy({ drawn: view.drawnOutlines() }) });
   SCREEN_PANELS.forEach(([id, panel], i) => items.push({ id, kind: id, open: panel.isOpen(), visible: panel.isVisible?.() !== false && panel.isOpen(), rect: panel.isOpen() ? rectOf(panel.footprint()) : null,
     z: fronted[id] ?? 10 + i, shows: id === 'viewer' ? viewer.state.rid : id === 'magnifier' ? magnifier.objectId() : null,
     ...(id === 'magnifier' ? { source: magnifier.source(), beside: magnifier.besideShown(), level: magnifier.levelShown(), covers: magnifier.covers(), pictures: magnifier.picturesShown() } : {}),
@@ -3018,8 +3493,17 @@ function studioSurfaces(): StudioSurfaceCollection {
   const tabSurfaces:StudioSurfaceCollection['surfaces']=tabStrip?[{id:'workspace-tabs',root:tabStrip,read:()=>{
     const project=document.body.dataset.workspaceProject,tab=document.body.dataset.activeWorkspaceView;
     const open=!!project&&!!tab&&!document.body.dataset.workspaceOpening,rect=rectOf(tabStrip.getBoundingClientRect());
+    // The Tab in front by its title as its button shows it (workspace-views.ts workTab), so "in Tab Measurements" is said.
+    const tabTitle=tab?document.getElementById(`work-tab-${tab}`)?.querySelector('.workspace-tab-label')?.textContent?.trim().slice(0,80):undefined;
+    // Every open Tab of the Project, in strip order, the one in front marked: focus(tab) and close are checked on these.
+    // Each with its specimen (workspace-views.ts specimenReport): filling the Tab, floating (where), or hidden.
+    // And what each holds, counted by kind (workspace-model.ts), so "which Tab has the measurements?" reads the report.
+    const asked:{specimens?:Record<string,VerifierSpecimen>;holds?:Record<string,{kind:string;holds:VerifierTab['holds']}>}={};window.dispatchEvent(new CustomEvent('workspace-specimen-report',{detail:asked}));
+    const tabs=verifierLegacy({tabs:[...tabStrip.querySelectorAll<HTMLElement>('[data-workspace-view-tab]')].map(button=>{const id=button.dataset.workspaceViewTab!,model=asked.holds?.[id];return {id,
+      title:(button.querySelector('.workspace-tab-label')?.textContent??button.textContent??'').trim()||id,front:id===tab,
+      ...(asked.specimens?.[id]?{specimen:asked.specimens[id]}:{}),...(model?{kind:model.kind,holds:model.holds}:{})};})}).tabs;
     return {kind:'panel',open,visible:surfaceVisible(tabStrip,open,true,rect),rect,z:null,space:'workspace',
-      legacy:{schema:'studio-surface-v1',scope:'dom-observation',title:'Project Tabs',...(project&&tab?{workspace:{project,tab}}:{})},
+      legacy:{schema:'studio-surface-v1',scope:'dom-observation',title:'Project Tabs',...(project&&tab?{workspace:{project,tab,...(tabTitle?{tabTitle}:{}),...(tabs?.some(t=>t.front)?{tabs}:{})}}:{})},
       contentKey:tabStrip.dataset.opening??null,controls:[]};
   }}]:[];
   return { surfaces: [...tabSurfaces,...documentSurfaces(),...current.map((item) => {
@@ -3027,8 +3511,14 @@ function studioSurfaces(): StudioSurfaceCollection {
     if (item.id === 'magnifier') return magnifierSurface(magnifier, root, () => item.z ?? 10);
     return { id: item.id, root, read: () => {
       const legacy: StudioSurfaceLegacy = { schema: 'studio-surface-v1', scope: 'dom-observation' };
-      for (const key of ['title', 'shows', 'source', 'beside', 'level', 'pictures', 'step', 'placement', 'covers', 'opacity', 'work', 'workReady'] as const) {
+      for (const key of ['title', 'shows', 'source', 'beside', 'level', 'pictures', 'step', 'placement', 'covers', 'opacity', 'work', 'workReady', 'drawn', 'members'] as const) {
         if (item[key] !== undefined) Object.assign(legacy, { [key]: item[key] });
+      }
+      if (item.id === 'live') {
+        // Report a transition, never a new structural revision on every video frame.
+        const stage = sourcesModel.state?.onStage;
+        legacy.source = !view.header || feed.busy || viewHeld || !feed.state ? 'empty' : feed.state.source !== 'camera' || (stage && stage !== 'live')
+          ? 'playback' : view.paused || !view.isFresh() || !view.advancing ? 'paused' : 'camera';
       }
       if(item.id==='live'&&document.body.dataset.workspaceProject&&document.body.dataset.activeWorkspaceView)legacy.workspace={project:document.body.dataset.workspaceProject,tab:document.body.dataset.activeWorkspaceView};
       if (item.style) {
@@ -3107,9 +3597,10 @@ const stopTab = element<HTMLButtonElement>('workspace-share-stop');
 const shareStatus = element<HTMLElement>('workspace-share-status');
 let workspaceId = crypto.randomUUID() as string;
 try { workspaceId = sessionStorage.getItem('micromind-workspace') || workspaceId; sessionStorage.setItem('micromind-workspace', workspaceId); } catch { /* Storage denied: this page still has an isolated workspace. */ }
-workspaceSession = new WorkspaceSession({ focusFallback: () => element('sidebar-toggle-made'), onPresentation: (id, root, title, foreground) => {
+workspaceSession = new WorkspaceSession({ focusFallback: () => element('sidebar-toggle-made'), onPresentation: (id, root, title, foreground, fresh) => {
     if (document.body.dataset.workspaceStudy === 'true') {
       root.classList.add('study-inline-result');studyArtifacts().mount(root);
+      if (fresh && foreground) window.dispatchEvent(new Event('hooke-stage-result'));
       const close=root.querySelector<HTMLButtonElement>('.workspace-window-close');
       if(close){close.textContent='×';close.setAttribute('aria-label',`Close ${title()}`);}
 
@@ -3124,7 +3615,10 @@ workspaceSession = new WorkspaceSession({ focusFallback: () => element('sidebar-
   onReadyChange: (ready) => {
     if (!ready && voice.state !== 'off') voice.stop();
     workspaceReady = ready;
-    if (!ready) composer.set(askRequests.retire(askScope(), question.value));
+    if (!ready) {
+      composer.set(askRequests.retire(askScope(), question.value));
+      document.dispatchEvent(new Event('hooke-ask-disconnected'));
+    }
     updateAskAvailability(); askStatus.hidden = ready;
     askStatus.textContent = ready ? '' : 'Reconnecting to the studio… Your draft is kept. A sent request may still be running; check Activity before retrying.';
   },
@@ -3164,6 +3658,22 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden) workspaceSession?.shownAgain(); // painted now what was given in the background
   reporter.askNow();
   reportWorkspace(performance.now());
+});
+// Arrange's tile for a native window with no retained resource (the live magnifier, workspace-views.ts place): its
+// resize, then its move, each sent once the last was answered; a later Arrange of the same window replaces this one.
+const placingWindows = new Map<string, number>();
+window.addEventListener('workspace-place-window', (event) => {
+  const { id, rect } = (event as CustomEvent<{ id: string; rect: number[] }>).detail;
+  const turn = (placingWindows.get(id) ?? 0) + 1, until = performance.now() + 12_000;
+  placingWindows.set(id, turn);
+  const step = (): void => {
+    if (placingWindows.get(id) !== turn) return;
+    let done = true;
+    try { done = workspaceSession?.placeWindow(id, rect) ?? true; } catch (error) { diagnostic(error); }
+    if (!done && performance.now() < until) window.setTimeout(step, 50);
+    else if (placingWindows.get(id) === turn) placingWindows.delete(id);
+  };
+  step();
 });
 
 function applyPresent(message: PresentMessage): void {
@@ -3221,6 +3731,19 @@ panels.start(stage, (room) => {
 // (#research/<id>, so it can be linked to and opened in its own window), test footage (#footage), Datasets,
 // Capabilities, Models. "#research" alone is this session's Researchers: the side bar's section.
 const pageBack = element<HTMLAnchorElement>('page-back');
+const workflowsPanel = document.createElement('section');
+workflowsPanel.id = 'workflows'; workflowsPanel.hidden = true; document.body.append(workflowsPanel);
+const workflowsPage = new WorkflowPage(workflowsPanel, () => sessionsModel.current, (ref, title) => {
+  if (ref.session !== sessionsModel.current) { showHint('Return to the original Project to inspect this result.'); return; }
+  void import('./scientific-document').then(async ({openStudyScientific}) => {
+    if (ref.session !== sessionsModel.current) throw new Error('Return to the original Project to inspect this result.');
+    const opened = await openStudyScientific({resource:{id:ref.id,day:ref.session,version:ref.revision,picture:null},title,zoom:1,pan:[.5,.5]});
+    if (opened) navigateStudio('#');
+    else showHint('The saved result could not be opened. Retry from this run.');
+  }).catch(error => showHint(error instanceof Error ? error.message : String(error)));
+});
+sessionsModel.onChange(() => { if(location.hash.split('?')[0] === '#workflows') void workflowsPage.show(); });
+
 function route(): void {
   const study = document.body.dataset.workspaceStudy === 'true';
   exampleGuide.routeChanged();
@@ -3242,13 +3765,15 @@ function route(): void {
   const toolbox = toolboxTarget(location.hash);
   const showCapabilities = toolbox?.tab === 'all';
   const showAssets = location.hash === '#assets';
+  const showWorkflows = location.hash.split('?')[0] === '#workflows';
+  if (showWorkflows) void workflowsPage.show(); else workflowsPage.hide();
   const showSessions = location.hash === '#sessions';
   const showFootage = location.hash === '#footage';
   const showDatasets = location.hash === '#datasets';
   const showModels = toolbox?.tab === 'tools';
   const measured = measurementsTarget(location.hash);
   const showMeasurements = measured !== undefined;
-  const page = study && location.hash === '#researchers' ? 'researchers' : study && ['#settings','#help','#shortcuts'].includes(location.hash) ? location.hash.slice(1) : showResearch ? 'research' : showCapabilities ? 'capabilities' : showAssets ? 'assets' : showSessions ? 'sessions' : showFootage ? 'footage'
+  const page = study && location.hash === '#researchers' ? 'researchers' : study && ['#settings','#help','#shortcuts'].includes(location.hash) ? location.hash.slice(1) : showResearch ? 'research' : showCapabilities ? 'capabilities' : showWorkflows ? 'workflows' : showAssets ? 'assets' : showSessions ? 'sessions' : showFootage ? 'footage'
     : showDatasets ? 'datasets' : showModels ? 'models' : showMeasurements ? 'measurements' : 'live';
   document.body.dataset.view = study ? 'live' : page;
   document.body.dataset.studySurface = study ? page : '';
@@ -3293,7 +3818,7 @@ function route(): void {
   }
   if (study) {
     if(page==='researchers') renderResearchers();
-    const surfaces: Record<string, HTMLElement> = { models: modelsPanel, capabilities: capabilitiesPanel, assets: assetsPage,
+    const surfaces: Record<string, HTMLElement> = { workflows: workflowsPanel, models: modelsPanel, capabilities: capabilitiesPanel, assets: assetsPage,
       sessions: sessionsPanel, footage: footagePanel, datasets: datasetsPanel, measurements: measurementsPanel, research: researchPanel };
     window.dispatchEvent(new CustomEvent('workspace-study-surface', { detail: { page, hash: location.hash, node: surfaces[page] ?? null } }));
   }
@@ -3430,13 +3955,10 @@ export function workspaceStudyBridge() {
       onStage, heard: sourcesModel.state != null, selection: view.selected ? { id: view.selected, label: view.labelOf(view.selected) || view.selected } : null,
       frame: onStage && onStage !== 'live' ? null : view.header ? { id: view.header.id, boot: view.header.boot, w: view.header.w, h: view.header.h } : null, held: viewHeld };
   };
-  const switchBlockReason = (): string | null => {
-    if (!connected) return 'Reconnect before switching projects.';
-    const documentBlock=studyArtifacts().blockReason(sessionsModel.current);if(documentBlock)return documentBlock;
-    if (isRecording() || stopping || recorder.state !== 'idle') return 'Stop the recording before switching projects.';
-    if (voice.state !== 'off') return 'End voice before switching projects.';
-    return null;
-  };
+  // Never Talk: both voices follow the open Project (session-view.ts switchBlock).
+  const switchBlockReason = (): string | null => switchBlock({ connected,
+    documentBlock: studyArtifacts().blockReason(sessionsModel.current),
+    recording: isRecording() || stopping || recorder.state !== 'idle', talk: voice.state });
   const waitFor = async (check: () => boolean, message: string, timeout = 25_000) => {
     const deadline = performance.now() + timeout;
     while (!check()) {
@@ -3449,6 +3971,7 @@ export function workspaceStudyBridge() {
     const retained = workspaceSession?.retainedPresentation() ?? { views: [], missing: [] };
     const playback = feed.state?.source === 'footage' ? feed.state.playback : null;
     const saved: StudyPresentation = { schema: 1, session: sessionsModel.current, source: sourcesModel.state?.onStage ?? null,
+      ...(sourcesModel.state?.onStageRetained ? {retained:sourcesModel.state.onStageRetained}:{}),
       position: playback ? positionAt(playback, performance.now() - feed.playbackAt) : 0, paused: playback?.paused !== false,
       wholeFrame: view.wholeFrame, conversation: day?.active ?? null, draft: question.value,
       reading: element('log').scrollTop, views: [...retained.views,...studyArtifacts().retainedPresentation()], missing: retained.missing };
@@ -3475,7 +3998,7 @@ export function workspaceStudyBridge() {
       if (saved.source === null) openHome();
       else {
         const available = saved.source === 'live' || sourcesModel.row(saved.source);
-        const opened = available && await putOnStage(saved.source, { session: sid, at: saved.position, paused: true });
+        const opened = available && await putOnStage(saved.source, { session: sid, at: saved.position, paused: true, retained:saved.retained });
         current();
         if (!opened) {
           missing.push('The saved source is unavailable. Choose another input; no replacement frame was used.');
@@ -3542,11 +4065,11 @@ export function workspaceStudyBridge() {
       return { blockers: record.blockers, running: [...record.running,
         ...assistantLines({ writing: chat.writing, steps: assistantSteps, voice: voice.state === 'live' || voice.state === 'connecting' })] };
     },
-    switchSession: (id?: string) => studySessionSwitch.run(switchBlockReason, async () => {
+    switchSession: (id?: string, research?: {researchStarter: import('./research-starter').ResearchStarter; starterRequestId: string}) => studySessionSwitch.run(switchBlockReason, async () => {
       if (id === sessionsModel.current) return id;
       studyTransition = true;
       try {
-        const reply = await connection.request('session', id ? { action: 'switch', id } : { action: 'new' });
+        const reply = await connection.request('session', id ? { action: 'switch', id } : { action: 'new', ...research });
         const sid = typeof reply.session === 'string' ? reply.session : '';
         if (!sid || id && sid !== id) throw new Error('The server did not acknowledge the requested project.');
         await waitFor(() => sessionsModel.current === sid && sourcesModel.state?.session === sid && !staging && !stageGate.holding(performance.now()), 'The acknowledged project did not finish opening.');
@@ -3586,6 +4109,9 @@ export function workspaceStudyBridge() {
     // The Assistant's composer (composer.ts): the workspace fills its chip line and its + menu, and places the chat's
     // "New messages" pill above it.
     composer,
+    askBlocked,
+    requestResearch: (brief: string) => sendAsk(`Start a researcher to ${brief}`, undefined, true),
+    askAssistant: ask,
     setComposerAttach: (items: () => MenuItem[]) => { composerAttach = items; },
     newMessages: chat.newMessages,
     // The Working strip (working-strip.ts), and what a hand-started run's pill needs: its model's name and its run page.
@@ -3601,6 +4127,7 @@ export function workspaceStudyBridge() {
     example: () => exampleGuide.start(),
     upload: (files: File[], session?:string, current?:()=>boolean) => addFromMac(files,session,current),
     bindInputNavigation: (handler:NonNullable<typeof studyInputNavigation>) => {studyInputNavigation=handler;},
+    prepareInput: (asset:AssetMeta,session:string) => sourceIntake.prepare(asset.id,session,asset.retained),
     cameraStatus: () => feed.state?.bridge.sourceKind==='none'?'No camera selected':feed.state?.source==='camera'?feed.state.bridge.stateLabel:'Select to check camera connection',
     selectTabInput: async (input:import('./workspace-views-model').WorkspaceTabInput,session:string) => {
       await selectObservedWorkspaceInput(input.source,{
@@ -3612,8 +4139,8 @@ export function workspaceStudyBridge() {
         select:async()=>{
           studyTransition=true;
           try {
-            if(!await putOnStage(input.source,{paused:true,at:input.position,session}))throw new Error('The input could not be opened. Your saved Tab and Data are kept; retry opening the Tab.');
-            await waitFor(()=>sessionsModel.current===session&&sourcesModel.state?.onStage===input.source&&!staging&&!stageGate.holding(performance.now()),'The selected input has not finished opening. Retry its Tab before running a tool.');
+            if(!await putOnStage(input.source,{paused:true,at:input.position,session,retained:input.retained}))throw new Error('The input could not be opened. Your saved Tab and Data are kept; retry opening the Tab.');
+            await waitFor(()=>sessionsModel.current===session&&exactInputObserved(input,sourcesModel.state)&&!staging&&!stageGate.holding(performance.now()),'The selected input has not finished opening. Retry its Tab before running a tool.');
           }finally{studyTransition=false;}
         },
       });

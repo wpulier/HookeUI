@@ -17,7 +17,7 @@ checkout and an isolated MICROMIND_HOME protect an existing running workspace.
 Never use the owner's saved data or provider credentials in tests. Tests use
 synthetic inputs or explicitly cleared fixtures. Preserve user data and judgments.
 
-The camera bridge alone owns capture hardware. Keep live frame intake responsive;
+The camera bridge alone owns capture hardware; the scope bridge alone drives the microscope's motors and light. Keep live frame intake responsive;
 slow work runs outside the event loop. A rendered or scientific result is not
 complete until observed; distinguish tests, simulations, actual providers and hardware.
 
@@ -27,17 +27,25 @@ intended golden changes. Keep source, weights, data and service terms separate.
 Public API names and stored formats may retain historical identifiers for compatibility.
 
 Release and review authority: read `packaging/macos/RELEASING.md` and
-`CONTRIBUTING.md` before release work. Contributions target `dev`; only Will may
-promote an accepted Beta's exact source to `main`. Never infer owner acceptance
-or publication authorization from a merge, tag or passing check. Official commands
+`CONTRIBUTING.md` before release work. Contributions target `dev`. Since 2026-10-29 Will's own
+release agents accept a Beta by its fresh-Mac run, promote its exact source to `main` and publish, under his standing
+authorization and the private runbook's guards. Never infer acceptance or publication authorization from a merge, tag or
+passing check alone. Official commands
 and credentials belong to the private publisher, not this core repository.
 
 Component contracts (read the relevant file before editing):
+- `docs/architecture/scoped-agent-client.md`
+- `services/agent_client/AGENTS.md` (optional Project-bound external MCP read client)
+- `services/scope_bridge/AGENTS.md` (the microscope's motors, camera and light: only it touches them, inside the user's limits)
 - `apps/studio/AGENTS.md`
 - `catalog/AGENTS.md`
 - `contract/AGENTS.md`
+- `docs/bench/README.md` (benchmark sets: the measurements behind defaults, in one shape anyone's results can take)
 - `docs/architecture/freshness-and-overlay.md`
+- `docs/architecture/hooke-project-format-v2.md` (publishing and starting from a Project, ADR 0028)
 - `docs/architecture/on-screen.md`
+- `docs/architecture/scientific-matrices.md`
+- `docs/architecture/scientific-workflows.md`
 - `docs/architecture/seeing-and-acting.md`
 - `docs/architecture/session-index.md`
 - `docs/architecture/testing-states.md`
@@ -46,9 +54,14 @@ Component contracts (read the relevant file before editing):
 - `services/gpu_worker/AGENTS.md`
 - `services/orchestrator/AGENTS.md`
 - `services/orchestrator/door/AGENTS.md` (outside agents' one door, ADR 0026)
-- `services/orchestrator/brain/AGENTS.md`
+- `services/orchestrator/agents/AGENTS.md` (outside agents Hooke starts on this Mac: the conductor, ADR 0029)
+- `services/orchestrator/brain/AGENTS.md` (the voice's live partner: its builders' contract `docs/architecture/live-partner-contract.md`)
 - `services/orchestrator/datasets/AGENTS.md`
 - `services/orchestrator/day/AGENTS.md`
 - `services/orchestrator/maintenance/AGENTS.md`
 - `services/orchestrator/research/AGENTS.md`
+- `docs/architecture/live-research-audit.md` (interaction flow, verification and release blockers)
+- `docs/architecture/research-initiation.md`
+- `docs/architecture/research-navigation.md`
+- `docs/architecture/research-ide-milestone.md`
 - `services/tests/AGENTS.md`
