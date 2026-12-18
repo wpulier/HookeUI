@@ -277,7 +277,10 @@ describe('where it is mounted', () => {
   const read = (name: string) => readFileSync(fileURLToPath(new URL(name, import.meta.url)), 'utf8');
   it('the shared Project launcher keeps the first-launch model offer', () => {
     expect(read('./workspace-study.ts')).toContain("const starterModels=starterOffer('welcome')");
-    expect(read('./workspace-study.ts')).toContain('launcher.append(starter.root,starterModels)');
+    expect(read('./workspace-study.ts')).toContain('starter.more.append(starterModels)');
+    expect(read('./investigation-launcher.ts')).toContain('this.root.append(this.more)');
+    expect(read('./workspace-study.ts')).toContain('launcher.append(starter.root)');
+    expect(read('./workspace-study.ts')).toContain('starterModels.hidden=Boolean(tabs?.order.length)');
   });
   it('Models puts it at the top of the page, one element kept across redraws', () => {
     const page = read('./modelspage.ts');

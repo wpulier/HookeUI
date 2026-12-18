@@ -29,11 +29,19 @@ if(mode==='live'){
       return dest.stream;
     };
     window.RTCPeerConnection=class extends RTC{
+      // The mock provider lives in this page. End its side too before testing a fresh
+      // connection. Otherwise WebKit keeps decoding the previous call during reconnect.
+      close(){
+        super.close();
+        this.counterpart?.close();
+        if(this.input && this.input.state!=='closed')void this.input.close();
+      }
       async setRemoteDescription(description){
         console.log('Ask peer response',description.sdp==='answer',this.getSenders().map(s=>s.track?.kind||'no track').join());
         if(description.sdp!=='answer')throw Error('Expected the isolated provider');
         if(this.getSenders().some(s=>s.track?.kind==='audio')!==open)throw Error('Wrong microphone transport');
-        const peer=window.remotePeer=new RTC();
+        const peer=this.counterpart=window.remotePeer=new RTC();
+        this.input=audio;
         peer.ontrack=e=>{
           if(e.track.kind!=='video')return;
           const remote=window.decoder=document.createElement('video');
