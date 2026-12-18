@@ -3,7 +3,11 @@
 Workers use Apple MPS when available and otherwise CPU. If Metal discovery
 itself stalls, `MICROMIND_WORKER_DEVICE=cpu` starts the workers on CPU without
 querying Metal. This recovery option can slow inference. The worker still
-reports its actual device and model readiness.
+reports its actual device and model readiness. In this explicit mode Cellpose-SAM
+uses float32 after matching the pinned reference on every load. A failed check
+stops the load. The reference CPU and GPU checks in ordinary launches are unchanged.
+On the demo M3 Max with two analysis threads the 128 px probe took 0.94 s in
+float32 and 24.40 s in bfloat16. Both recovered all six reference objects.
 
 Part of the working context the root `AGENTS.md` maps. "Above" and "below" may mean parts it lists in
 other files.

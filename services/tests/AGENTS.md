@@ -16,6 +16,9 @@ for the performance panel, real model loading and worker shutdown together.
 
 `test_gpu_client.py` checks the CPU recovery path with a failing Metal probe
 and checks that default device discovery stays untouched.
+`test_cellpose_device.py` checks the CPU recovery precision, its required probe
+and refusal on mismatch, and the ordinary reference precision. Use the
+`identity` and `cells-clicks` scenarios for worker timing and results.
 
 `test_frames.py` checks that local camera operations never query system proxy
 settings. Its remote control case exercises proxy discovery without sending data.

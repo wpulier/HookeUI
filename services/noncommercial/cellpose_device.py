@@ -18,6 +18,9 @@ by its answer, not by `torch.backends.mps.is_available()`:
    the hardware model, whether it is a virtual machine, the device, the weights) in the model's own folder (the
    published revision is read-only), so the probe runs once per machine and setup, not at every load.
 
+With explicit CPU recovery, float32 is a candidate too. It must pass the same probe before use, on every load.
+A failed recovery check stops the request. This does not change the CPU bfloat16 reference or any stored verdict.
+
 A probe that can't be run (its picture missing) is not a pass: the CPU is used, and why is said. A device that raised
 during the probe (out of memory, say) is not "wrong results": that is said differently and never kept, so the next load
 probes again.
@@ -176,6 +179,16 @@ def verdict(make: Callable, device, *, weights=None, record: Path | None = None,
 
     run_probe = run_probe or (lambda model, picture: model.eval(picture, batch_size=1, **PROBE_SETTINGS)[0])
     if getattr(device, "type", str(device)) == "cpu":
+        if os.environ.get("MICROMIND_WORKER_DEVICE") == "cpu":
+            # In explicit CPU recovery the half-precision path can take minutes per view
+            # on Apple silicon. Verify full precision at each load against the unchanged
+            # reference. Never cache this as a verdict about the GPU or the reference.
+            picture = probe()
+            model = make(device, False)
+            ok, seen = agrees(run_probe(model, picture))
+            if not ok:
+                raise RuntimeError(f"Cellpose-SAM failed its full-precision CPU check: {seen}")
+            return {"device": "cpu", "dtype": "float32", "checked": seen}, model
         return {"device": "cpu", "dtype": "bfloat16", "checked": "the CPU is the reference device"}, None
     sig = signature(device, weights)
     with _lock:
