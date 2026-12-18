@@ -12,6 +12,10 @@ Owner `project-open-folder` registers a selected working folder through project_
 
 # The orchestrator
 
+Use `frames.bridge_client` for intake, health, feed changes and recording. The local
+HTTP bridge connects directly so a blocked macOS proxy lookup cannot freeze the
+event loop before the first frame. Remote and TLS URLs retain environment settings.
+
 The Mac performance panel measures CPU over a short interval with libproc and
 uses single-PID queries for worker readings and program labels. A host-wide ps
 can wait in the kernel beyond its timeout and keep the sampler alive at shutdown.

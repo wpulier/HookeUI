@@ -2876,10 +2876,11 @@ async def _bridge(app, method: str, path: str) -> dict:
     """The camera bridge's /feed (the server plays a session's source there; the studio's test footage it switches
     itself). ToolError in words when the bridge can't be reached or refuses."""
     import httpx
+    from .frames import bridge_client
 
     url = f"{app.hub.source.bridge_url.rstrip('/')}{path}"
     try:
-        async with httpx.AsyncClient(timeout=FEED_TIMEOUT_S) as client:
+        async with bridge_client(app.hub.source.bridge_url, timeout=FEED_TIMEOUT_S) as client:
             response = await (client.post(url) if method == "POST" else client.get(url))
         body = response.json()
     except (httpx.HTTPError, ValueError) as exc:

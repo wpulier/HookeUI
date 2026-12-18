@@ -14,6 +14,9 @@ with multi-PID ps forbidden. It also checks CPU normalization, PID reuse and
 partial group readings. Run the model-load and maintenance-during-live simulations
 for the performance panel, real model loading and worker shutdown together.
 
+`test_frames.py` checks that local camera operations never query system proxy
+settings. Its remote control case exercises proxy discovery without sending data.
+
 `test_threads.py` checks that the macOS frame executor sets the OpenCV preference
 on its own worker before analysis and honors the opt-in to driver discovery.
 Use the simulated restart and motion scenarios to verify actual frame delivery.

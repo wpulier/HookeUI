@@ -11,7 +11,8 @@ other files.
     (`RECORDING_BEHIND_S`, counted as `dropped`). Health never waits on it. Each MJPEG part ends with the next
     boundary, Nagle off.
   - **The orchestrator:** `FrameSource` drains the stream continuously and analyses the newest complete frame,
-    counting the rest as `skipped`; background decodes run off the event loop.
+    counting the rest as `skipped`. Background decodes run off the event loop. Local HTTP frame and health
+    connections skip system proxy discovery, which can stall the loop before the first connection.
   - **The studio:** one decode at a time, the newest winning, never an older frame.
   - **The check:** sim `live-under-load` (twice the cores busy, a recording on) fails when what the app shows falls
     more than 10 frames behind the bridge, or the gap grows.
