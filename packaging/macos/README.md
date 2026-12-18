@@ -15,8 +15,9 @@ runtime folder does not exist yet). Its words and the plan-to-stages mapping are
 `HookeUI/SetupView.swift`, both checked by `make native-test` (`tests/setup-words`, which can also draw each screen:
 `<built test> --draw DIR`).
 
-- **Only planned stages show**, and a stage is ticked only when its step reports that it ran; a planned stage that
-  turns out to have nothing to do is removed, never ticked. No estimated percentage, size or startup-time promise.
+- **One centered status message** keeps opening after an update visually identical to a regular launch. During setup,
+  hover over the detail text or use its VoiceOver help for the stage list. Only planned steps appear. Each step
+  reports when it has run. Skipped steps disappear. No estimated percentage, size or startup-time promise.
 - **First launch:** before anything starts, one question: "Hooke downloads its scientific software first", with the
   build's measured numbers (packages, sources, download and disk size) and **Download and Open** (Return) or **Quit**.
   It is asked only when this Mac has no Python of any lockfile, so an update never waits on it; once agreed in a run,

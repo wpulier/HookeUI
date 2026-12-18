@@ -129,6 +129,60 @@ func wordChecks() {
     }
 }
 
+final class Target: NSObject { @objc func accept() {} }
+
+/// The same centered opening after setup as on an ordinary launch, even in a wide window.
+func presentationChecks() {
+    _ = NSApplication.shared
+    func visibleText(_ view: NSView) -> [String] {
+        if view.isHidden { return [] }
+        if let field = view as? NSTextField { return [field.stringValue] }
+        return view.subviews.flatMap(visibleText)
+    }
+
+    let question = SetupView()
+    question.plan(SetupPlan(firstLaunch), version: "0.11.0")
+    let consent = SetupWords.consent(measured)
+    let target = Target()
+    question.ask(consent, target: target, accept: #selector(Target.accept))
+    let actions = question.buttons.arrangedSubviews.compactMap { $0 as? NSButton }
+    expect(question.detail.stringValue == consent.text && question.spinner.isHidden &&
+           actions.map(\.title) == [consent.quit, consent.accept] && actions.last?.keyEquivalent == "\r",
+           "first launch still shows the download question and both choices")
+
+    let view = SetupView()
+    view.plan(SetupPlan(sameSoftware), version: "0.11.0")
+    view.finish(.prepare, ran: true)
+    view.show(SetupWords.openTitle, SetupWords.startingCamera, .open)
+    let plain = SetupView()
+    plain.plan(SetupPlan(ordinary), version: "0.11.0")
+    plain.show(SetupWords.openTitle, SetupWords.startingCamera, .open)
+    for width in [900, 1600] {
+        for screen in [plain, view] {
+            screen.frame.size = NSSize(width: width, height: 600)
+            screen.layoutSubtreeIfNeeded()
+        }
+        expect(visibleText(view).sorted() == visibleText(plain).sorted() && visibleText(view).contains(SetupWords.startingCamera),
+               "the update opens with the ordinary launch text at \(width) points")
+        let centered = [view.title, view.detail, view.spinner].filter { !$0.isHidden }.allSatisfy {
+            abs($0.convert($0.bounds, to: view).midX - view.bounds.midX) <= 1
+        }
+        expect(centered, "launch content stays centered at \(width) points")
+    }
+    let status = "Set up 0.11.0: done\nOpen: in progress"
+    expect(view.detail.toolTip == status && view.detail.accessibilityHelp() == status,
+           "hover and accessibility help preserve actual update progress")
+    view.show("Try again", "Could not connect.", .failed)
+    view.finish(.open, ran: true)
+    expect(view.detail.toolTip == nil && view.detail.accessibilityHelp() == nil && view.spinner.isHidden,
+           "a late completion leaves the error message alone")
+    view.plan(SetupPlan(sameSoftware), version: "0.11.0")
+    view.finish(.prepare, ran: false)
+    view.show(SetupWords.openTitle, SetupWords.startingWorkspace, .open)
+    expect(view.detail.toolTip == nil && view.detail.accessibilityHelp() == nil,
+           "retry without setup clears previous progress")
+}
+
 /// The screen at each kind of launch, as the app draws it, for looking at (not a check).
 func draw(_ folder: URL) {
     _ = NSApplication.shared
@@ -146,7 +200,6 @@ func draw(_ folder: URL) {
         try? rep.representation(using: .png, properties: [:])?.write(to: out)
         print("drawn: \(out.path)")
     }
-    final class Target: NSObject { @objc func accept() {} }
     let target = Target()
     save("1-first-launch-question") { view in
         view.plan(SetupPlan(firstLaunch), version: "0.4.1")
@@ -198,6 +251,7 @@ if args.count >= 3, args[1] == "--draw" {
     planChecks()
     tickChecks()
     wordChecks()
+    presentationChecks()
     print(failures == 0 ? "all setup words checks passed" : "\(failures) failed")
     exit(failures == 0 ? 0 : 1)
 }
