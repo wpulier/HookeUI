@@ -2,6 +2,7 @@
  * Project's own page, where the work is (Now, Just finished, Next in the plan, Your own next step) and how it was made.
  * Everything comes from retained records: Studies, their observed executions, Hooke researchers and the Project's
  * front page record (project_front.py). It starts nothing; the words it shows are the records', never a model's. */
+import { repositorySection } from './repository';
 import type {ResearchSession} from './protocol';
 import {isWorking} from './research-state';
 import {todaysResearch} from './shelf';
@@ -137,6 +138,7 @@ export class ProjectResearchHome {
       toggle.title='The picture or page shown as this Project’s cover when you open Projects';meta.append(toggle);
     }
     ident.append(words,meta);this.root.append(ident);
+    repositorySection(this.root,session);
     if(this.visualMenu&&this.actions.setVisual){
       const menu=node('div','','pf-page-menu pf-visual-menu');menu.setAttribute('role','group');menu.setAttribute('aria-label','Choose the main visual');
       menu.append(node('p','Main visual: the cover this Project shows when you open Projects.','pf-hint'));

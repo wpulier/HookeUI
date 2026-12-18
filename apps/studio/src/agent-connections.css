@@ -80,3 +80,10 @@
 .agent-entry-popover .agent-entry-actions {flex-wrap:wrap;gap:8px;}
 .agent-entry-popover .agent-setup-control {display:inline-grid;max-width:none;}
 .agent-entry-popover .agent-setup-control textarea:not([hidden]) {width:100%;}
+
+.pf-repository { margin: 10px 0 16px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.pf-repository summary { cursor: pointer; font-weight: 550; }
+.pf-repository p { margin: 6px 0 10px; max-width: 65ch; }
+.pf-repository p > strong, .pf-repository p > span { display: block; }
+.pf-repository button + button { margin-left: 6px; }
+.pf-repository button[hidden] { display: none; }

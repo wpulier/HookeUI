@@ -95,3 +95,7 @@
 .inv-more-recent summary { cursor: pointer; color: var(--mm-text-2); }
 .inv-more-recent[open] { flex-basis: 100%; }
 .inv-more-recent > div { display: flex; flex-wrap: wrap; gap: 6px 16px; padding-block: 6px; }
+
+.inv-repository { display:flex; align-items:center; flex-wrap:wrap; gap:12px; padding:16px 20px; border:1px solid var(--line, #8885); border-radius:12px; }
+.inv-repository > div { flex:1 1 310px; }
+.inv-repository > textarea { flex:1 0 100%; min-height:6em; }

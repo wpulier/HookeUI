@@ -184,3 +184,23 @@ signature; the Studio token alone cannot approve them.
 
 New Project's Dictate button uses speech recognition when the web view provides it and explains Mac Dictation when
 it is unavailable. The microphone and speech recognition usage strings cover this user-initiated input.
+
+## Repository commands
+
+The bundled CLI reads Git locally for `init`, `doctor`, `tools --for`, preparation, analysis, comparison and history. It never writes a repo config or forwards raw remotes. The main-frame `hookeReview` bridge signs the exact one-time choice shown by NSAlert for a link, setup or one provider request. Paired local comparisons retain the common input once and submit two ordinary analyses plus their comparison, with deterministic child request keys. Only the six-file review can reuse an existing comparison by digest. A sandboxed Keychain is a permission error, never evidence of a missing connection. Keep the bundled skill and examples with the matching app (ADR 0032).
+
+The native window reports the current channel for the launcher prompt. The agent helper resolves both executable paths before trusting a running app, including macOS’s /private/tmp alias.
+
+### Starting from a repository
+
+Use the bundled helper's `start` for one invocation from a checkout. It submits an
+ordinary repository link, pins the resulting Project during resolution, then runs
+InstanSeg on the included microscopy image or the explicitly named analyze/compare
+task. Failed links stop before analysis. Setup and analysis have independent retry
+keys. `init` remains available for a link alone, explicit Projects and cloud setup. For the first download it writes an untrusted
+request (no credential or grant) in channel support. While waiting for download
+consent, the Mac can offer one Connect for that agent, repo, local Project and named
+tools. Only the running Mac holds the decision. It can sign the matching scope once
+within 30 minutes. Normal Download and Open, cancellation, different scopes and
+ordinary connection requests cannot substitute for that consent. Exercise this
+with an empty profile, then a second client and a different checkout.

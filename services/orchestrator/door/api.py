@@ -127,7 +127,7 @@ def register(app, built, studio_origin, header: str) -> Connections:
         clients = getattr(hub, "clients", None) or ()
         if not clients:
             return
-        message = json.dumps({"type": "agent-connections", "pending": [p.wire() for p in connections.pending()],
+        message = json.dumps({"type": "agent-connections", **({"reviews": True} if built.repositories.pending else {}), "pending": [p.wire() for p in connections.pending()],
                               "connections": [c.wire() for c in connections.connections()], "playbook": playbook(), "channel": os.environ.get("HOOKE_CHANNEL") or "development"})
         for client in list(clients):
             client.offer(message)
@@ -178,7 +178,11 @@ def register(app, built, studio_origin, header: str) -> Connections:
         try:
             guard(request)
             value = await body(request)
+            repo = value.get("repository")
+            target = built.repositories.connect_target(repo) if repo is not None else None
             p = connections.request(value.get("label"), value.get("kind"), value.get("secretSha256"))
+            if target is not None and native.public_key() is not None:
+                p.repo_scope = built.repositories.scope(p, repo, target)
         except Refused as error:
             return _refusal(error)
         announce()
@@ -197,6 +201,8 @@ def register(app, built, studio_origin, header: str) -> Connections:
             return _refusal(error)
         if c is None:
             return _no_store({"ok": True, "pending": p.wire(), "next": "waiting for you to confirm it in Hooke"}, 202)
+        if p.repo_scope:
+            built.repositories.claim(c.actor, p.repo_scope)
         announce()
         return _no_store({"ok": True, "connection": c.wire(), "token": token})
 
@@ -205,6 +211,8 @@ def register(app, built, studio_origin, header: str) -> Connections:
         guard(request)
         return connections.authenticate(request.headers.get("authorization"))
 
+    from .repositories import register as register_repositories
+    register_repositories(app, built, connected, owner_read, studio, body, _no_store, _refusal)
     from .studies import register as register_studies
     register_studies(app, built, connected, body, _no_store, _refusal)
 
@@ -222,7 +230,7 @@ def register(app, built, studio_origin, header: str) -> Connections:
             "app": {"name": "HookeUI", "version": await asyncio.to_thread(app_version),
                     "channel": os.environ.get("HOOKE_CHANNEL") or "development",
                     "revision": build.get("revision"), "sourceDigest": build.get("sourceDigest")},
-            "interface": {"version": INTERFACE, "minCli": 1, "minSkill": 1,
+            "interface": {"version": INTERFACE, "minCli": 1, "minSkill": 3,
                 "studyQuestions": {"list": "GET studies/{study}/questions?session={project}",
                     "context": "GET studies/{study}/questions/{question}?session={project}",
                     "ask": "POST studies/{study}/questions",
@@ -530,7 +538,7 @@ def register(app, built, studio_origin, header: str) -> Connections:
             studio(request, writes=False)
         except Refused as error:
             return _refusal(error)
-        return _no_store({"ok": True, "pending": [p.wire() for p in connections.pending()],
+        return _no_store({"ok": True, **({"reviews": True} if built.repositories.pending else {}), "pending": [p.wire() for p in connections.pending()],
                           "connections": [c.wire() for c in connections.connections()], "playbook": playbook(), "channel": os.environ.get("HOOKE_CHANNEL") or "development"})
 
     @app.post("/api/agent-connections/pending/{pid}")
@@ -544,7 +552,7 @@ def register(app, built, studio_origin, header: str) -> Connections:
             if answer not in ("connect", "decline"):
                 raise Refused(400, "bad-request", "The answer is connect or decline.", next="reload the workspace")
             waiting = connections.waiting(pid)
-            native.check(pid, waiting.code, answer, value.get("signature"),
+            native.check(pid, waiting.signing_code, answer, value.get("signature"),
                          studio_ok=studio_origin(request.headers.get("origin"), request.url.port)
                          and request.headers.get(header) == "agent-connections")
             p = connections.answer(pid, answer == "connect")

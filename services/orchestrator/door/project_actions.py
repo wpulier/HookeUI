@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .connections import Refused
 from .projects import access
+from .repositories import CONTEXT
 from .. import agent_runnable
 
 # Read-only matrix capabilities `matrix.query` runs directly: each reads exact retained files and retains one result
@@ -14,7 +15,12 @@ from .. import agent_runnable
 MATRIX_QUERIES = ('matrix-inspect', 'target-overlap', 'profile-match')
 
 # Schemas describe transport only; scientific capabilities remain catalog-owned.
+_TOOL = {'type': 'string', 'minLength': 1, 'maxLength': 80}
+_ANALYSIS = {'repo': CONTEXT, 'capability': _TOOL, 'inputs': {'type': 'object'}, 'params': {'type': 'object'}}
 SCHEMAS = {
+    'repository.link': {'repo': CONTEXT, 'session': _TOOL, 'cloud': {'type': 'boolean'}},
+    'science.prepare': {'repo': CONTEXT, 'capability': _TOOL},
+    'science.analyze': {**_ANALYSIS, 'example': {'type':'boolean'}, 'prepareIfNeeded': {'type':'boolean'}}, 'science.cloud': _ANALYSIS, 'science.compare': _ANALYSIS,
     "study.coordination": {"study": {"type":"string", "pattern":"^p[a-f0-9]{32}$"}},
     "study.coordinate": {"study": {"type":"string", "pattern":"^p[a-f0-9]{32}$"}, "action": {"type":"string", "enum":["plan","review","propose","claim","complete","propose-capability","check-comparison","queue-comparison","read-pair-scores"]}, "fields": {"type":"object"}},
     "research.instructions": {},
@@ -57,10 +63,10 @@ SCHEMAS = {
                       'item': {'type': 'string', 'pattern': '^n[a-f0-9]{16}$'}},
 }
 
-REQUIRED = {'artifact.read': ['reference'], 'project.state': [], 'project.remote.backup': [],
+REQUIRED = {'science.analyze': list(_ANALYSIS), 'repository.link': ['repo'], 'artifact.read': ['reference'], 'project.state': [], 'project.remote.backup': [],
             'project.publish': [], 'project.front': ['action'], 'project.import': ['file'],
             'matrix.query': ['capability', 'inputs']}  # every other action's fields are all required
-WRITES = ('project.import', 'material.organize', 'project.export', 'study.coordinate', 'project.remote.backup',
+WRITES = ('science.prepare', 'science.analyze', 'science.cloud', 'science.compare', 'project.import', 'material.organize', 'project.export', 'study.coordinate', 'project.remote.backup',
           'project.publish', 'project.front', 'dataset.acquire', 'matrix.query')
 
 
@@ -69,17 +75,17 @@ def descriptors(build):
     return [{'id': name, 'name': name, 'task': agent_runnable.DOOR_RESOURCES[name],
              'inputs': [], 'outputs': [{'type': 'project-evidence', 'label': 'retained Project evidence'}],
              'inputSchema': {'type': 'object', 'properties': fields, 'required': REQUIRED.get(name, list(fields)), 'additionalProperties': False},
-             'generation': app_generation(build), 'state': 'available', 'runsOn': 'this Mac',
+             'generation': app_generation(build), 'state': 'available', 'runsOn': 'a cloud service' if name == 'science.cloud' else 'this Mac',
              'cost': COSTS.get(name, 'local computation only')} for name, fields in SCHEMAS.items() if agent_runnable.door_resource(name)]
 
 
-COSTS = {'dataset.acquire': "free; downloads the dataset from its publisher's address or mirror"}
+COSTS = {'science.cloud': 'One fal request, charged to the owner only after native approval', 'dataset.acquire': "free; downloads the dataset from its publisher's address or mirror"}
 
 
 def authorize(built, name, project, actor):
     if name not in SCHEMAS or not agent_runnable.door_resource(name):
         raise Refused(403, 'action-not-admitted', 'This action is not declared for agents.', next='discover available tools')
-    if name not in ('project.create', 'project.list', 'research.instructions'):
+    if name not in ('repository.link', 'project.create', 'project.list', 'research.instructions'):
         # project.front reads with read access; its changes need write access (front_change below).
         access(built).require(project, actor, write=name in WRITES and name != 'project.front')
 
@@ -321,7 +327,13 @@ async def run(built, record, progress):
     name, actor, project, args = record['tool'], record['by'], record['project'], record['params']
     authorize(built, name, project, actor)
     await progress(0, 1, agent_runnable.DOOR_RESOURCES[name])
-    if name == 'research.instructions':
+    if name == 'repository.link':
+        await progress(0, 1, 'Confirm the checkout and Project in Hooke')
+        result = await built.repositories.link(record)
+    elif name.startswith('science.'):
+        from .science import execute
+        result = await execute(built, record, progress)
+    elif name == 'research.instructions':
         from ..research.instructions import packages
         result = {'packages': await asyncio.to_thread(packages)}
     elif name == 'study.coordination':
@@ -491,7 +503,7 @@ async def run(built, record, progress):
                     result['contentUnavailable'] = 'Use a ready catalog reader or download the retained bytes; no text was inferred.'
             return result
         result = await asyncio.to_thread(read_artifact)
-    if name in ('project.create', 'project.import', 'material.organize', 'study.coordinate', 'dataset.acquire',
+    if name.startswith('science.') or name in ('repository.link', 'project.create', 'project.import', 'material.organize', 'study.coordinate', 'dataset.acquire',
                 'matrix.query') or (
             name == 'project.front' and args.get('action') != 'read'):
         # Tell open studios about detached contributions without navigating their stage.
