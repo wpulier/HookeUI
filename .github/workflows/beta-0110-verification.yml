@@ -14,6 +14,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - version: '0.10.0'
+            digest: 8ad821d7ef79a0f3daf0123edaa5aa3a5dc087a9474e785bd1ebd38a737aee91
           - version: '0.11.0'
             digest: d1b99542e541c492362a83d955d1654d9af58d233b5696b5a2fef768c5a4d793
     steps:
@@ -50,8 +52,16 @@ jobs:
         run: |
           set -euo pipefail
           (
+            ticks=0
+            logfile="$HOME/Library/Logs/HookeUI Beta/HookeUI.log"
             while true; do
-              sleep 22
+              sleep 1
+              if test -f "$logfile"; then
+                LC_ALL=C grep -aE '^\[.*\] (starting HookeUI Beta |studio ready at |studio page: |installing update |failed: )' "$logfile" > /Users/Shared/hooke-0110-isolated-ci.new || true
+                mv -f /Users/Shared/hooke-0110-isolated-ci.new /Users/Shared/hooke-0110-isolated-ci
+              fi
+              ticks=$((ticks+1))
+              if (( ticks % 20 != 0 )); then continue; fi
               echo "Installation checkpoint: $(date -u '+%H:%M:%S')"
               logfile="$HOME/Library/Logs/HookeUI Beta/HookeUI.log"
               if test -f "$logfile"; then
@@ -69,7 +79,10 @@ jobs:
           xcodebuild test -project VerifyBeta.xcodeproj -scheme VerifyBeta \
             -destination 'platform=macOS,arch=arm64' -derivedDataPath "$RUNNER_TEMP/QA" \
             -parallel-testing-enabled NO -resultBundlePath "$RUNNER_TEMP/Acceptance.xcresult" 2>&1 | \
-            awk '/[Tt]est (Case|Suite)|Press |Available buttons|Visible Studio|The installed workspace|Waiting for|failed|error:|\*\* TEST|^Checkpoint|^Setup|^Verified retained|^Testing started/ && !/([Pp]assword|[Ss]ecret|[Tt]oken|[Kk]eychain)/ {print substr($0,1,240); fflush()}'
+            awk '/[Tt]est (Case|Suite)|Press |Available buttons|Visible Studio|The installed workspace|Waiting for|failed|error:|\*\* TEST|^Checkpoint|^Setup|^Verified retained|^Testing started/ && !/(PublishedTests-Runner|[Pp]assword|[Ss]ecret|[Tt]oken|[Kk]eychain)/ {print substr($0,1,240); fflush()}'
+          logfile="$HOME/Library/Logs/HookeUI Beta/HookeUI.log"
+          test "$(grep -ac '] studio ready at ' "$logfile")" -ge 2
+          test "$(grep -ac '] studio page: visible' "$logfile")" -ge 2
           app="/Applications/HookeUI Beta.app"
           codesign --verify --deep --strict "$app"
           spctl --assess --type execute -vv "$app"

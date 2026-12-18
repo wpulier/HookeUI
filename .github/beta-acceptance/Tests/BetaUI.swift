@@ -10,9 +10,9 @@ final class BetaUI: XCTestCase {
     let base = "http://127.0.0.1:8870"
     let marker = "Beta acceptance " + UUID().uuidString
     var log: String {
-        let url = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Logs/HookeUI Beta/HookeUI.log")
-        return (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        // XCUITest can have its own home. Read just the launcher milestones exported by the VM.
+        let url = URL(fileURLWithPath: "/Users/Shared/hooke-0110-isolated-ci")
+        return (try? Data(contentsOf: url)).map { String(decoding:$0,as:UTF8.self) } ?? ""
     }
     func revision() -> String? {
         guard let data = try? Data(contentsOf: installed.appendingPathComponent("Contents/Resources/app/packaged.json")),
@@ -42,6 +42,7 @@ final class BetaUI: XCTestCase {
             if revision() == expected, await get("/build.json")["revision"] as? String == expected,
                await get("/api/health")["service"] as? String == "microscope-mind-orchestrator",
                let startup = log.components(separatedBy: "starting HookeUI Beta ").last,
+               startup.hasPrefix(expected == current ? "0.11.0-" : "0.10.0-"),
                startup.contains("studio ready at"), startup.contains("studio page: visible") {
                 print("Visible Studio and matching build", expected)
                 return
@@ -91,7 +92,7 @@ final class BetaUI: XCTestCase {
         let app = XCUIApplication(url: installed)
         app.launch()
         press(app, ["Download and Open"], timeout:60)
-        try await waitForStudio(source, seconds:900)
+        try await waitForStudio(source, seconds:360)
         let made = await get("/api/session/new",create:true)
         XCTAssertEqual(made["ok"] as? Bool, true)
         let listing = await get("/api/sessions")
