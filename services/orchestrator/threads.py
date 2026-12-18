@@ -74,3 +74,15 @@ def raise_this_thread() -> str:
         return how if libc.pthread_set_qos_class_self_np(ctypes.c_uint(QOS[how]), ctypes.c_int(0)) == 0 else ""
     except (OSError, AttributeError):
         return ""
+
+
+def init_frame_analysis() -> None:
+    """Set up only the executor that analyses live frames, before the first ORB descriptor."""
+    raise_this_thread()
+    if sys.platform == "darwin" and os.environ.get("MICROMIND_FRAME_OPENCL", "").strip().lower() != "auto":
+        # ORB can probe OpenCL even for CPU-backed NumPy input. A stalled
+        # driver then holds the only analysis slot forever on frame one.
+        # OpenCV stores this flag per thread. Leave other pools and MPS alone.
+        import cv2
+
+        cv2.ocl.setUseOpenCL(False)

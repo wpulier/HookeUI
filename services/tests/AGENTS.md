@@ -9,6 +9,10 @@ inclusion preflight, not full collection or playback/browser acceptance.
 
 # Checks
 
+`test_threads.py` checks that the macOS frame executor sets the OpenCV preference
+on its own worker before analysis and honors the opt-in to driver discovery.
+Use the simulated restart and motion scenarios to verify actual frame delivery.
+
 Catalog notice snapshot regressions reproduce an update-card filesystem read through
 the real display projection. Real synthetic channel histories check changed/missing
 notices, exact manifest/profile separation, and live execution refusal even inside
