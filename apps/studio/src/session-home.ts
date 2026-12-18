@@ -85,6 +85,7 @@ export class SessionHome {
   readonly root: HTMLElement;
   readonly title = node('h2', 'home-title', 'Untitled project');
   readonly liveButton = node('button', 'mm-primary home-go-live', 'Use live camera');
+  private readonly intro = node('p', 'home-intro');
   readonly connect = node('a', 'home-connect', 'Connect a camera');
   readonly exampleButton = node('button', 'home-example-button', 'Try the guided example');
   readonly reconnectButton = node('button', 'home-reconnect', 'Reconnect');
@@ -125,7 +126,7 @@ export class SessionHome {
     const art = this.lens;
     art.setAttribute('aria-hidden','true');
     const welcome = node('div','home-welcome');
-    welcome.append(art,lead,node('p','home-intro','Drop an image or video here, or connect a camera.'));
+    welcome.append(art,lead,this.intro);
     const back = node('button', 'home-overview', 'View Project overview');
     back.type = 'button'; back.hidden = !actions.overview; back.onclick = () => actions.overview?.();
     const example = node('section', 'home-example');
@@ -321,6 +322,8 @@ export class SessionHome {
     this.liveButton.hidden = this.mode !== 'choose' || none || !live;
     this.liveButton.disabled = this.busy !== null;
     this.chooseCamera.hidden = !none;
+    this.intro.textContent = live || none ? 'Drop an image or video here.' :
+      'Drop an image or video, or connect Blackmagic Camera or another camera.';
     this.connect.hidden = live || none;
     this.connect.href = this.actions.cameraPage();
     this.connect.className = 'mm-primary home-connect';

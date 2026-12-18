@@ -7,6 +7,7 @@ interface LauncherActions {
   choices: () => Record<string, string>;
   context?: () => string;
   visible: () => boolean;
+  connect?: (field: HTMLTextAreaElement, submit: () => void) => boolean;
 }
 
 interface Transfer {
@@ -194,6 +195,7 @@ export class LauncherAssistant {
       const question = composer.field.value.trim();
       if (!question || !actions.visible() || this.pending) return;
       this.speech?.abort();
+      if (actions.connect?.(composer.field, () => composer.root.requestSubmit(composer.send))) return;
       const controller = new AbortController();
       this.pending = controller;
       composer.send.disabled = true;

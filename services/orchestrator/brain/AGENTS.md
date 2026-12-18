@@ -77,6 +77,9 @@ other files.
   an idle event too, once per Talk session, withdrawn if the user speaks or types first. Detector state is never pushed into the prompt every turn: only events, and only
   by their rule (a standing note would be an option that must beat "model alone"). GPT-Live has no `happened`, so it
   gets none of them; every watcher event is still logged (`watch-event`).
+- A selective clear records the IDs actually removed during the tool call. Hands checks that a fresh Studio
+  report no longer draws them. A manual outline can remain after clearing the assistant's marks. Wait briefly for
+  the redraw without sending the mutation again.
 - **What the voice says of a result is its receipt** (`voice/hands.py`: verified, failed, uncertain, running): a
   background tool's (`reference_photo`, `retrieve_page`) and a job's go with their facts to `deliver`, and the
   out-of-band wording follows `openai_realtime.RECEIPT_RULES` ("done" only for verified), falling back to the

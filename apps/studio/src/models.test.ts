@@ -116,6 +116,27 @@ it('Models leads with compact jobs and the current choice, retaining disclosures
 });
 
 
+it('unavailable models lead to their own provider or setup without choosing or installing them', () => {
+  const ui = settingsForm('models');
+  const provider = {service:'openai', name:'OpenAI API', short:'OpenAI', getKey:'', enables:'Talk',
+    present:false, source:null, sourceSays:'', canSave:true};
+  const voice: Role = {...role('voice','model'), current:'preview', options:[
+    {id:'preview', label:'Preview', available:false, note:'', readiness:{status:'needs-setup',word:'Add key',
+      group:'Needs setup',next:{kind:'key',service:'openai',says:'OpenAI key'},steps:[]}},
+    {id:'local', label:'Local', available:false, note:'', models:['download-id']},
+    {id:'ready', label:'Ready', available:true, note:''},
+  ]};
+  const wire: CapabilitiesWire = {...ui.wire, roles:[voice], models:[{id:'download-id'} as NonNullable<CapabilitiesWire['models']>[number]],
+    setup:{edition:'open',options:{},keys:{OPENAI_API_KEY:provider}}};
+  ui.picker.render(wire);
+  const group = ui.form.querySelector('[data-picker-group="voice"]')!;
+  expect(group.querySelectorAll('button').map(b=>b.textContent)).toEqual(['Connect OpenAI','Set up']);
+  expect(ui.input('voice','preview').disabled).toBe(true);
+  expect(ui.changes).toEqual([]);
+  ui.picker.render({...wire,setup:{...wire.setup!,keys:{OPENAI_API_KEY:{...provider,present:true}}}});
+  expect(ui.form.querySelector('[data-picker-group="voice"]')!.textContent).not.toContain('Connect OpenAI');
+});
+
 it('readiness updates preserve focus on setup controls without pulling it back from outside the picker', () => {
   const ui = settingsForm('models');
   const key = { service: 'openai', name: 'OpenAI API', short: 'OpenAI', getKey: '', enables: 'Research',

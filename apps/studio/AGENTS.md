@@ -2274,6 +2274,14 @@ The signed Mac launcher offers Copy setup prompt directly in New Project. It use
 
 ## Live controls and recovering work
 
+With no key, a chat draft, New Project question or Talk opens the selected model’s
+connection sheet. Match its readiness step to the server’s provider facts. Never
+send the draft or start a microphone from key storage. A verified receipt, fresh
+availability and a separate click in the same context are required. Opening a
+model setup step from the picker never selects or downloads it. Revealing a key ends
+full-tab sharing. A private Stage with no fresh frame offers the separate camera guide
+and requires a later explicit Share Stage.
+
 The chevron beside Talk opens one model and microphone picker. Resolve Auto once
 per connection. Keep an explicit model selection and never move a running
 conversation between providers. Hands-free is the initial mode. Hold to talk

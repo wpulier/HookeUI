@@ -1173,7 +1173,7 @@ async function openStudy(id:string,material?:{reference:Reference;title:string})
       // Use the shared Assistant admission path without replacing its draft. Open the reply panel only after
       // admission; unavailable or pending requests leave the question in this Study.
       askBlocked:()=>!current() || currentStudyPage!==page || researchStage.hidden ? 'Return to this Study before asking.' : bridge.askBlocked(),
-      setupAssistant:()=>bridge.navigate('#models'),
+      setupAssistant:()=>bridge.setupAssistant(),
       ask:(text:string)=>{
         if(!current() || currentStudyPage!==page || researchStage.hidden || bridge.askBlocked())return false;
         if(!bridge.askAssistant(text))return false;
@@ -1743,6 +1743,7 @@ launcherAssistant.mount(starter.assistantHost,{
   recent:()=>recentProjects().map(row=>({id:row.id,name:row.name,when:row.lastUsed})),
   context:()=>{const brief=starter.researchContext();return brief?JSON.stringify(brief):'';},
   visible:()=>!launcher.hidden,
+  connect:bridge.connectLauncher,
 });
 function renderLauncher():void {
   closeLauncher.hidden = !tabs?.active;

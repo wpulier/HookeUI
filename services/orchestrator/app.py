@@ -2517,7 +2517,7 @@ class App:
         import httpx
         from research_worker import api_usage
         from . import key_tests
-        from .options import configured_assistant_defaults
+        from .options import assistant_pins, configured_assistant_defaults
         name = "ANTHROPIC_API_KEY"
         key = os.environ.get(name)
         sid = self.day.sid
@@ -2538,10 +2538,7 @@ class App:
             self.key_admin.checked[name] = {"outcome": state, "at": time.strftime("%H:%M")}
         if state != "rejected":
             return {}
-        pinned = set(self.day.prefs.get("defaults") or {})
-        with contextlib.suppress(ValueError, TypeError):
-            pinned.update(json.loads(os.environ.get("MICROMIND_SETTINGS") or "{}"))
-        changed = configured_assistant_defaults(self.hub.settings, rejected=True, pinned=pinned)
+        changed = configured_assistant_defaults(self.hub.settings, rejected=True, pinned=assistant_pins(self.day))
         if changed:
             self.agent.log({"kind": "voice-auto-models", "models": changed, "reason": "default key rejected"})
             self.publish_settings()

@@ -318,7 +318,14 @@ body[data-study-neutral=true] .study-talk,
   border:0;
 }
 .live-dock button:hover, .live-access button:hover { background:var(--mm-selection-soft); }
-.live-access { max-width:min(326px,85vw); padding:18px; border-radius:16px; font-size:14px; }
+.live-access {
+  position:fixed; margin:0; inset:auto; width:min(326px,calc(100vw - 20px)); box-sizing:border-box;
+  max-height:calc(100dvh - 106px); overflow:auto; padding:18px; border-radius:16px; font-size:14px;
+  box-shadow:0 12px 40px #0004;
+}
+.live-access a {display:inline-block;color:var(--mm-selection);font-weight:600;padding:8px;text-decoration:none}
+.live-access a:hover {text-decoration:underline}
+.live-access p {color:var(--mm-text-2);line-height:1.5}
 .live-access button:last-child { background:var(--mm-text); color:var(--mm-card); margin-left:6px; }
 @media (min-width:980px) {
   .study-bar .live-dock:not([hidden]) {

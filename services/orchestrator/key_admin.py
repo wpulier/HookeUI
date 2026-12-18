@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import time
 
 from gpu_worker.manifests import services
@@ -74,7 +75,7 @@ class KeyAdmin:
                                                                f"Try again, or save it unchecked."}
         await asyncio.to_thread(keychain.set, service.key, value)
         self.checked[service.key] = {"outcome": outcome.state, "at": time.strftime("%H:%M")}
-        await self.apply()
+        await self.apply(accepted=service.key if outcome.state == "accepted" else None)
         says = f"{short} accepted the key." if outcome.state == "accepted" else "Saved without checking it."
         return {"ok": True, "state": outcome.state, "says": says + " Each model now shows what else it needs, if anything."}
 
@@ -94,9 +95,17 @@ class KeyAdmin:
         then = (" The key in your keys file is used now." if now is not None and now.source == "file" else "")
         return {"ok": True, "says": f"Removed your {short} key from this Mac.{then}"}
 
-    async def apply(self) -> None:
+    async def apply(self, *, accepted: str | None = None) -> None:
         """Every key resolved again and used by every part of the app now."""
         changed, removed = keys.set_environment(keys.resolve(self.app.paths.keys_file))
+        # A first key added from Talk must also enable its planner, just as a fresh launch would.
+        # Never switch an existing provider, persist choices, or start a request here.
+        if (accepted in ("OPENAI_API_KEY", "GEMINI_API_KEY") and accepted in changed
+                and getattr(self.app, "day", None) is not None
+                and not any(os.environ.get(name) for name in ("OPENAI_API_KEY", "GEMINI_API_KEY", "ANTHROPIC_API_KEY")
+                            if name != accepted)):
+            from .options import assistant_pins, configured_assistant_defaults
+            configured_assistant_defaults(self.app.hub.settings, pinned=assistant_pins(self.app.day))
         if changed or removed:
             agent = getattr(self.app, "agent", None)
             if agent is not None:

@@ -417,6 +417,8 @@ class ToolRun:
 
     # Computed from the measured window. Shared with the voice only on a verified resize.
     resize_note: str | None = None
+    # Exact objects removed by this synchronous effect. Used only for checking the next Studio paint.
+    cleared_outlines: frozenset[str] | None = field(default=None, repr=False, compare=False)
 
     def report_progress(self, words: str | None) -> None:
         """What it is waiting on, as that changes: a step of the request's lifecycle (a model loading, the studio out of

@@ -176,6 +176,49 @@ def fake_app(tmp_path, **file_keys):
     return app, research, presentations, gpu
 
 
+@pytest.mark.parametrize(("service", "model"), [
+    ("openai", "gpt-5.6-luna-priority"), ("gemini", "gemini-3.8-flash"),
+])
+def test_first_checked_key_activates_fresh_chat_before_publishing(tmp_path, chain, monkeypatch, service, model):
+    from orchestrator.options import Settings
+
+    app, *_ = fake_app(tmp_path)
+    app.hub.settings = Settings()
+    app.day = SimpleNamespace(prefs={})
+    seen = []
+    app.publish_settings = lambda: seen.append((app.hub.settings.vision, app.hub.settings.fast))
+    admin = KeyAdmin(app)
+    monkeypatch.delenv("MICROMIND_SETTINGS", raising=False)
+    monkeypatch.setattr(key_tests, "check", lambda *args: key_tests.Outcome("accepted"))
+    assert asyncio.run(admin.save(service, PLANTED))["ok"]
+    assert seen == [(model, model)]
+    assert app.day.prefs == {}
+
+
+def test_checked_key_respects_saved_and_session_choices(tmp_path, chain, monkeypatch):
+    from orchestrator.options import Settings
+
+    app, *_ = fake_app(tmp_path)
+    app.hub.settings = Settings()
+    app.day = SimpleNamespace(prefs={"defaults": {"vision": {"option": Settings().vision}}})
+    monkeypatch.setenv("MICROMIND_SETTINGS", '{"fast": "claude-opus-5-5-fast"}')
+    monkeypatch.setattr(key_tests, "check", lambda *args: key_tests.Outcome("accepted"))
+    admin = KeyAdmin(app)
+    assert asyncio.run(admin.save("openai", PLANTED))["ok"]
+    assert (app.hub.settings.vision, app.hub.settings.fast) == (Settings().vision, Settings().fast)
+
+
+def test_unchecked_key_does_not_switch_models(tmp_path, chain, monkeypatch):
+    from orchestrator.options import Settings
+
+    app, *_ = fake_app(tmp_path)
+    app.hub.settings = Settings()
+    app.day = SimpleNamespace(prefs={})
+    monkeypatch.setattr(key_tests, "check", lambda *args: key_tests.Outcome("unchecked", why="offline"))
+    assert asyncio.run(KeyAdmin(app).save("openai", PLANTED, unchecked=True))["ok"]
+    assert app.hub.settings.vision == Settings().vision
+
+
 def test_add_replace_and_remove_reach_every_consumer(tmp_path, chain, monkeypatch):
     app, research, presentations, gpu = fake_app(tmp_path, OPENAI_API_KEY="from-file")
     admin = KeyAdmin(app)
