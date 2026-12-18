@@ -37,12 +37,23 @@ final class BetaUI: XCTestCase {
     func sleepBriefly() async throws { try await Task.sleep(nanoseconds: 2_000_000_000) }
     func waitForStudio(_ expected: String, seconds: Int) async throws {
         let deadline = Date().addingTimeInterval(Double(seconds))
+        var attempts = 0
         while Date() < deadline {
             if revision() == expected, await get("/build.json")["revision"] as? String == expected,
                await get("/api/health")["service"] as? String == "microscope-mind-orchestrator",
                let startup = log.components(separatedBy: "starting HookeUI Beta ").last,
                startup.contains("studio ready at"), startup.contains("studio page: visible") {
                 print("Visible Studio and matching build", expected)
+                return
+            }
+            attempts += 1
+            if attempts % 10 == 0 {
+                let build = await get("/build.json")
+                let service = await get("/api/health")
+                print("Checkpoint disk",revision() == expected,"build",build["revision"] as? String == expected,"service",service["service"] as? String ?? "absent","log size",log.utf8.count,"visible",log.contains("studio page: visible"))
+            }
+            if log.components(separatedBy:"starting HookeUI Beta ").last?.contains("] failed: ") == true {
+                XCTFail("Setup failed in installed app")
                 return
             }
             try await sleepBriefly()
