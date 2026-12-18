@@ -446,6 +446,8 @@ The studio is the workspace and the library (`docs/design/2026-10-12-workspace-a
   them a quiet "New here?" strip with Try an example (a real microscope image and a short walkthrough, no account or API
   key: `onboarding.ts`); the newest of your assets with All assets; and a quiet Troubleshoot. A new session opens on it (the app looks at nothing until a choice), and the
   live camera with no picture shows it. That is the default state, not an error.
+  **Use live camera** reselects an already streaming camera if the chooser still holds the Stage.
+  Refreshing the Tab leaves the choice to the user. Selecting the visible live feed again keeps it running.
 - **All assets** (`#assets`, `library-page.ts`) is the library, a gallery sorted by what is in its pictures: yours or the
   examples (the switch top right), categories first, a click previews (never the session's), Add to this session, Move
   to trash with Undo. Once the user turns it on (setting Library looks, off by default), one fast look files each new

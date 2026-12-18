@@ -287,3 +287,23 @@ test.each([true,false])('layout save keeps camera recovery only after successful
  expect(current.retry.textContent).toBe(ok?'Retry camera':'Retry save');
  expect(current.retry.hidden).toBe(false);expect(document.body.dataset.workspaceInputUnavailable).toBe('true');
 });
+
+test('Use live camera releases a held Stage even when the bridge already reports live',async()=>{
+ const {current}=workspace();
+ const live={source:'live',position:0};
+ document.body.dataset.viewHeld='true';
+ expect(await current.openInput(live,'Live camera')).toBe(true);
+ expect(current.opts.selectInput).toHaveBeenCalledExactlyOnceWith(live,'project');
+ expect(current.layout.views).toHaveLength(1);
+ document.body.dataset.viewHeld='';
+ await current.openInput(live,'Live camera');
+ expect(current.opts.selectInput).toHaveBeenCalledTimes(1);
+});
+
+test('refreshing a held live Tab does not dismiss the specimen chooser',async()=>{
+ const {current}=workspace();
+ current.layout.views[0].input={source:'live',position:0};
+ document.body.dataset.viewHeld='true';
+ await Reflect.get(WorkspaceViews.prototype,'activate').call(current,current.layout.active,true);
+ expect(current.opts.selectInput).not.toHaveBeenCalled();
+});
