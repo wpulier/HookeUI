@@ -156,9 +156,17 @@ final class BetaUI: XCTestCase {
             // The Mac also exposes a Touch Bar copy of OK. Confirm the post-update sheet itself.
             let ok = running.windows["HookeUI Beta"].sheets.buttons["OK"].firstMatch
             XCTAssertTrue(ok.waitForExistence(timeout:12))
-            running.typeKey(.return,modifierFlags:[])
-            try await sleepBriefly()
-            XCTAssertFalse(ok.exists)
+            running.activate()
+            print("Sheet", running.sheets.staticTexts.allElementsBoundByIndex.prefix(1).map { $0.value as? String ?? $0.label })
+            for _ in 0..<8 {
+                if !ok.exists { break }
+                if ok.isHittable {
+                    print("Press post-update sheet OK")
+                    ok.click()
+                }
+                try await sleepBriefly()
+            }
+            XCTAssertFalse(ok.exists, "The post-update sheet remained open")
         } else {
             let before = log.components(separatedBy: "studio ready at").count
             print("Checkpoint closing test instance through XCUITest")
