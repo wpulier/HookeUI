@@ -1,5 +1,6 @@
 import type { Panel } from './panels';
-import { openAddKey, sourceWords } from './addkey';
+import { openAddKey, sendKey, sourceWords } from './addkey';
+import { missingKey } from './connect-model';
 import type { ArenaKind, ArenaState, CapabilitiesWire, KeyFacts, OptionGroup, Role, RoleOption, Settings } from './protocol';
 import { optionNote, readinessWords } from './readiness';
 import { optionEntry, runnableWords } from './run-spec';
@@ -202,10 +203,27 @@ export class SettingsPicker implements Panel {
             ...(vision?.options ?? []).filter((o) => o.id !== vision?.current && o.runs)]
           : role?.options ?? [];
         const choicesSet = fieldset(title, hint,
-          choices.map((option) =>
-            // A model is named with where it runs ("EdgeTAM (on this Mac)", names.said); a way of working by its label.
-            choiceLabel('radio', key, option.id, role?.kind === 'model' ? option.said ?? option.label : option.label,
-              optionNote(option.note, option.available, option.readiness, option.why), option.available)),
+          choices.map(option => {
+            const label = choiceLabel('radio', key, option.id, role?.kind === 'model' ? option.said ?? option.label : option.label,
+              optionNote(option.note, option.available, option.readiness, option.why), option.available);
+            if (this.scope !== 'models' || option.available) return label;
+            const provider = missingKey(wire, option);
+            const model = optionEntry(wire, option)?.id;
+            if (!provider && !model) return label;
+            const row = document.createElement('div');
+            row.className = 'option-setup';
+            const setup = document.createElement('button');
+            setup.type = 'button';
+            setup.dataset.pickerControl = 'setup-' + key + '-' + option.id;
+            setup.textContent = provider ? 'Connect ' + provider.short : 'Set up';
+            setup.setAttribute('aria-label', setup.textContent + ' for ' + option.label);
+            setup.onclick = () => {
+              if (provider) openAddKey(provider, setup, sendKey, 'Connect ' + option.label + ' for ' + title + '.');
+              else if (model) { this.setOpen(false); window.location.hash = '#models/' + encodeURIComponent(model) + '/setup'; }
+            };
+            row.append(label, setup);
+            return row;
+          }),
           key === 'compare' ? '' : usedBy(role, titles));
         if (this.scope !== 'models') return choicesSet;
         const group = disclosure(key, title, [choicesSet]);

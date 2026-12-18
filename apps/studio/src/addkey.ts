@@ -54,7 +54,7 @@ export interface KeyForm {
   dispose: () => void;
 }
 
-export function keyForm(key: KeyFacts, saved: () => void = () => {}, send: Send = sendKey): KeyForm {
+export function keyForm(key: KeyFacts, saved: (result: KeyResult) => void = () => {}, send: Send = sendKey, purpose?: string): KeyForm {
   const actions = keyActions(key);
   let disposed = false;
   let sending = false;
@@ -62,17 +62,18 @@ export function keyForm(key: KeyFacts, saved: () => void = () => {}, send: Send 
 
   // What it turns on, and where the key comes from now.
   const intro = el('div', 'add-key-intro');
-  if (key.enables) intro.append(el('p', 'add-key-enables', key.enables + '.'));
+  if (purpose) intro.append(el('p', 'add-key-purpose', purpose));
+  else if (key.enables) intro.append(el('p', 'add-key-enables', key.enables + '.'));
   const chip = sourceChip(key);
   const now = el('span', 'add-key-chip', chip.words);
   now.dataset.tone = chip.tone;
-  intro.append(now);
+  if (!purpose || key.present || !actions.save) intro.append(now);
   host.append(intro);
   if (actions.note) host.append(el('p', 'add-key-note', actions.note));
 
   const field = document.createElement('input');
   field.type = 'password'; field.autocomplete = 'off'; field.spellcheck = false; field.name = 'key';
-  field.placeholder = 'Paste it here'; field.id = `key-${key.service}`;
+  field.placeholder = purpose ? 'Paste API key' : 'Paste it here'; field.id = `key-${key.service}`;
   const result = el('div', 'add-key-result');
   result.setAttribute('role', 'status'); result.hidden = true;
   const save = button('Test and save', 'submit', 'mm-primary');
@@ -95,6 +96,7 @@ export function keyForm(key: KeyFacts, saved: () => void = () => {}, send: Send 
     show.setAttribute('aria-pressed', 'false');
     show.addEventListener('click', () => {
       const shown = field.type === 'password';
+      if (shown) document.dispatchEvent(new Event('hooke-key-reveal'));
       field.type = shown ? 'text' : 'password';
       show.textContent = shown ? 'Hide' : 'Show';
       show.setAttribute('aria-pressed', String(shown));
@@ -102,17 +104,33 @@ export function keyForm(key: KeyFacts, saved: () => void = () => {}, send: Send 
     const row = el('div', 'add-key-field');
     row.append(field, show);
     paste.append(label, row, el('span', 'add-key-step-hint', 'Checking it is one free call: adding a key starts no paid work.'));
-    steps.append(...(key.getKey ? [get] : []), paste);
+    if (purpose) {
+      link.className = 'add-key-get';
+      label.textContent = key.short + ' API key';
+      link.textContent = 'Get an API key ↗';
+      paste.replaceChildren(label, ...(key.getKey ? [link] : []), row,
+        el('span', 'add-key-step-hint', 'Testing is free. API usage is billed separately.'));
+      steps.append(paste);
+    } else steps.append(...(key.getKey ? [get] : []), paste);
     host.append(steps);
   }
   host.append(result);
 
   const footer = el('div', 'add-key-footer');
-  footer.append(el('span', 'add-key-privacy', actions.save ? 'Kept in this Mac\'s Keychain. Never shown again.' : ''),
+  const privacy = purpose ? 'Hooke saves the key in this Mac’s Keychain' : 'Kept in this Mac\'s Keychain. Never shown again.';
+  footer.append(el('span', 'add-key-privacy', actions.save ? privacy : ''),
     remove, ...(actions.save ? [unchecked, save] : []));
   host.append(footer);
 
-  const busy = (on: boolean) => { save.disabled = unchecked.disabled = remove.disabled = field.disabled = on; };
+  const busy = (on: boolean) => {
+    save.disabled = unchecked.disabled = remove.disabled = field.disabled = on;
+    save.textContent = on ? 'Saving…' : 'Test and save';
+  };
+  field.addEventListener('input', () => {
+    if (sending) return;
+    unchecked.hidden = true;
+    result.hidden = true;
+  });
   const say = (words: string, state: string) => {
     result.hidden = false; result.dataset.state = state;
     result.replaceChildren(el('span', 'add-key-result-mark', { ok: '✓', rejected: '✕', unchecked: '!', error: '!', busy: '' }[state] ?? ''),
@@ -123,19 +141,20 @@ export function keyForm(key: KeyFacts, saved: () => void = () => {}, send: Send 
     sending = false; busy(false);
     say(reply.says, reply.ok ? 'ok' : reply.state ?? 'error');
     unchecked.hidden = reply.state !== 'unchecked';  // only when the service couldn't say
-    if (reply.ok) { field.value = ''; saved(); }
+    if (reply.ok) { field.value = ''; saved(reply); }
+    else if (reply.state === 'rejected') { field.focus(); field.select(); }
   };
   host.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (disposed || sending || !actions.save) return;
     if (!field.value.trim()) { say('Paste the key first.', 'error'); field.focus(); return; }
     sending = true; busy(true); say(`Checking with ${key.short}…`, 'busy');
-    done(await send(key.service, 'POST', { value: field.value }));
+    done(await send(key.service, 'POST', { value: field.value.trim() }));
   });
   unchecked.addEventListener('click', async () => {
     if (disposed || sending || !actions.save || unchecked.hidden) return;
     sending = true; busy(true); say('Saving without checking…', 'busy');
-    done(await send(key.service, 'POST', { value: field.value, unchecked: true }));
+    done(await send(key.service, 'POST', { value: field.value.trim(), unchecked: true }));
   });
   remove.addEventListener('click', async () => {
     if (disposed || sending || !actions.remove) return;
@@ -146,11 +165,12 @@ export function keyForm(key: KeyFacts, saved: () => void = () => {}, send: Send 
     dispose: () => { disposed = true; field.value = ''; host.remove(); } };
 }
 
-export function openAddKey(key: KeyFacts, opener: HTMLElement | null, send: Send = sendKey): StudioSheet {
+export function openAddKey(key: KeyFacts, opener: HTMLElement | null, send: Send = sendKey, purpose?: string): StudioSheet {
   const sheet = new StudioSheet(key.present ? `Your ${key.short} key` : `Add your ${key.short} key`);
   sheet.dialog.classList.add('add-key-sheet');
+  if (purpose) sheet.dialog.classList.add('connect-model');
   let timer: number | undefined;
-  const form = keyForm(key, () => { timer = window.setTimeout(() => sheet.close(), 1800); }, send);
+  const form = keyForm(key, () => { timer = window.setTimeout(() => sheet.close(), 1800); }, send, purpose);
   document.body.append(form.element);
   sheet.open(form.element, opener);
   sheet.onDismiss = () => { if (timer !== undefined) window.clearTimeout(timer); form.dispose(); };

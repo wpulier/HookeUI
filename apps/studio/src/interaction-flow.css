@@ -80,5 +80,49 @@ body[data-workspace-study='true'] #starters.starters [data-starter] > span {
 body[data-workspace-study='true'] #starters.starters [data-starter=research] strong {color:var(--mm-selection)}
 body[data-workspace-study='true'] #starters.starters [data-starter=research] svg {stroke:var(--mm-selection)}
 body[data-workspace-study='true'] #ask .mm-composer-model:has(.mm-composer-model-needs:not([hidden])) .mm-composer-model-words {display:none}
-body[data-workspace-study='true'] #ask .mm-composer-model-needs:not([hidden])::before {content:'AI '}
+body[data-workspace-study='true'] #ask .mm-composer-model-needs:not([hidden]) {color:var(--mm-selection)}
 body[data-workspace-study='true'] #ask .mm-composer-where {max-width:62%}
+
+body.studio-shell .models .option-setup {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px}
+body.studio-shell .models .option-setup > button {
+  font:500 12px/1.35 var(--mm-sans);background:none;border:0;border-radius:8px;padding:8px;
+  color:var(--mm-selection);cursor:pointer;max-width:112px;
+}
+body.studio-shell .models .option-setup > button:hover {background:var(--mm-selection-soft)}
+.live-connect {color:var(--mm-selection);font-size:12px}
+body.studio-shell .studio-sheet.connect-model {
+  width:min(408px,calc(100vw - 32px)); margin:auto; border-radius:20px;
+  background:var(--mm-panel); box-shadow:0 20px 80px #0005;
+}
+body.studio-shell .studio-sheet.connect-model > .studio-sheet-header {border:0;padding:19px 18px 0 26px}
+body.studio-shell .studio-sheet.connect-model > .studio-sheet-header h2 {font-size:21px;letter-spacing:-.025em}
+body.studio-shell .studio-sheet.connect-model > .studio-sheet-header button {background:none;color:var(--mm-text-2)}
+body.studio-shell .studio-sheet.connect-model > .studio-sheet-header button:hover {background:var(--mm-hover)}
+.connect-model::backdrop {background:#08090a91;backdrop-filter:blur(4px)}
+.connect-model .studio-sheet-body > div, .connect-model .studio-sheet-body > form.add-key {padding:4px 26px 20px;display:grid;gap:12px}
+.connect-model .add-key {padding:0;gap:17px}
+.connect-model .add-key-purpose,.connect-model p[role=status] {
+  color:var(--mm-text-2);font:400 14px/1.48 var(--mm-sans);margin:0;
+}
+.connect-model .add-key-step {grid-template-columns:minmax(0,1fr) auto;gap:9px 4px;align-items:center}
+.connect-model .add-key-step::before,.connect-model .add-key-privacy::before {content:none}
+.connect-model .add-key-step-title {grid-column:1}
+body.studio-shell .connect-model .add-key-get {color:var(--mm-selection);font-size:12px;margin:0}
+.connect-model .add-key-get:hover {text-decoration:underline}
+.connect-model .add-key-step .add-key-field,.connect-model .add-key-step-hint {grid-column:1/-1;margin:0}
+.connect-model .add-key-step-hint {line-height:1.45;color:var(--mm-text-2)}
+.connect-model .add-key-field {border-radius:11px;border:1px solid var(--mm-line-strong);background:var(--mm-well);align-items:center}
+.connect-model .add-key-field:focus-within {border-color:var(--mm-selection);box-shadow:0 0 0 3px var(--mm-selection-soft)}
+body.studio-shell .connect-model .add-key-field input {height:42px;border:0;background:none;box-shadow:none}
+@media (forced-colors:none) {
+  body.studio-shell .connect-model .add-key-field input:focus {outline:none}
+}
+body.studio-shell .connect-model .add-key-show {border:0;background:none;box-shadow:none;color:var(--mm-text-2);font-size:12px}
+.connect-model .add-key-footer {border:0;padding:0;flex-direction:column-reverse}
+body.studio-shell .studio-sheet.connect-model .mm-primary {
+  background:var(--mm-selection);color:#211709;box-shadow:none;border:0;
+  width:100%;border-radius:11px;min-height:40px;font:600 14px/1.2 var(--mm-sans);cursor:pointer
+}
+body.studio-shell .connect-model .mm-primary:disabled {opacity:.6;cursor:default}
+.connect-model .connect-other {color:var(--mm-text-2);border:0;background:none;cursor:pointer;font-size:13px;padding:7px 8px}
+.connect-model .connect-other:hover {color:var(--mm-text);text-decoration:underline}

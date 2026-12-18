@@ -390,6 +390,11 @@ The isolated browser journey supports an additional run after building Studio.
     cd services
     .venv/bin/python -m bench.voice_journeys.offline --live-preview --video /path/to/cleared.mp4 --out /tmp/live-preview
 
+Add \`--connect\` here or on the chat run to start with no provider. Studio exercises
+the real key route with an in-memory store and scripted rejection and acceptance.
+Check that dismissal keeps the draft, and that verifying a key leaves sending or
+starting Talk to the user. This fixture produces no evidence of paid provider access.
+
 The default exercises hands-free without changing the microphone setting. Repeat with
 `--talk press` and `--talk hold` in separate output directories. The three runs check
 private startup, compact navigation, distinct outline targets, four workers and over twenty tabs,

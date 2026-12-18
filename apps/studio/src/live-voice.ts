@@ -24,10 +24,13 @@ export class LiveVoice {
   private setting='';
   private mode:'hold'|'open'|'press'='open';
   private active='';
+  private repair?: {label:string; open:()=>void};
   private sheet=document.createElement('div');
   private trigger=document.createElement('button');
   private change:(settings:{voice?:string;talk?:'hold'|'open'|'press'})=>void;
-  constructor(button:HTMLButtonElement, change:LiveVoice['change']){
+  private setup?: (option:RoleOption, select:()=>void)=>void;
+  constructor(button:HTMLButtonElement, change:LiveVoice['change'], setup?:LiveVoice['setup']){
+    this.setup=setup;
     this.change=change;
     const toggle=this.trigger;
     toggle.addEventListener('keydown',event=>{
@@ -59,6 +62,9 @@ export class LiveVoice {
     const row=this.choices.find(item=>item.id===this.model);
     return !row?.available || (this.automatic && row.check?.state==='broken');
   }
+  get option(){return this.choices.find(option=>option.id===this.model);}
+  get opener(){return this.trigger;}
+  openPicker(){if(!this.active && !this.sheet.matches(':popover-open'))this.sheet.showPopover();}
   get automatic(){return this.selected==='auto';}
   get model(){return this.active||chooseVoice(this.choices,this.selected);}
   get talk(){return canHold(this.model)?this.mode:'open';}
@@ -72,6 +78,10 @@ export class LiveVoice {
     this.mode=mode;this.render();
   }
   available(rows:RoleOption[]){this.choices=rows;this.render();}
+  recovery(repair?:LiveVoice['repair']){
+    if (!repair && !this.repair) return;
+    this.repair=repair;this.render();
+  }
   connected(model=''){this.active=model;this.render();}
   private render(){
     const pick=this.sheet;
@@ -85,7 +95,7 @@ export class LiveVoice {
       const button=document.createElement('button');button.type='button';
       button.setAttribute('aria-pressed',String(checked));
       button.textContent=text;button.disabled=disabled;
-      button.onclick=()=>{click();pick.hidePopover();this.trigger.focus();};pick.append(button);
+      button.onclick=()=>{pick.hidePopover();this.trigger.focus();click();};pick.append(button);
       return button;
     };
     if(!this.active){
@@ -101,9 +111,18 @@ export class LiveVoice {
       line(ready?'Auto · '+names[auto]:'Auto · Setup needed',this.selected==='auto',()=>choose('auto'));
       for(const row of this.choices){
         if(row.id==='gpt-live-1'&&this.selected!==row.id)continue;
-        const btn=line(names[row.id]||row.label,row.id===this.selected,()=>choose(row.id),!row.available);
+        const setup=!row.available && row.readiness?.next?.kind==='key' && !!this.setup;
+        const btn=line(names[row.id]||row.label,row.id===this.selected,()=>{
+          if(setup)this.setup?.(row,()=>choose(row.id));else choose(row.id);
+        },!row.available&&!setup);
+        if(setup){
+          const connect=document.createElement('span');
+          connect.className='live-connect';connect.textContent='Connect';
+          btn.append(connect);
+        }
         btn.title=row.why||row.note;
       }
+      if(this.repair)line(this.repair.label,false,this.repair.open);
       const divider=document.createElement('hr');pick.append(divider);
       for(const mode of ['open','press','hold'] as const){
         line(mode==='open'?'Hands-free':mode==='press'?'Press once, press again to send':'Hold to talk',mode===this.talk,()=>{
@@ -112,7 +131,7 @@ export class LiveVoice {
       }
     }
     const note=document.createElement('small');
-    note.textContent=this.unavailable?'Add a provider key or check voice access in Models.':
+    note.textContent=this.unavailable?'Choose a voice to connect your provider. API usage is billed separately.':
       (this.active?'End voice to change settings. ':'')+
       (this.model===live12 ? (this.talk==='open'?'Hands-free. ':'Audio is transcribed separately. Send to request a reply or action. ')+'Stage private until shared. Uses provider credits.':
       this.talk==='press'?'Press Talk to listen and press again to send. Escape discards. Voice uses provider credits.':

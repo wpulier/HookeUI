@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { readFileSync, writeFileSync } from 'node:fs';
-const [,, module, executablePath, url, out, mode, bridge, talk] = process.argv;
+const [,, module, executablePath, url, out, mode, bridge, talk, setup] = process.argv;
+const connect = setup === 'connect';
 const handsFree = talk === 'open';
 const { chromium } = await import(module);
 const browser = await chromium.launch({ executablePath, headless: true });
@@ -74,6 +75,7 @@ await page.addInitScript(() => {
       this.addEventListener('message', event => {
         if (typeof event.data === 'string') {
           const row = JSON.parse(event.data);
+          if (row.type === 'result' && row.for === 'click') window.lastClick = {ok:row.ok,at:performance.now()};
           if (row.type === 'result' && row.for === 'ask') console.log('Ask', row.ok, row.error || '');
         }
       });
@@ -111,6 +113,17 @@ try {
   await page.waitForFunction(() => document.querySelector('[data-starter="feed"]')?.getClientRects().length ||
     (document.body.dataset.studyNeutral !== 'true' && document.body.dataset.workspaceProject));
   if (await page.locator('[data-starter="feed"]').isVisible()) {
+    if (connect && mode === 'live') {
+      const launcher = page.locator('.launcher-assistant textarea');
+      if (await launcher.isVisible()) {
+        await launcher.fill('Which specimen should I open?');
+        await launcher.press('Enter');
+        await page.locator('dialog.connect-model[open] input').waitFor();
+        await page.keyboard.press('Escape');
+        assert.equal(await launcher.inputValue(),'Which specimen should I open?');
+        await launcher.fill('');
+      }
+    }
     if (mode !== 'reopen') await page.locator('[data-starter="feed"]').click();
     else await page.locator('.inv-recent-link[data-starter="recent:'+previous.project+'"]').click();
   }
@@ -133,6 +146,23 @@ try {
       await new Promise(resolve => setTimeout(resolve, 200));
     }
   }
+  const dialog = page.locator('dialog.connect-model[open]');
+  async function addKey(action) {
+    const field = dialog.locator('input');
+    await field.waitFor();
+    assert.equal(await field.getAttribute('type'),'password');
+    assert.match(await dialog.locator('.add-key-get').getAttribute('href'),/^https:\/\//);
+    await page.screenshot({path:join(out,'connect.png')});
+    await field.fill('rejected');
+    await field.press('Enter');
+    await dialog.locator('[data-state="rejected"]').waitFor();
+    assert.equal(await field.evaluate(input=>input.selectionEnd-input.selectionStart),8);
+    await field.fill('  offline-test-only  ');
+    await field.press('Enter');
+    await dialog.locator('.connect-continue:enabled').waitFor();
+    assert.equal(await dialog.locator('.connect-continue').innerText(),action);
+    await page.screenshot({path:join(out,'verified.png')});
+  }
   if(mode==='live'){
     await page.locator('#question').waitFor({state:'visible'});
     await page.locator('.home-welcome').waitFor();
@@ -145,11 +175,23 @@ try {
       await page.locator('.live-options').click();
       await page.locator('.live-picker button').filter({hasText:name}).click();
     };
-    await pick('GPT Live 1.2');
     if (!handsFree) await pick(talk==='press'?'Press once':'Hold to talk');
+    if (connect) {
+      await page.locator('#question').press('Enter');
+      await dialog.getByText('Connect Anthropic',{exact:true}).waitFor();
+      await page.keyboard.press('Escape');
+      assert.equal(await page.locator('#question').inputValue(),draft);
+      await page.locator('.study-talk').click();
+      await dialog.getByText('Connect OpenAI',{exact:true}).waitFor();
+      await dialog.locator('.connect-other').click();
+      await page.locator('.live-picker button').filter({hasText:'GPT Live 1.2'}).click();
+      await addKey('Start Talk');
+      assert.deepEqual(await page.evaluate(()=>window.calls),[]);
+      await dialog.locator('.connect-continue').click();
+    } else await pick('GPT Live 1.2');
     await page.waitForFunction(mode=>document.querySelector('.live-options').title.includes(mode),
       handsFree?'Hands-free':talk==='press'?'Press to send':'Hold to talk');
-    await page.locator('.study-talk').click();
+    if (!connect) await page.locator('.study-talk').click();
     const dock=page.locator('.live-dock');
     await dock.waitFor();
     assert.match(await dock.innerText(),talk==='hold'?/Hold to talk.*Stage private/:/Listening.*Stage private/);
@@ -163,10 +205,24 @@ try {
     const bar=await dock.boundingBox(),tab=await page.locator('[data-workspace-view-tab]').first().boundingBox();
     assert.ok(bar.y+bar.height<=tab.y && bar.x>=0 && bar.x+bar.width<=860,JSON.stringify({bar,tab}));
     await page.setViewportSize({width:1440,height:900});
+    await dock.getByText('Share Stage',{exact:true}).click();
+    const cameraLink = page.locator('.live-access a');
+    await cameraLink.waitFor();
+    assert.equal(new URL(await cameraLink.getAttribute('href')).pathname,'/camera/');
+    await page.screenshot({path:join(out,'camera.png')});
+    await page.locator('.live-access button').click();
+    assert.match(await dock.innerText(),/Stage private/);
     const started=await page.request.post(bridge+'/feed?source=footage&footage=corpus%2Ftest-000.mp4');
     assert.ok(started.ok());
     await page.waitForFunction(()=>document.querySelector('.study-talk')?.getAttribute('aria-pressed')==='true');
-    await page.waitForTimeout(1200);
+    await page.waitForFunction(()=>/Test footage.*test-000/.test(document.body.innerText));
+    const deadline = Date.now()+10000;
+    for (;;) {
+      const status = JSON.parse((await send({type:'scripted-provider',status:true})).summary);
+      if (status.stage === 'playback') break;
+      if (Date.now() >= deadline) throw Error('The Stage did not confirm playback');
+      await page.waitForTimeout(200);
+    }
     await dock.getByText('Share Stage',{exact:true}).click();
     await page.locator('.live-access button').last().click();
     await page.waitForFunction(()=>window.decoder?.videoWidth>0&&window.decoder.currentTime>.25);
@@ -216,6 +272,25 @@ try {
     await Promise.all(jobs.map(id=>waitForJob(id,'running')));
     for(let n=1;n<=20;n++)await send({type:'scripted-provider',extra:n});
     assert.ok((await tabs()).length>20);
+    if (connect && handsFree) {
+      const box = await stage.boundingBox();
+      const then = await page.evaluate(()=>performance.now());
+      await page.mouse.click(box.x+box.width*.634,box.y+box.height*.36);
+      await page.waitForFunction(t=>window.lastClick?.at>=t,then);
+      const click = await page.evaluate(()=>window.lastClick);
+      assert.ok(click.ok);
+      const both = await send({type:'scripted-provider',inspect:true});
+      assert.equal(both.manual.length,1);
+      assert.equal(both.regions.length,1);
+      await page.screenshot({path:join(out,'manual.png')});
+      await send({type:'scripted-provider',clear:'ai'});
+      const manual = await send({type:'scripted-provider',inspect:true});
+      assert.equal(manual.regions.length,0);
+      assert.deepEqual(manual.manual,both.manual);
+      await send({type:'scripted-provider',clear:'outlines'});
+      assert.deepEqual((await send({type:'scripted-provider',inspect:true})).manual,[]);
+      console.log('Manual segmentation receipt in',Math.round(click.at-then),'ms, selective and full outline clears verified');
+    }
     if(handsFree){
       await dock.getByText('Mute',{exact:true}).click();
       assert.match(await dock.innerText(),/Mic off/);
@@ -287,6 +362,12 @@ try {
     assert.deepEqual(jobs.jobs.map(j=>j.id), [a,b]);
     await page.locator('#question').fill('Make a Results tab');
     await page.locator('#question').press('Enter');
+    if (connect) {
+      await addKey('Send message');
+      assert.equal(await page.locator('#question').inputValue(),'Make a Results tab');
+      assert.ok(!(await tabs()).some(label=>label.startsWith('Results')));
+      await dialog.locator('.connect-continue').click();
+    }
     await page.waitForFunction(() => [...document.querySelectorAll('[data-workspace-view-tab]')].some(t=>t.textContent.includes('Results')));
     console.log('Chat created',await tabs());
     const results = await Promise.all([1,2].map(()=>send({type:'scripted-provider'})));

@@ -2,7 +2,7 @@ import type {CapabilitiesWire, RoleOption} from './protocol';
 
 type Wire = Pick<CapabilitiesWire, 'roles'> | null;
 
-const chosen = (wire: Wire, id: string): RoleOption | undefined => {
+export const chosen = (wire: Wire, id: string): RoleOption | undefined => {
   const role = wire?.roles.find(item => item.id === id);
   return role?.options.find(item => item.id === role.current);
 };

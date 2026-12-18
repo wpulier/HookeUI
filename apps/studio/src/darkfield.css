@@ -319,6 +319,9 @@ body[data-study-neutral=true] .study-talk,
 }
 .live-dock button:hover, .live-access button:hover { background:var(--mm-selection-soft); }
 .live-access { max-width:min(326px,85vw); padding:18px; border-radius:16px; font-size:14px; }
+.live-access a {display:inline-block;color:var(--mm-selection);font-weight:600;padding:8px;text-decoration:none}
+.live-access a:hover {text-decoration:underline}
+.live-access p {color:var(--mm-text-2);line-height:1.5}
 .live-access button:last-child { background:var(--mm-text); color:var(--mm-card); margin-left:6px; }
 @media (min-width:980px) {
   .study-bar .live-dock:not([hidden]) {

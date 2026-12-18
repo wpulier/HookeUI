@@ -3,6 +3,7 @@ and A/B tested. Nothing that works gets removed: new options are added here with
 measurements that justify their defaults (docs/bench/phase0.md)."""
 from __future__ import annotations
 
+import json
 import os
 import threading
 from collections.abc import Iterable, Mapping
@@ -342,6 +343,18 @@ RESEARCH_ENGINE = {
         Option("gemini-3.8-flash", "Gemini 3.8 Flash + Google Search", "S5: 3-6 s, ~$0.002, but often answers from memory without searching", model="gemini-3.8-flash"),
     ]
 }
+
+
+def assistant_pins(day) -> set[str]:
+    """Neither a new key nor an Auto connection can replace a saved or launch-time choice."""
+    pinned = set(day.prefs.get("defaults") or {})
+    try:
+        overrides = json.loads(os.environ.get("MICROMIND_SETTINGS") or "{}")
+    except ValueError:
+        return pinned
+    if isinstance(overrides, dict):
+        pinned.update(overrides)
+    return pinned
 
 
 def configured_assistant_defaults(settings, *, rejected=False, pinned=()) -> dict:

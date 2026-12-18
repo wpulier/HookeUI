@@ -143,7 +143,30 @@ def serve():
                         option.update(available=True, label="Scripted offline model")
         return wire
 
-    App.capabilities_wire = scripted_capabilities
+    if os.environ.get("HOOKE_OFFLINE_CONNECT") == "1":
+        # Keep real readiness, HTTP origin checks, key propagation and settings.
+        # Only a synthetic value can pass. Never contact a provider or the Mac's Keychain.
+        from orchestrator import key_tests, keychain
+        from orchestrator.observed import Observer
+        from tests.test_keys import FakeKeychain
+
+        async def offline_sweep(self, **kwargs):
+            return 0
+
+        # Connecting a provider may warm a worker before the first research request.
+        from orchestrator.research.manager import ResearchManager
+        start_worker = ResearchManager._start_worker
+
+        async def offline_worker(self):
+            self._worker_target = browser_worker
+            await start_worker(self)
+
+        ResearchManager._start_worker = offline_worker
+        keychain._store = FakeKeychain()
+        key_tests.check = lambda service, key: key_tests.Outcome("accepted" if key == "offline-test-only" else "rejected")
+        Observer.sweep = offline_sweep
+    else:
+        App.capabilities_wire = scripted_capabilities
     # Script only the computation requested from the worker. The manager admits
     # and persists normal jobs. Its built-in fake sessions intentionally disappear
     # on reload and therefore cannot exercise project recovery.
@@ -174,7 +197,7 @@ def serve():
     async def spoken(app, client, msg):
         # Stand in at the provider tool-call boundary. No microphone or provider transport.
         partner = partners.get(client)
-        if partner is None or msg.get("start") == 3 or msg.get("extra"):
+        if partner is None or msg.get("start") == 3 or msg.get("extra") or msg.get("clear"):
             # Two independent spoken requests of two researchers each. Keep the
             # normal per-turn ceiling and idempotency checks in production.
             partner = partners[client] = Partner(app.hub, app.brain, client=client)
@@ -184,6 +207,11 @@ def serve():
             answer = {"ok": True, "regions": [dict(id=o.id, center=list(o.center), state=o.track,
                       frame=o.anchor_frame, points=sum(map(len, o.polygons))) for o in
                       app.hub.scene.objects.values() if o.kind == "highlight" and o.source.startswith("ai")]}
+            answer["manual"] = [o.id for o in app.hub.scene.objects.values()
+                                if o.kind == "highlight" and not o.source.startswith("ai")]
+        elif msg.get("clear") in ("ai", "outlines"):
+            partner._heard[0] = "Clear only your outlines." if msg["clear"] == "ai" else "Clear all outlines."
+            answer = await tools["clear"].handler({"what": msg["clear"], "_call_id": "clear-" + msg["clear"]})
         elif msg.get("start") in (1, 2, 3, 4):
             manager = app.brain.services.research
             manager._worker_target = browser_worker
@@ -262,6 +290,7 @@ async def check():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--video", type=Path, required=True)
     cli.add_argument("--out", type=Path, required=True)
+    cli.add_argument("--connect", action="store_true", help="Start without keys and connect through Studio")
     cli.add_argument("--live-preview", action="store_true")
     cli.add_argument("--talk", choices=("open", "hold", "press"), default="open")
     cli.add_argument("--port", type=int, default=29770)
@@ -270,6 +299,8 @@ async def check():
     if not args.video.is_file():
         cli.error("the simulation video must be available locally")
     playwright, chrome = browser()
+    if args.connect:
+        os.environ["HOOKE_OFFLINE_CONNECT"] = "1"
     args.out.mkdir(exist_ok=True, parents=True)
     stack = Stack(args.video.resolve(), args.bridge_port, args.port, 2650, False)
     stack.server_module = "bench.voice_journeys.offline"
@@ -283,7 +314,8 @@ async def check():
             if mode == "reopen":
                 await stack.restart_orchestrator()
             driver = await asyncio.create_subprocess_exec("node", str(Path(__file__).with_suffix(".mjs")),
-                playwright, chrome, stack.orch_url, str(args.out), mode, stack.bridge_url, args.talk, start_new_session=True)
+                playwright, chrome, stack.orch_url, str(args.out), mode, stack.bridge_url, args.talk,
+                "connect" if args.connect else "ready", start_new_session=True)
             try:
                 code = await asyncio.wait_for(driver.wait(), 150)
             finally:
