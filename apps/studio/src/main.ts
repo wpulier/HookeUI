@@ -2012,7 +2012,7 @@ const stageShare=new LiveStage(()=>{
   return {canvas:view.canvas,frame:frame.id,identity:JSON.stringify([sessionsModel.current,
     frame.run,frame.boot,source,sourcesModel.state?.onStage]),label:source==='blackmagic'?'Blackmagic':'Stage'};
 },message=>{if(message)showHint(message);renderLiveDock();},
-enabled=>voice.tellVoice({type:'live-share',enabled}));
+(enabled,request,flowing)=>voice.tellVoice({type:'live-share',enabled,request,flowing}));
 voice.stage=stageShare;
 let pointer:[number,number]|null=null;
 view.canvas.addEventListener('pointermove',e=>{pointer=[e.clientX,e.clientY];});
@@ -2262,7 +2262,7 @@ function holdWords(): string {
 
 function handleVoice(event: VoiceEvent): void {
   if(voice.isLive12){
-    if(event.kind==='live_share'&&event.data?.enabled)void stageShare.approved();
+    if(event.kind==='live_share'&&event.data?.enabled)void stageShare.approved(Number(event.data.request));
     if(event.kind==='live_status'){
       if(stageShare.requested)stageShare.stop();
       if(pressTalk.recording)pressTalk.discard();

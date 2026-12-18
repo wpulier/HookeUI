@@ -17,14 +17,14 @@
     },
     {
       "path": "apps/studio/src/assets/core-mark-dark.svg",
-      "sha256": "be2e66c24636e479992ebe6d7ae8d8734cf229ff1df48a46d52a12620b685dc0",
+      "sha256": "59d4d39f73a77813dbc32c0b55b879b96b81b5015dd3e1c640acce236b3cf3bf",
       "license": "Apache-2.0",
       "provenance": "First-party geometric UI source",
       "note": "Generated geometric fixture or neutral core icon"
     },
     {
       "path": "apps/studio/src/assets/core-mark-light.svg",
-      "sha256": "59d4d39f73a77813dbc32c0b55b879b96b81b5015dd3e1c640acce236b3cf3bf",
+      "sha256": "be2e66c24636e479992ebe6d7ae8d8734cf229ff1df48a46d52a12620b685dc0",
       "license": "Apache-2.0",
       "provenance": "First-party geometric UI source",
       "note": "Generated geometric fixture or neutral core icon"

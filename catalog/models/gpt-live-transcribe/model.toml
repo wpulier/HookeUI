@@ -1,0 +1,12 @@
+id = "gpt-live-transcribe"
+name = "GPT Live Transcribe"
+runs = "cloud"
+version = "gpt-live-transcribe"
+licence = ["openai-api"]
+kind = "cloud-model"
+what = "Transcribes manual GPT Live 1.2 requests before submission"
+runner = "cloud"
+service = "openai"
+source = { url = "https://developers.openai.com/api/docs/models/gpt-live-transcribe" }
+needs_to_run = ["key:OPENAI_API_KEY"]
+credit = { authors = "OpenAI", link = "https://developers.openai.com/api/docs/models/gpt-live-transcribe" }

@@ -224,3 +224,22 @@ def test_mixed_rate_with_initialization_credit_and_cumulative_updates(ledger):
     meter.finish()
     assert ledger.month()["estimatedUsd"] == pytest.approx(.06)
     assert ledger.month()["inFlightUsd"] == 0
+
+
+def test_sharing_requires_flow_and_never_upgrades_private_speech():
+    async def run():
+        s, socket = session("open")
+        await s.handle(dict(type="session.input_transcript.delta", event_id="earlier",
+                            delta="Install it", start_ms=700, end_ms=1000))
+        await s.command(dict(type="live-share", enabled=True, request=1))
+        assert not s.sharing and not socket.out
+        await s.command(dict(type="live-share", enabled=False, request=1))
+        await s.command(dict(type="live-share", enabled=True, request=3))
+        await s.command(dict(type="live-share", enabled=True, request=1, flowing=True))
+        assert not s.sharing
+        await s.command(dict(type="live-share", enabled=True, request=3, flowing=True))
+        assert s.sharing and not s.words and s.end_ms is None
+        await s.handle(delegation())
+        await drained(s)
+        s.brain.turn.assert_not_called()
+    asyncio.run(run())

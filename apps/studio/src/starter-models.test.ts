@@ -259,7 +259,8 @@ describe('where it is mounted', () => {
     expect(read('./workspace-study.ts')).toContain('launcher.append(starter.root,starterModels)');
   });
   it('the empty Stage, where a fresh profile lands, puts it under its ways in and the example', () => {
-    expect(read('./session-home.ts')).toContain("root.replaceChildren(this.title, lead, back, pair, research, example, starterOffer('stage'), this.recent");
+    expect(read('./session-home.ts')).toContain('root.replaceChildren(this.title,back,welcome,pair,example,extras,this.recent');
+    expect(read('./session-home.ts')).toContain("extras.append(node('summary','','Research and local models'),research,starterOffer('stage'))");
   });
   it('Models puts it at the top of the page, one element kept across redraws', () => {
     const page = read('./modelspage.ts');

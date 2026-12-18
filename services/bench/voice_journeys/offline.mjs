@@ -149,6 +149,7 @@ try {
     await dock.getByText('Share Stage',{exact:true}).click();
     await page.locator('.live-access button').last().click();
     await page.waitForFunction(()=>window.decoder?.videoWidth>0&&window.decoder.currentTime>.25);
+    await page.waitForFunction(()=>document.querySelector('.live-dock')?.innerText.includes('Sharing'));
     console.log('Decoded Stage frames',await page.evaluate(()=>window.decoder.videoWidth));
     const key=async()=>{await page.keyboard.down('Control');await page.keyboard.press('Alt');await page.keyboard.up('Control');};
     const stage=page.locator('.stage canvas').first();

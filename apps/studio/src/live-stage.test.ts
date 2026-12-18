@@ -41,20 +41,24 @@ it('describes all three microphone modes before asking permission',()=>{
 function setup(){
   vi.useFakeTimers();
   const drawImage=vi.fn(), stop=vi.fn(), replaceTrack=vi.fn(async()=>{}), command=vi.fn(()=>true);
-  const surface={getContext:()=>({drawImage}),captureStream:()=>({getVideoTracks:()=>[{stop}]})};
+  const surface={getContext:()=>({drawImage}),captureStream:()=>({getVideoTracks:()=>[{stop,readyState:'live'}]})};
   vi.stubGlobal('document',{createElement:()=>surface});
   vi.stubGlobal('RTCRtpSender',{});
   const sample={canvas:{width:1280,height:720} as HTMLCanvasElement,frame:1,identity:'first',label:'Blackmagic'};
   const stage=new LiveStage(()=>sample,vi.fn(),command);
-  stage.prepare({addTransceiver:()=>({sender:{replaceTrack}})} as unknown as RTCPeerConnection);
-  return {stage,sample,drawImage,stop,replaceTrack,command};
+  let sent=0;
+  const getStats=vi.fn(async()=>[{type:'outbound-rtp',kind:'video',bytesSent:sent++}]);
+  stage.prepare({addTransceiver:()=>({currentDirection:'sendonly',sender:{replaceTrack,getStats}})} as unknown as RTCPeerConnection);
+  return {stage,sample,drawImage,stop,replaceTrack,command,getStats};
 }
 it('never draws before permission or copies a single frame from a different Project',async()=>{
   const {stage,sample,drawImage,stop,replaceTrack,command}=setup();
   stage.request();
   expect(drawImage).not.toHaveBeenCalled();
   expect(replaceTrack).not.toHaveBeenCalled();
-  await stage.approved();
+  await stage.approved(1);
+  expect(stage.shared).toBe('');
+  await vi.advanceTimersByTimeAsync(250);
   expect(stage.shared).toBe('Blackmagic');
   sample.frame++;
   vi.advanceTimersByTime(250);
@@ -64,14 +68,28 @@ it('never draws before permission or copies a single frame from a different Proj
   expect(drawImage).toHaveBeenCalledTimes(2);
   expect(stop).toHaveBeenCalledOnce();
   expect(replaceTrack).toHaveBeenLastCalledWith(null);
-  expect(command.mock.calls).toEqual([[true],[false]]);
+  expect(command.mock.calls).toEqual([[true,1],[true,1,true],[false,1]]);
 });
 it('does not resume on a late grant and stops a frozen feed',async()=>{
   const {stage,drawImage,stop}=setup();
-  stage.request();stage.stop();await stage.approved();
+  stage.request();stage.stop();stage.request();await stage.approved(1);
   expect(drawImage).not.toHaveBeenCalled();
-  stage.request();await stage.approved();
+  await stage.approved(3);
   vi.advanceTimersByTime(1750);
   expect(stop).toHaveBeenCalledOnce();
   expect(stage.shared).toBe('');
+});
+
+it('refuses video when the sender never reports outbound traffic',async()=>{
+  const {stage,sample,command,getStats,stop}=setup();
+  getStats.mockResolvedValue([{type:'outbound-rtp',kind:'video',bytesSent:0}]);
+  stage.request();
+  await stage.approved(1);
+  for(let i=0;i<18;i++){
+    sample.frame++;
+    await vi.advanceTimersByTimeAsync(250);
+  }
+  expect(stage.shared).toBe('');
+  expect(command.mock.calls).toEqual([[true,1],[false,1]]);
+  expect(stop).toHaveBeenCalledOnce();
 });

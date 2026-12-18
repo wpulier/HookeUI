@@ -2301,7 +2301,9 @@ existing qualified choices. PressTalk accepts a complete solo shortcut and disca
 blur or a hidden document. TalkHold remains the hold-and-release path. Never attach the manual
 Live 1.2 microphone track to a peer, including on microphone replacement. LiveStage negotiates
 video without a track. After consent and budget admission it copies the Stage only, to a surface
-bounded to 960 pixels and four frames a second. Stop tracks on hold, source change, staleness,
+bounded to 960 pixels and four frames a second. Match grants to the current request, require
+negotiated send direction and rising outbound bytes before authorizing Live tools. Neither
+proves that the model understood the image. Stop tracks on hold, source change, staleness,
 loss of the visible Stage and end of call. Re-sharing is explicit. The 64 saved arrangements are
 independent of virtual researcher tabs. Preserve the bounded 24-entry screen summary and include
 the active tab even when it falls outside that prefix. See docs/bench/voice-journeys.md.

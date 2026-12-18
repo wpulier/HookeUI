@@ -326,6 +326,7 @@ export class VoiceClient {
     const { connectionGrant, ...queryTarget } = resolved;
     const params = new URLSearchParams(Object.entries(queryTarget).filter(([, v]) => v) as [string, string][]);
     params.set('rate', String(INPUT_RATE));
+    if(this.isLive12)params.set('talk',resolved.talk??'open');
     if (this.muted) params.set('muted', '1');
     try {
       let offer: { sdp: string } | null = null;
@@ -381,6 +382,9 @@ export class VoiceClient {
           }
           if (message.kind === 'model') {
             const talk = message.data?.talk;
+            if(this.isLive12 && talk!==params.get('talk')){
+              this.fail('Microphone mode changed. Start Talk again.');return;
+            }
             this.talkMode = talk === 'press' ? 'press' : talk === 'hold' ? 'hold' : talk === 'open' ? 'open' : null;
             this.applyMic();
           }
@@ -613,7 +617,7 @@ export class VoiceClient {
   }
 
   /** One of the partner's messages to the server (talk, snapshot, marks-shown, offer); false when not connected. */
-  tellVoice(command: PartnerCommand | {type:'live-anchor'|'live-share'|'live-correct'; enabled?:boolean;frame?:number;point?:number[]}): boolean {
+  tellVoice(command: PartnerCommand | {type:'live-anchor'|'live-share'|'live-correct'; enabled?:boolean;request?:number;flowing?:boolean;frame?:number;point?:number[]}): boolean {
     if (this.socket?.readyState !== WebSocket.OPEN) return false;
     this.socket.send(JSON.stringify(command));
     return true;
