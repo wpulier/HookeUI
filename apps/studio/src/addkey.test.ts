@@ -114,6 +114,7 @@ it('compact setup trims paste, clears stale unchecked consent on edit and erases
   const form = keyForm(key(), saved, send, 'Talk with Hooke.');
   const host = form.element as unknown as import('./workspace-windows.test-support').TestElement;
   const field = host.querySelector('input')!;
+  Object.assign(field, {focus:vi.fn()});
   field.value = '  first  '; fire(host,'submit'); await settleMicrotasks();
   expect(send).toHaveBeenCalledWith('openai','POST',{value:'first'});
   const unchecked = host.querySelectorAll('button').find(b=>b.textContent==='Save unchecked')!;

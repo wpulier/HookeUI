@@ -83,7 +83,18 @@ body[data-workspace-study='true'] #ask .mm-composer-model:has(.mm-composer-model
 body[data-workspace-study='true'] #ask .mm-composer-model-needs:not([hidden]) {color:var(--mm-selection)}
 body[data-workspace-study='true'] #ask .mm-composer-where {max-width:62%}
 
-body.studio-shell .models .option-setup {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px}
+body.studio-shell .models .model-job fieldset,
+body.studio-shell .models .model-job label > span {min-width:0;overflow-wrap:anywhere}
+body.studio-shell .models details.used-by summary {color:var(--mm-text-2);padding-block:4px;cursor:pointer}
+body.studio-shell .models .option-setup {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px;
+  clear:both;padding-block:3px;border-radius:9px
+}
+body.studio-shell .models .option-setup:hover {background:var(--mm-hover)}
+body.studio-shell .models .option-setup label[data-unavailable] {opacity:1;cursor:default;min-width:0;background:none}
+body.studio-shell .models .option-setup label[data-unavailable] .option-name {font-size:13px;color:var(--mm-text-2)}
+body.studio-shell .models .option-setup label[data-unavailable] .option-note {color:var(--mm-text-3)}
+body.studio-shell .models .option-setup label[data-unavailable] input {opacity:.55}
 body.studio-shell .models .option-setup > button {
   font:500 12px/1.35 var(--mm-sans);background:none;border:0;border-radius:8px;padding:8px;
   color:var(--mm-selection);cursor:pointer;max-width:112px;

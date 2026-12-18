@@ -161,6 +161,7 @@ try {
     await field.press('Enter');
     await dialog.locator('.connect-continue:enabled').waitFor();
     assert.equal(await dialog.locator('.connect-continue').innerText(),action);
+    assert.ok(await dialog.evaluate(node=>node.contains(document.activeElement)));
     await page.screenshot({path:join(out,'verified.png')});
   }
   if(mode==='live'){
@@ -179,7 +180,17 @@ try {
     if (connect) {
       await page.locator('#question').press('Enter');
       await dialog.getByText('Connect Anthropic',{exact:true}).waitFor();
+      await dialog.locator('.connect-other').click();
+      const vision = page.locator('#models [data-picker-group="vision"]');
+      await vision.locator(':scope > summary').click();
+      const option = vision.locator('.option-setup > button').filter({hasText:'Connect OpenAI'}).first();
+      await option.scrollIntoViewIfNeeded();
+      await page.screenshot({path:join(out,'defaults.png')});
+      await option.click();
+      await dialog.locator('input').waitFor();
+      assert.match(await dialog.innerText(),/OpenAI/);
       await page.keyboard.press('Escape');
+      if (await vision.isVisible()) await page.keyboard.press('Escape');
       assert.equal(await page.locator('#question').inputValue(),draft);
       await page.locator('.study-talk').click();
       await dialog.getByText('Connect OpenAI',{exact:true}).waitFor();

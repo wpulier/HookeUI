@@ -123,7 +123,9 @@ export function keyForm(key: KeyFacts, saved: (result: KeyResult) => void = () =
   host.append(footer);
 
   const busy = (on: boolean) => {
-    save.disabled = unchecked.disabled = remove.disabled = field.disabled = on;
+    field.readOnly = on;
+    if (on && purpose && actions.save) field.focus();
+    save.disabled = unchecked.disabled = remove.disabled = on;
     save.textContent = on ? 'Saving…' : 'Test and save';
   };
   field.addEventListener('input', () => {

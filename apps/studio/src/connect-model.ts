@@ -33,6 +33,7 @@ export function connectModel(key: KeyFacts, next: Connection) {
   alternative.onclick = () => { sheet.close(); next.choose(); };
   const status = document.createElement('p');
   status.setAttribute('role', 'status');
+  status.tabIndex = -1;
   const resume = document.createElement('button');
   resume.type = 'button';
   resume.className = 'mm-control mm-primary connect-continue';
@@ -46,6 +47,9 @@ export function connectModel(key: KeyFacts, next: Connection) {
     resume.disabled = !ready;
     status.textContent = ready ? key.short + ' accepted your key.' :
       'Key saved. Checking model access…';
+    // Key validation and the refreshed role list can arrive in either order. Keep keyboard
+    // focus inside the dialog without moving it from someone choosing an alternative.
+    if (ready && (document.activeElement === status || document.activeElement === document.body)) resume.focus();
     window.clearTimeout(timer);
     if (!ready) timer = window.setTimeout(() => {
       status.textContent = 'The model is still unavailable. Check its setup or choose another model.';
@@ -62,7 +66,7 @@ export function connectModel(key: KeyFacts, next: Connection) {
       root.replaceChildren(status, resume, alternative);
       document.addEventListener('hooke-assistant-readiness', refresh);
       refresh();
-      if (!resume.disabled) resume.focus();
+      (resume.disabled ? status : resume).focus();
     } else {
       status.textContent = 'Saved without verification. Check access before using this key.';
       root.replaceChildren(status, alternative);

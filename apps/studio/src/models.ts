@@ -204,12 +204,15 @@ export class SettingsPicker implements Panel {
           : role?.options ?? [];
         const choicesSet = fieldset(title, hint,
           choices.map(option => {
+            const blocked = this.scope === 'models' && !option.available;
+            const provider = blocked ? missingKey(wire, option) : undefined;
+            const model = blocked ? optionEntry(wire, option)?.id : undefined;
+            const detail = optionNote(option.note, option.available, option.readiness, option.why);
+            const note = provider ? '' : model && option.readiness?.word ? option.readiness.word : detail;
             const label = choiceLabel('radio', key, option.id, role?.kind === 'model' ? option.said ?? option.label : option.label,
-              optionNote(option.note, option.available, option.readiness, option.why), option.available);
-            if (this.scope !== 'models' || option.available) return label;
-            const provider = missingKey(wire, option);
-            const model = optionEntry(wire, option)?.id;
+              note, option.available);
             if (!provider && !model) return label;
+            label.title = detail;
             const row = document.createElement('div');
             row.className = 'option-setup';
             const setup = document.createElement('button');
@@ -414,9 +417,11 @@ function fieldset(title: string, hint: string, labels: HTMLElement[], use = ''):
   legend.append(hintEl);
   set.append(legend);
   if (use) {
-    const useEl = document.createElement('p');
+    const useEl = document.createElement('details');
     useEl.className = 'used-by';
-    useEl.textContent = use;
+    const summary = document.createElement('summary');
+    summary.textContent = 'Where it’s used';
+    useEl.append(summary, use);
     set.append(useEl);
   }
   set.append(...labels);
