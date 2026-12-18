@@ -1,7 +1,7 @@
-name: Verify published Beta 0.11.1
+name: Verify published Beta 0.11.2
 on:
   push:
-    branches: [codex/beta-0111-verification]
+    branches: [codex/beta-0112-verification]
 permissions:
   contents: read
 jobs:
@@ -14,10 +14,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - version: '0.11.2'
+            digest: 05eb617bfd35d1e52803f023f66c0bf11dacbb02e16ffbe29f5d689c2952dc4a
           - version: '0.11.1'
             digest: e3aadd8e68c8310b9e6f9d2160c12088aec190d2c1d0c16660a9f64638aa92ff
-          - version: '0.11.0'
-            digest: d1b99542e541c492362a83d955d1654d9af58d233b5696b5a2fef768c5a4d793
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,7 +46,7 @@ jobs:
           hdiutil detach "$PWD/image"
           codesign --verify --deep --strict "/Applications/HookeUI Beta.app"
           spctl --assess --type execute -vv "/Applications/HookeUI Beta.app"
-          touch /Users/Shared/hooke-0111-isolated-ci
+          touch /Users/Shared/hooke-0112-isolated-ci
       - name: Launch, save a Project and verify relaunch or Sparkle update
         working-directory: .github/beta-acceptance
         run: |
@@ -57,8 +57,8 @@ jobs:
             while true; do
               sleep 1
               if test -f "$logfile"; then
-                LC_ALL=C grep -aE '^\[.*\] (starting HookeUI Beta |studio ready at |studio page: |installing update |failed: )' "$logfile" > /Users/Shared/hooke-0111-isolated-ci.new || true
-                mv -f /Users/Shared/hooke-0111-isolated-ci.new /Users/Shared/hooke-0111-isolated-ci
+                LC_ALL=C grep -aE '^\[.*\] (starting HookeUI Beta |studio ready at |studio page: |installing update |failed: )' "$logfile" > /Users/Shared/hooke-0112-isolated-ci.new || true
+                mv -f /Users/Shared/hooke-0112-isolated-ci.new /Users/Shared/hooke-0112-isolated-ci
               fi
               ticks=$((ticks+1))
               if (( ticks % 20 != 0 )); then continue; fi
@@ -86,9 +86,9 @@ jobs:
           app="/Applications/HookeUI Beta.app"
           codesign --verify --deep --strict "$app"
           spctl --assess --type execute -vv "$app"
-          test "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" = 4748
-          test "$(plutil -extract identity.revision raw "$app/Contents/Resources/app/packaged.json")" = 680f3a172387a3dcc73fa84c2577edcacc984c5d
-          echo "Passed on $RUNNER_OS $RUNNER_ARCH with Beta 0.11.1 build 4748 and retained Project."
+          test "$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")" = 4750
+          test "$(plutil -extract identity.revision raw "$app/Contents/Resources/app/packaged.json")" = b9befdc31b0c8faca34cc7ad820aa748647b0268
+          echo "Passed on $RUNNER_OS $RUNNER_ARCH with Beta 0.11.2 build 4750 and retained Project."
       - name: Report only launcher milestones
         if: always()
         run: |
