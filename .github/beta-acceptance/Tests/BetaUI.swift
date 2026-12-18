@@ -8,7 +8,7 @@ final class BetaUI: XCTestCase {
     let current = "8e65f630df8716e0bf75362e7c360df4c20fe5eb"
     let prior = "a31d1b5b037b0c1a88ac2811283092a9d51081a6"
     let base = "http://127.0.0.1:8870"
-    let marker = "Beta acceptance " + UUID().uuidString
+    var savedName: String?
     var log: String {
         // XCUITest can have its own home. Read just the launcher milestones exported by the VM.
         let url = URL(fileURLWithPath: "/Users/Shared/hooke-0110-isolated-ci")
@@ -19,15 +19,8 @@ final class BetaUI: XCTestCase {
               let info = try? JSONSerialization.jsonObject(with: data) as? [String:Any] else { return nil }
         return (info["identity"] as? [String:Any])?["revision"] as? String
     }
-    func get(_ path: String, create: Bool = false) async -> [String:Any] {
-        var req = URLRequest(url: URL(string: base + path)!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
-        if create {
-            req.httpMethod = "POST"
-            req.setValue(base, forHTTPHeaderField: "Origin")
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.setValue("new-session", forHTTPHeaderField: "X-MicroscopeMind")
-            req.httpBody = try! JSONSerialization.data(withJSONObject: ["name":marker])
-        }
+    func get(_ path: String) async -> [String:Any] {
+        let req = URLRequest(url: URL(string: base + path)!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
         do {
             let (data, response) = try await URLSession.shared.data(for: req)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { return [:] }
@@ -63,7 +56,7 @@ final class BetaUI: XCTestCase {
     }
     func checkSaved(_ id: String) async {
         let rows = await get("/api/sessions")["sessions"] as? [[String:Any]] ?? []
-        XCTAssertTrue(rows.contains { ($0["id"] as? String) == id && ($0["name"] as? String) == marker })
+        XCTAssertTrue(rows.contains { ($0["id"] as? String) == id && ($0["name"] as? String) == savedName })
     }
     func firstButton(_ app: XCUIApplication, _ titles: [String]) -> XCUIElement {
         app.buttons.matching(NSPredicate(format:"title IN %@ OR label IN %@", titles, titles)).firstMatch
@@ -98,10 +91,23 @@ final class BetaUI: XCTestCase {
         app.launch()
         press(app, ["Download and Open"], timeout:60)
         try await waitForStudio(source, seconds:360)
-        let made = await get("/api/session/new",create:true)
-        XCTAssertEqual(made["ok"] as? Bool, true)
+        let initial = await get("/api/sessions")["current"] as? String
+        let blank = firstButton(app,["Start blank"])
+        if firstButton(app,["Install Update"]).exists, !blank.isHittable {
+            press(app, ["Remind Me Later"], timeout: 10)
+        }
+        press(app,["Start blank"],timeout:30)
+        for _ in 0..<24 {
+            let currentID = await get("/api/sessions")["current"] as? String
+            if currentID != nil && currentID != initial { break }
+            try await sleepBriefly()
+        }
         let listing = await get("/api/sessions")
         let id = try XCTUnwrap(listing["current"] as? String)
+        XCTAssertNotEqual(id, initial)
+        let rows = try XCTUnwrap(listing["sessions"] as? [[String:Any]])
+        let saved = try XCTUnwrap(rows.first { $0["id"] as? String == id })
+        savedName = saved["name"] as? String
         await checkSaved(id)
         print("Checkpoint saved Project verified")
         try await sleepBriefly()
@@ -115,8 +121,17 @@ final class BetaUI: XCTestCase {
             }
             press(app,install,timeout:90)
             press(app,["Install and Relaunch","Install & Relaunch","Install and Restart"],timeout:180)
-            press(app,["Restart Now","Stop and Restart"],timeout:60)
-            try await waitForStudio(current,seconds:420)
+            try await sleepBriefly()
+            try await sleepBriefly()
+            print("Sheet",app.sheets.staticTexts.allElementsBoundByIndex.prefix(6).map { $0.value as? String ?? $0.label })
+            let restart = firstButton(app,["Restart Now","Stop and Restart"])
+            if !restart.waitForExistence(timeout:18) {
+                print("Available buttons",app.buttons.allElementsBoundByIndex.prefix(15).map { $0.title })
+                XCTFail("Restart signal missing or blocked")
+                return
+            }
+            press(app,["Restart Now","Stop and Restart"],timeout:10)
+            try await waitForStudio(current,seconds:160)
             XCTAssertTrue(log.contains("installing update 0.11.0 after user approval"))
             let running = XCUIApplication(url:installed)
             XCTAssertTrue(running.wait(for:.runningForeground,timeout:35))
