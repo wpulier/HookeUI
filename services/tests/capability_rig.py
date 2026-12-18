@@ -17,7 +17,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from tests.standin_workers import build_app
-from tests.waiting import HANG_S
+from tests.waiting import HANG_S, until_async
 
 LEAF = None  # the generated frame's bytes, made once
 FAST_QUESTION = re.compile(r'User: "(.*?)"\n', re.S)
@@ -340,6 +340,18 @@ class Rig:
                 except Exception:
                     pass
 
+        # Chat acknowledges admission before the worker and its tool inventory
+        # are ready. Judge the actual spawn of this attempt, never another
+        # request or the eventual completion of the research itself.
+        for session in list(self.app.research.sessions.values()):
+            attempt = session._attempt
+            if session.status == "starting" and attempt is not None:
+                await until_async(
+                    lambda: attempt.completion.done() or any(
+                        job.get("run_id") == attempt.id for job in self.research.spawned
+                    ),
+                    what=f"research worker dispatch for {session.rid} / {attempt.id}",
+                )
 
     # --- what a row found ---------------------------------------------------------------------------------------------
     def judge(self, runs, row, plan, since: dict, world: dict, why: str = "", declared: str = "") -> str:
