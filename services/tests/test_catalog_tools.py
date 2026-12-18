@@ -412,6 +412,7 @@ def test_a_job_named_lists_every_entry_for_its_work_and_says_the_other_kinds():
     assert none.startswith("no entry in Hooke's catalog does denoise. The kinds of work it has: outline = ")
 
 
+@pytest.mark.usefixtures("microsam_ready")
 def test_the_real_catalog_gives_every_entry_that_outlines_or_segments_installed_or_not(nothing_downloaded):
     """Over the real rows (an isolated profile, nothing downloaded): each entry whose manifest declares outline or cells
     is listed once with its steps, read from its manifest (catalog_view.operations_of), never by its name; and the whole

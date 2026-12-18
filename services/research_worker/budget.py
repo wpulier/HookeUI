@@ -37,6 +37,8 @@ PRICES = {
     "gemini-4-argon": {"in": 4.00, "out": 20.00},  # vision; $2/$10 until 2026-11-30, priced at the list price after it
     # The one-brain voice (orchestrator/voice/openai_realtime.py; OpenAI's pricing page, read 2026-10-29): text in and
     # out, and audio and pictures in and audio out, per million tokens.
+    "gpt-realtime-2.1-mini": {"in": 0.60, "out": 2.40, "audio_in": 10.00, "audio_out": 20.00, "image_in": 0.80},
+    "gemini-live-1": {"in": 0.75, "out": 4.50, "audio_in": 3.00, "audio_out": 12.00, "image_in": 1.00},
     "gpt-realtime-2.1": {"in": 4.00, "out": 24.00, "audio_in": 32.00, "audio_out": 64.00, "image_in": 5.00},
 }
 

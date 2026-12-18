@@ -272,13 +272,13 @@
              view (Will, 2026-10-14). -->
         <div class="setup-note" id="setup-note" hidden role="status"></div>
         <ol class="log" id="log" aria-live="polite"></ol>
-        <!-- The three things the Assistant does, one each: look at the specimen, run a model on it, start a researcher.
-             data-ask is what is sent; data-fill puts words in the box to finish instead of sending. -->
+        <!-- Only data-ask sends immediately. Research and planning open editable drafts. -->
         <div class="starters" id="starters">
-          <p>Ask about what is on the Stage, run a model, or start a researcher.</p>
+          <p>Ask here or connect voice for a live conversation.</p>
           <button type="button" data-starter="look" data-ask="What am I looking at?"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg><strong>What am I looking at?</strong><span>Says what is on the Stage</span></button>
           <button type="button" data-starter="model" data-ask="Outline every cell"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="5.5" cy="6" r="3"/><circle cx="10.5" cy="10" r="3"/><path d="M12.5 2.5v3M11 4h3"/></svg><strong>Outline every cell</strong><span>Runs a model on your specimen; the outlines are kept in Data</span></button>
-          <button type="button" data-starter="research" data-fill="Start a researcher to "><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6" cy="5" r="2.25"/><path d="M2 13.5v-1A3.5 3.5 0 0 1 5.5 9h1A3.5 3.5 0 0 1 10 12.5v1"/><path d="M10.5 3a2 2 0 0 1 0 4M12 9.25a3.25 3.25 0 0 1 2 3v1.25"/></svg><strong>Start a researcher</strong><span>Longer work that keeps going while you do</span></button>
+          <button type="button" data-starter="research"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6" cy="5" r="2.25"/><path d="M2 13.5v-1A3.5 3.5 0 0 1 5.5 9h1A3.5 3.5 0 0 1 10 12.5v1"/><path d="M10.5 3a2 2 0 0 1 0 4M12 9.25a3.25 3.25 0 0 1 2 3v1.25"/></svg><strong>Background research</strong><span>Review a question before sending it</span></button>
+          <button type="button" data-starter="study"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1.5h10v13H3zM6 5h4M6 8h4M6 11h2"/></svg><strong>Plan a Study</strong><span>Save a question and set a budget</span></button>
         </div>
         <!-- The composer (composer.ts builds it in this form: the chip line, the field #question, then +, the model chip,
              Talk and Send). Talk is here because the voice client owns its states. -->

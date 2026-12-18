@@ -98,8 +98,10 @@ def test_a_local_check_runs_each_model_once_at_the_lowest_priority_and_lets_go_o
     assert sum(op == "zeroshot" for _, op, _ in ran) == 1 and sum(op == "automask" for _, op, _ in ran) == 1
     # What it loaded is let go after, except the click worker's EdgeTAM and the follower's model.
     unloaded = {(w.name, p["model"]) for w in workers for op, p in w.calls if op == "unload"}
-    # micro-sam in its own worker (hub.host_for), let go of by stopping it (Loads.let_go); SAM 2.1 tiny unloaded.
-    assert ("micromind-gpu", "sam2.1-tiny") in unloaded and "micro-sam-lm" not in app.hub.hosts["micro-sam-lm"].resident
+    # Both cold outline models have their own process. Releasing either leaves EdgeTAM warm.
+    for model in ("sam2.1-tiny", "micro-sam-lm"):
+        assert model not in app.hub.hosts[model].resident
+        assert app.hub.hosts[model] is not app.hub.gpu
     assert ("micromind-gpu", "edgetam") not in unloaded and ("micromind-gpu-follow", "edgetam-video") not in unloaded
     # Kept: one line a check, the latest per entry counts; the runner's executions are origin "check", never outcomes.
     saved = [json.loads(x) for x in app.paths.checks.read_text().splitlines()]

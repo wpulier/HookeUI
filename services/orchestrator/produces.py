@@ -163,6 +163,7 @@ TOOLS = {
     "suggest_next": "none: suggests what to do next",
     "resources": "none: reads this index",
     "retrieve_page": "none: retrieves a web page and source link for the answer, without creating a researcher",
+    "camera_status": "none: reads the camera checklist and current Studio surface only",
     "inspect_camera": "none: acquires original held camera pixels for the original answer; no index entry, saved artifact or visual effect",
     "annotate_resource": "annotation",
     # The magnifier

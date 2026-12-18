@@ -58,9 +58,18 @@ def scratch_catalog(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize("key", sorted(k for k in BEFORE_FORMAT_2
-                                     if k not in {"dark-spots", "fiji-analyze-particles", "medsiglip"}))
+                                     if k not in {"dark-spots", "fiji-analyze-particles", "medsiglip", "sam2.1-tiny"}))
 def test_a_bundled_entry_unchanged_since_format_2_keeps_its_digest(key, scratch_catalog):
     assert envs.entry_digest(catalog.manifests()[key]) == BEFORE_FORMAT_2[key]
+
+
+def test_sam_tiny_process_isolation_changes_only_the_worker_host(scratch_catalog):
+    from dataclasses import replace
+
+    current = catalog.manifests()["sam2.1-tiny"]
+    assert current.host == "own"
+    assert envs.entry_digest(current) != BEFORE_FORMAT_2[current.key]
+    assert envs.entry_digest(replace(current, host="shared")) == BEFORE_FORMAT_2[current.key]
 
 
 def test_fiji_particle_contract_change_has_a_new_digest_and_keeps_old_contract_identity(scratch_catalog):

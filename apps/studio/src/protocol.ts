@@ -1225,6 +1225,7 @@ export interface WorkingRecord {
 
 /** One researcher (orchestrator/research/manager.py Session.wire). */
 export interface ResearchSession {
+  recovery?: {runId:string;unknown:boolean;study?:string|null};
   day?: string;
   presentationJobs?: PresentationJob[];
   findingRevisions?: { version: number; digest: string; at: number; complete: boolean }[];
@@ -1484,7 +1485,7 @@ export interface Settings {
   talk_key?: string; // the key held to talk: "control-option" | "right-option" (options.py TALK_KEY; talk.ts)
   heard_cue?: string; // the sign it heard you: "tone" (ring and a soft tone) | "ring" (options.py HEARD_CUE)
   partner_acts?: string; // how the live partner gets things done in Hooke: "brain" | "direct" (options.py PARTNER_ACTS)
-  partner_speaks?: string; // when the live partner speaks in a turn: "after-deciding" | "as-it-decides" (options.py PARTNER_SPEAKS)
+  partner_speaks?: string; // when the live partner speaks in a turn: "as-it-decides" | "acknowledges" | "after-deciding" (options.py PARTNER_SPEAKS)
   handoff_acts?: string; // how work the voice hands over acts: "hands" | "brain" (options.py HANDOFF_ACTS)
   look_after?: string; // the picture after work handed over changed the screen: "unverified" | "always" (options.py LOOK_AFTER)
   think?: string; // the frontier mind behind the one-brain voice: "claude-opus-5-5" | "gpt-6.1-sol" (options.py THINK)

@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import logging
 import os
 import struct
 import time
@@ -236,10 +237,11 @@ class Hub:
         self.infos: OrderedDict[int, FrameInfo] = OrderedDict()
         self.latest_info: FrameInfo | None = None
         self.scene.geometry_at = self._anchor_geometry
-        from .threads import raise_this_thread
+        from .threads import init_frame_analysis
 
         # The frame path's one analysis thread, in the frame path's scheduling class (threads.py).
-        self._analysis = ThreadPoolExecutor(1, thread_name_prefix="analysis", initializer=raise_this_thread)
+        self._analysis = ThreadPoolExecutor(1, thread_name_prefix="analysis", initializer=init_frame_analysis)
+        self._catalog_send: asyncio.Task | None = None
         self._background = ThreadPoolExecutor(2, thread_name_prefix="background")
         self._analysis_busy = False
         self._pending_frames: list[Frame] = []
@@ -746,9 +748,32 @@ class Hub:
         self.broadcast(self.trails.wire(self.scale_reading()))
 
     def broadcast(self, payload: dict) -> None:
+        if not self.clients:
+            return
+        if payload.get("type") == "capabilities":
+            # This is a complete replacement. Only the newest snapshot may arrive,
+            # including when two settings changes race a long serialization.
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                pass
+            else:
+                if self._catalog_send is not None and not self._catalog_send.done():
+                    self._catalog_send.cancel()
+                self._catalog_send = loop.create_task(self._send_catalog(payload, tuple(self.clients)))
+                return
         message = json.dumps(payload)
         for client in list(self.clients):
             client.offer(message)
+
+    async def _send_catalog(self, payload, clients) -> None:
+        try:
+            message = await asyncio.to_thread(json.dumps, payload)
+            for client in clients:
+                if client in self.clients:
+                    client.offer(message)
+        except Exception:
+            logging.getLogger(__name__).exception("Could not send the model catalog")
 
     def broadcast_execution(self, payload: dict) -> None:
         """Optional inspection hints must never evict chat/results or fill a stuck studio's
@@ -780,19 +805,19 @@ class Hub:
         return [c for c in (getattr(self, "gpu", None), getattr(self, "gpu_heavy", None), getattr(self, "gpu_follow", None),
                             getattr(self, "gpu_molmo", None), *getattr(self, "hosts", {}).values()) if c is not None]
 
-    def host_for(self, model: str | None):
-        """The worker an analysis model runs on: one of its own when its manifest's host is "own" or "own-python" (made
-        on first use, started on its first call), else the shared analysis worker (the click worker without one)."""
+    def host_for(self, model: str | None, *, worker: str = "analysis"):
+        """Keep cold alternate outline models out of the resident click worker's queue."""
         from gpu_worker.manifests import get
 
-        shared = self.gpu_heavy if self.gpu_heavy is not None else self.gpu
+        shared = self.gpu if worker == "interactive" or self.gpu_heavy is None else self.gpu_heavy
         manifest = get(model)
         if not getattr(self, "own_hosts", False) or manifest is None or manifest.host == "shared" \
-                or "analysis" not in manifest.workers:
+                or worker not in manifest.workers:
             return shared
         client = self.hosts.get(manifest.id)
         if client is None:
-            client = self.hosts[manifest.id] = self._client_class(f"micromind-gpu-{manifest.id}", warm=False, role="heavy")
+            client = self.hosts[manifest.id] = self._client_class(
+                f"micromind-gpu-{manifest.id}", warm=False, role="main" if worker == "interactive" else "heavy")
             client.own = manifest.id
             for hook in self.host_hooks:
                 hook(client)

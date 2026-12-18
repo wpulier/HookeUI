@@ -25,6 +25,10 @@ or needs_look=true; do not highlight the container as a substitute.
 For exact existing IDs, highlight directly replaces earlier app highlights unless keep=true;
 a preceding clear is unnecessary. Never clear an ID and then address it in a later action.
 Use current IDs and completed receipts; deleted identities cannot be reused.
+For an independent resize or move during a page lookup, use the exact window ID and
+after_steps: [] on the independent action. Preserve requested order and dependencies otherwise.
+For a request consisting entirely of one simple display change, set single_effect to true.
+Never set it if a question, explanation, comparison, further work or a choice remains.
 
 """
 
@@ -188,6 +192,7 @@ class FastDecision:
     # declared as "about_last" when its notes name a last result (context._last_result_words). Its record is then read
     # for the answer (`reading_last_result`), so it is explained from that, never from the status of what made it.
     about_last: bool = False
+    single_effect: bool = False
 
     def observation_data(self) -> dict:
         data = {'observation_scope': self.observation_scope, 'input_refs': self.input_refs}
@@ -344,7 +349,9 @@ async def decide(moment, question: str, vision, tools: str, model: str, point_on
         answer = str(data.get("answer") or "").strip()
         intent = str(data.get("intent") or "").strip().lower()
         relation = "correction" if data.get("corrects") is True else "new"
-        evidence = {"relation": relation, "observation_scope": data.get("observation_scope", ""),
+        evidence = {"single_effect": data.get("single_effect") is True and not followup and not point_only
+                    and isinstance(data.get("actions"), list) and len(data["actions"]) == 1,
+                    "relation": relation, "observation_scope": data.get("observation_scope", ""),
                     "input_refs": data.get("input_refs", []),
                     "observation_basis": data.get("observation_basis"),
                     "basis_supplied": "observation_basis" in data,

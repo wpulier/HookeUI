@@ -76,6 +76,26 @@ def encode(snapshot):
     return PreparedSources._read_live(SimpleNamespace(app_run=live_sources.RUN), snapshot, None, lambda: None)
 
 
+def test_frame_zoom_uses_current_pixels_without_a_segmentation_and_holds_on_source_change(world):
+    from orchestrator.brain.registry import ToolFailed
+    world.hub.scene.objects.clear()
+    world.hub.source = SimpleNamespace(is_fresh=lambda: True)
+    world.hub.latest_info = capture(1, 0, 0)
+    live_sources.captures(world.hub).frames[1] = world.hub.latest_info
+    source = world.sources.frame_source()
+    lease = world.sources.acquire_live(source, 'frame')
+    shot = lease.acquire_snapshot('one')
+    assert shot.wire['crop'] == [0, 0, WIDTH, HEIGHT]
+    assert encode(shot).live_state == 'live'
+    world.hub.latest_info = capture(2, 0, 0)
+    world.hub.latest_info.epoch += 1
+    assert lease.acquire_snapshot('two').wire['liveState'] == 'held'
+    with pytest.raises(ToolFailed, match='original camera'):
+        world.sources.acquire_live(source, 'other')
+    lease.release()
+    assert not lease.current() and not world.hub.scene.objects
+
+
 def test_an_object_carried_off_the_frame_holds_its_last_live_frame(world):
     lease = _ObjectLease(world.sources, world.stoma, "window w-1")
     world.show(1261, -0.57, 1.30)  # where it was outlined: on the frame

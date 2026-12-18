@@ -13,7 +13,8 @@ import { chooseMicrophone, listInputs, MicChoiceError, onMicrophonePick, openMic
 import { PARTNER_MESSAGES, studioSocketURL, type PartnerCommand, type PartnerMessage } from './protocol';
 
 /** The voice that hears, sees and acts in one model (options.py VOICE "gpt-realtime-2.1"). */
-export const PARTNER_VOICE = 'gpt-realtime-2.1';
+import {fullVoice,isGemini,needsPeer} from './live-voice';
+export const PARTNER_VOICE = fullVoice;
 /** After release the microphone stays on this long: the last word is still in flight when the server commits. */
 export const MIC_TAIL_MS = 300;
 /** A barge-in keeps the voice silent at least this long, so the cancelled reply's last audio is never heard. */
@@ -40,6 +41,8 @@ export interface VoiceEvent {
 export type VoiceState = 'off' | 'connecting' | 'live' | 'error';
 
 export interface VoiceTarget {
+  route?: 'auto';
+  talk?: 'open'|'hold';
   model?: string;
   trial?: string;
   arm?: string;
@@ -52,6 +55,27 @@ const MIC_AUDIO: MediaTrackConstraints = { channelCount: 1, echoCancellation: tr
 const MIC_LOST = 'The microphone disconnected. Choose an available microphone, then start Talk again.';
 const OUTPUT_RATE = 24000;
 const INPUT_RATE = 24000;
+
+// Local playback only. The provider alone decides turn boundaries and what words were heard.
+// Two consecutive 40 ms windows reject brief clicks. Use the echo-cancelled samples,
+// not the decaying level meter, and adapt to a steady room noise floor.
+export class PlaybackGate {
+  private floor = .002;
+  private active = 0;
+  observe(pcm: ArrayBuffer): boolean {
+    const samples = new Int16Array(pcm);
+    let squares = 0, voiced = 0;
+    for (const x of samples) {
+      squares += x*x;
+      if (Math.abs(x) > 400) voiced++;
+    }
+    const rms = Math.sqrt(squares / Math.max(1, samples.length)) / 32768;
+    const loud = voiced > samples.length / 20 && rms > Math.max(.014, this.floor * 3.5);
+    this.active = loud ? this.active + 1 : 0;
+    this.floor += (rms - this.floor) * (loud ? .003 : .08);
+    return this.active >= 2;
+  }
+}
 
 // Runs on the audio thread: convert to 16-bit at 24 kHz, post 40 ms chunks. The capture context
 // runs at 24 kHz, so this is a plain copy; if a browser refuses that rate, each output sample
@@ -135,6 +159,7 @@ export class VoiceClient {
   private playing = new Set<AudioBufferSourceNode>();
   private audible = new Set<AudioBufferSourceNode>();
   private playAt = 0;
+  private duplex = false;
   /** How this session hears you (its model announcement): "hold" (hold to talk), "open", or null (GPT-Live); undefined
    * until the session has announced its model. */
   talkMode: 'hold' | 'open' | null | undefined = undefined;
@@ -142,6 +167,22 @@ export class VoiceClient {
   onPartner: ((message: PartnerMessage) => void) | null = null;
   /** The voice's audio silenced (true) by a press, or heard again (false). */
   onOutput: ((muted: boolean) => void) | null = null;
+  /** Local mic activity only. Never a provider acknowledgement or turn boundary. */
+  onInput: ((active: boolean) => void) | null = null;
+  private inputTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private signalInput(): void {
+    if (this.inputTimer === null) this.onInput?.(true);
+    else clearTimeout(this.inputTimer);
+    this.inputTimer = setTimeout(() => this.clearInput(), 220);
+  }
+
+  private clearInput(): void {
+    if (this.inputTimer === null) return;
+    clearTimeout(this.inputTimer);
+    this.inputTimer = null;
+    this.onInput?.(false);
+  }
   outputMuted = false;
   private outputMutedAt = 0;
   private unmuteTimer: ReturnType<typeof setTimeout> | null = null;
@@ -218,6 +259,7 @@ export class VoiceClient {
       this.micSource = source;
       const capture = new AudioWorkletNode(this.micContext, 'capture');
       this.capture = capture;
+      const gate = new PlaybackGate();
       capture.port.onmessage = (event: MessageEvent<{ pcm: ArrayBuffer; level: number }>) => {
         if (attempt !== this.connectionAttempt) return;
         this.captured = true;
@@ -229,10 +271,18 @@ export class VoiceClient {
           if (attempt === this.connectionAttempt && !this.muted) this.report('capture-stalled');
         }, 5_000);
         this.onLevel(this.muted ? 0 : event.data.level);
+        const active = this.providerReady && !this.muted && this.talkMode !== 'hold' && gate.observe(event.data.pcm);
+        if (active) this.signalInput();
+        if (active && (this.outputSpeaking || this.outputMuted)) {
+          if (!this.outputMuted) this.muteOutput();
+          // Re-arm as long as speech overlaps. The timer also releases after a capture stall.
+          this.restoreOutputSoon(260);
+        }
         // Over WebRTC the microphone goes to OpenAI on its own track; here it only drives the meter.
         // The provider must acknowledge session.start before accepting input. Do not
         // retain pre-ready speech and replay it after setup or into another session.
-        if (this.providerReady && !this.peer && !this.muted && this.socket?.readyState === WebSocket.OPEN) this.socket.send(event.data.pcm);
+        if (this.providerReady && !this.peer && !this.muted && (this.talkMode !== 'hold' || this.micOpen)
+            && this.socket?.readyState === WebSocket.OPEN && this.socket.bufferedAmount < 24_000) this.socket.send(event.data.pcm);
       };
       source.connect(capture);
       // Keep the worklet in the rendered graph. Silence prevents microphone feedback.
@@ -261,13 +311,15 @@ export class VoiceClient {
       return;
     }
     if (attempt !== this.connectionAttempt) return;
+    this.duplex = resolved.model === 'gemini-live-duplex-1';
     const { connectionGrant, ...queryTarget } = resolved;
     const params = new URLSearchParams(Object.entries(queryTarget).filter(([, v]) => v) as [string, string][]);
     params.set('rate', String(INPUT_RATE));
+    if (this.muted) params.set('muted', '1');
     try {
       let offer: { sdp: string } | null = null;
       // The one-brain voice talks over WebRTC only (the server refuses the relay for it).
-      if ((this.link === 'webrtc' || resolved.model === PARTNER_VOICE) && this.mic) {
+      if (!isGemini(resolved.model) && (this.link === 'webrtc' || needsPeer(resolved.model)) && this.mic) {
         // OpenAI's browser flow (voice-webrtc guide): the microphone on a track, a data channel named
         // "oai-events", and the offer exchanged through the app, which holds the API key.
         const made = await this.offerPeer(attempt);
@@ -329,7 +381,13 @@ export class VoiceClient {
           }
           if (['output_transcript', 'turn_complete', 'error', 'closed'].includes(message.kind)) this.clearResponseTimer();
           if (message.kind === 'turn_complete' && !this.outputSpeaking) this.phase(this.muted ? 'muted' : 'listening');
-          if (message.kind === 'interrupted') { this.clearResponseTimer(); this.flush(); }
+          if (message.kind === 'interrupted') {
+            this.clearResponseTimer();
+            if (this.talkMode !== 'hold') {
+              this.muteOutput();
+              this.restoreOutputSoon();
+            } else this.flush();
+          }
           this.onEvent(message);
           return;
         }
@@ -391,6 +449,7 @@ export class VoiceClient {
       if (attempt !== this.connectionAttempt || !this.mic) { next.getTracks().forEach((track) => track.stop()); return; }
       const old = this.mic, track = next.getAudioTracks()[0];
       this.mic = next;
+      this.applyMic(); // keep a replacement track muted before attaching it
       for (const peer of [this.peer, this.nextPeer]) {
         for (const sender of peer?.getSenders?.() ?? []) {
           if (!sender.track || sender.track.kind === 'audio') void sender.replaceTrack(track ?? null).catch(() => {});
@@ -401,7 +460,6 @@ export class VoiceClient {
         this.micSource = this.micContext.createMediaStreamSource(next);
         this.micSource.connect(this.capture);
       }
-      this.applyMic();
       old.getTracks().forEach((t) => t.stop());
       this.watchMic(attempt);
     } finally {
@@ -415,6 +473,7 @@ export class VoiceClient {
     const mic = this.mic;
     if (!mic) return null;
     const peer = new RTCPeerConnection();
+    this.applyMic(); // wait for the server to announce the turn mode before transmitting
     mic.getTracks().forEach((track) => peer.addTrack(track, mic));
     peer.createDataChannel('oai-events');
     peer.onconnectionstatechange = () => {
@@ -582,7 +641,7 @@ export class VoiceClient {
 
   /** In hold mode the microphone is on only while held; otherwise as muted says. */
   private applyMic(): void {
-    const on = !this.muted && (this.talkMode !== 'hold' || this.micOpen);
+    const on = !this.muted && this.talkMode !== undefined && (this.talkMode !== 'hold' || this.micOpen);
     this.mic?.getAudioTracks().forEach((track) => (track.enabled = on));
   }
 
@@ -593,15 +652,16 @@ export class VoiceClient {
     this.outputMuted = true;
     if (this.remote) this.remote.muted = true;
     const speaking = this.outputSpeaking;
+    this.outputLastHeard = -Infinity;
     this.flush(); // relay audio still queued (and it stops counting as speech)
     if (speaking) this.phase(this.muted ? 'muted' : 'listening');
     this.onOutput?.(true);
   }
 
-  private restoreOutputSoon(): void {
+  private restoreOutputSoon(afterQuiet = 0): void {
     if (!this.outputMuted) return;
     if (this.unmuteTimer !== null) clearTimeout(this.unmuteTimer);
-    const wait = Math.max(0, this.outputMutedAt + BARGE_MIN_MS - performance.now());
+    const wait = Math.max(afterQuiet, this.outputMutedAt + BARGE_MIN_MS - performance.now());
     this.unmuteTimer = setTimeout(() => this.restoreOutput(), wait);
   }
 
@@ -661,6 +721,7 @@ export class VoiceClient {
 
   setMuted(muted: boolean): void {
     this.muted = muted;
+    if (muted) this.clearInput();
     this.phase(muted ? 'muted' : 'listening');
     this.applyMic();
     // The session is told (session.input_audio.mute), not just sent nothing.
@@ -673,6 +734,7 @@ export class VoiceClient {
     if (!speaker || data.byteLength < 6 || data.byteLength % 2 !== 0 || String.fromCharCode(...new Uint8Array(data, 0, 4)) !== AUDIO_MAGIC) return;
     if (this.outputMuted) return; // a barge-in: what was still coming of the cancelled reply is not played
     if (speaker.state !== 'running') { this.report('playback-blocked'); return; }
+    if (this.duplex && this.playAt - speaker.currentTime > .45) this.flush();
     const pcm = new Int16Array(data.slice(4));
     // Live sends silence continuously. Receiving a packet is not speech.
     const speech = pcm.some(sample => Math.abs(sample) >= 400);
@@ -682,6 +744,8 @@ export class VoiceClient {
       this.outputSpeaking = true;
       this.phase('speaking');
     }
+    // Bound relay latency after a network stall. Old samples must not speak over a new turn.
+
     const buffer = speaker.createBuffer(1, pcm.length, OUTPUT_RATE);
     const channel = buffer.getChannelData(0);
     for (let i = 0; i < pcm.length; i++) channel[i] = pcm[i] / 0x8000;
@@ -727,7 +791,7 @@ export class VoiceClient {
       analyser.getFloatTimeDomainData(samples);
       const audible = !this.outputMuted && samples.some(sample => Math.abs(sample) >= 0.012);
       if (audible) { this.outputLastHeard = performance.now(); this.clearResponseTimer(); }
-      const speaking = audible || performance.now() - this.outputLastHeard < 350;
+      const speaking = !this.outputMuted && (audible || performance.now() - this.outputLastHeard < 350);
       if (speaking !== this.outputSpeaking) {
         this.outputSpeaking = speaking;
         this.phase(speaking ? 'speaking' : this.muted ? 'muted' : 'listening');
@@ -777,6 +841,7 @@ export class VoiceClient {
     void this.speaker?.close();
     this.speaker = null;
     this.socket = null;
+    this.clearInput();
     this.onLevel(0);
   }
 

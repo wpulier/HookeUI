@@ -84,6 +84,15 @@ def extract_jpeg_frames(buffer: bytearray) -> list[bytes]:
     return [jpeg for _, jpeg in extract_jpeg_parts(buffer)]
 
 
+def bridge_client(bridge_url: str, *, timeout: float | httpx.Timeout) -> httpx.AsyncClient:
+    """Keep local camera I/O independent of the Mac's network configuration service."""
+    # httpx asks macOS for proxies synchronously, before even the connect timeout
+    # starts. Keep environment proxies and certificate settings for remote or TLS URLs.
+    url = httpx.URL(bridge_url)
+    local = url.scheme == "http" and url.host in ("127.0.0.1", "localhost", "::1")
+    return httpx.AsyncClient(timeout=timeout, trust_env=not local)
+
+
 class FrameSource:
     def __init__(
         self,
@@ -204,7 +213,7 @@ class FrameSource:
         # The bridge ends a stream after 10 s without frames; the read timeout is longer, so
         # that is the normal way an idle stream closes and is reopened.
         timeout = httpx.Timeout(8.0, read=15.0)
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        async with bridge_client(self.bridge_url, timeout=timeout) as client:
             while True:
                 try:
                     self.connect_count += 1
@@ -260,7 +269,7 @@ class FrameSource:
             await result
 
     async def _health_loop(self) -> None:
-        async with httpx.AsyncClient(timeout=2.0) as client:
+        async with bridge_client(self.bridge_url, timeout=2.0) as client:
             while True:
                 try:
                     response = await client.get(f"{self.bridge_url}/api/health", headers={"Cache-Control": "no-cache"})

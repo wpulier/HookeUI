@@ -216,6 +216,7 @@ PLANS: dict[str, Plan] = {
     # Written by the brain's own model from the Project's records (a count made first), kept under Write-ups.
     "write-document": Plan("write out the interesting findings so far", [
         ("write_document", {"about": "the interesting findings so far"})], before=[("count", {"label": "stoma"})]),
+    "camera-status": Plan("is my camera live on stage?", [("camera_status", {})]),
     "inspect-camera": Plan("compare this view with the saved picture", [("inspect_camera", {})]),
     "how-known": Plan("how do you know it's a stoma?", [("resources", {"id": O1})], ("outline",)),
     "user-annotation": Plan("keep this as my tentative observation", [("annotate_resource", {"text": "two guard cells"})],
@@ -553,6 +554,46 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(trackastra_link, "link", link)
     monkeypatch.setattr(trackastra_link, "installed_version", lambda: "0.5.6")
     return {"root": tmp_path, "fal": fal, "looked": looked, "linked": linked, "catalogued": catalogued}
+
+
+def test_matrix_checks_the_worker_request_after_delayed_start(world):
+    """Admission can finish before dispatch. A research row must observe the actual worker call."""
+    from tests.capability_rig import Rig
+    from tests.waiting import HANG_S
+
+    rig = Rig(world["root"] / "delayed")
+    plan = PLANS["start-researcher"]
+
+    async def check():
+        entered, release, settling = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        settle = rig.settle
+
+        async def observe(runs):
+            settling.set()
+            await settle(runs)
+            assert len(rig.research.spawned) == 1
+
+        rig.settle = observe
+        original = rig.app.research._ensure_worker
+
+        async def delayed():
+            entered.set()
+            await release.wait()
+            return await original()
+
+        rig.app.research._ensure_worker = delayed
+        turn = asyncio.create_task(rig.turn(plan.steps, plan.words))
+        try:
+            await asyncio.wait_for(entered.wait(), HANG_S)
+            await asyncio.wait_for(settling.wait(), HANG_S)
+            assert not rig.research.spawned
+        finally:
+            release.set()
+            await asyncio.wait_for(turn, HANG_S)
+        assert len(rig.research.spawned) == 1
+        assert rig.research.spawned[0]["brief"] == plan.steps[0][1]["brief"]
+
+    asyncio.run(check())
 
 
 def run_row_group(world, capability: str, actor: str) -> list[str]:

@@ -987,7 +987,17 @@ class Brain:
                            and not runs and not ctx.objects and not targets and not superseded)
         needs_recovery = any(r.ok is False for r in runs)
         # COMPLETION "unfinished": a plan that worked is the answer (a failure or a query still goes back).
-        needs_completion = bool(runs) and bool(used.get("fast")) and settings.completion == "every-plan"
+        # The planner must say the whole request is this one change. Only a matching
+        # rendering receipt can finish it here. A query, saved resource or question still
+        # needs a grounded answer, and _reconcile retains its independent checks.
+        single_effect = (channel == "chat" and getattr(quick, "single_effect", False)
+                         and quick.intent == "request" and not quick.needs_look and bool(answer)
+                         and len(runs) == 1 and not asked and not answer_limits
+                         and runs[0].ok is True and not runs[0].resource and not runs[0].resize_note
+                         and runs[0].tool in ("present", "zoom", "show_measurements")
+                         and (runs[0].outcome or {}).get("status") == "confirmed")
+        needs_completion = (bool(runs) and bool(used.get("fast")) and settings.completion == "every-plan"
+                            and not single_effect)
         guarded_continuation = needs_execution or needs_recovery or needs_completion
         retired_continuation = False
         def continuation_current():
@@ -1265,7 +1275,7 @@ class Brain:
             # request with no executed steps need outcome grounding too, within this turn's existing call budget.
             grounded = guarded_continuation or bool(runs) or bool(objects) or bool(answer_limits) or (
                 quick is not None and quick.intent == "request" and not runs)
-            if settings.answer_check == "contradicted":
+            if settings.answer_check == "contradicted" or single_effect:
                 # Only when what happened contradicts the answer (ANSWER_CHECK). Failed, unfinished or unshown steps
                 # and a changed researcher are `_reconcile`'s own problems either way; here: a query whose result no
                 # answer saw, a step that opened or made a saved resource (a success does not say it was the one

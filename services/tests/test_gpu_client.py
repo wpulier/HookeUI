@@ -232,3 +232,22 @@ def test_a_warm_up_that_cannot_load_the_outline_model_never_stops_the_worker_ser
     client.call = loads
     run(client.warm_up())
     assert client.warm_error == ""
+
+
+def test_worker_cpu_override_skips_even_the_mps_probe(monkeypatch):
+    from gpu_worker import boot
+
+    def blocked():
+        pytest.fail("a CPU-only worker tried to contact Metal")
+
+    fake = SimpleNamespace(backends=SimpleNamespace(mps=SimpleNamespace(is_available=blocked)),
+                           mps=SimpleNamespace(is_available=blocked))
+    monkeypatch.setitem(sys.modules, "torch", fake)
+    monkeypatch.delenv("MICROMIND_WORKER_DEVICE", raising=False)
+    boot.configure_worker_device()
+    assert fake.backends.mps.is_available is fake.mps.is_available is blocked
+    monkeypatch.setenv("MICROMIND_WORKER_DEVICE", "cpu")
+    boot.configure_worker_device()
+    assert fake.backends.mps.is_available() is False
+    assert fake.mps.is_available() is False
+    assert fake.backends.mps.is_available.__wrapped__() is False

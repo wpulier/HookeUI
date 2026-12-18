@@ -16,7 +16,7 @@ export type FrontStep={id:string;text:string;study?:string;when?:string;by?:stri
 export type FrontVisual={id:string;revision:number;digest:string;name?:string;kind?:'image'|'page'|null;sha256?:string;unavailable?:boolean};
 export type ProjectFrontState={about:string|null;page:FrontPage|null;visual?:FrontVisual|null;next:FrontStep[];revision:number;updatedAt?:number};
 export type PageCandidate={id:string;revision:number;title:string};
-type Actions={current():string;openStudy(id:string):void;data():void;inputs():void;openResearcher?(id:string):void;retry?():void;startResearch?():void;camera?():void;
+type Actions={current():string;openStudy(id:string):void;data():void;inputs():void;openResearcher?(id:string):void;retry?():void;askNow?():void;background?():void;startResearch?():void;camera?():void;
   /** Opens the Project's page in a reader Tab, at its exact revision. */
   openPage?(page:FrontPage):void;
   /** Puts these words in the Assistant's composer and opens it; nothing is sent. */
@@ -157,6 +157,17 @@ export class ProjectResearchHome {
     if(this.notice){const notice=node('p',this.notice,'project-research-notice');notice.setAttribute('role','alert');this.root.append(notice);}
 
     // 2. The Project itself: its page.
+    const interactions=node('nav','','pf-interactions');
+    interactions.setAttribute('aria-label','Work in this Project');
+    const offer=(name:string,hint:string,key:string,run?:()=>void)=>{
+      if(!run)return;
+      const button=action('',key,run,'pf-interaction');
+      button.append(node('strong',name),node('small',hint));interactions.append(button);
+    };
+    offer('Ask or talk','Discuss the Stage with the Assistant','ask-now',this.actions.askNow);
+    offer('Background research','Send a question and keep working','background',this.actions.background);
+    offer('Plan a Study','Save a plan and set a budget','start-research',this.actions.startResearch);
+    this.root.append(interactions);
     const it=node('section','','pf-it');it.setAttribute('aria-label',"This Project's page");
     const page=front?.page;
     const pages=material.pages??[];
@@ -206,7 +217,13 @@ export class ProjectResearchHome {
       side.append(buttons);if(this.pageMenu&&this.actions.setPage)side.append(pageChoices());
       it.append(side);
     }
-    this.root.append(it);
+    if(page)this.root.append(it);
+    else{
+      const disclosure=node('details','','pf-optional');
+      disclosure.open=this.pageMenu;
+      disclosure.append(node('summary','Add a Project page'),it);
+      this.root.append(disclosure);
+    }
 
     // 3. Where the work is.
     this.root.append(node('h3','Where the work is','pf-section'));
@@ -279,14 +296,14 @@ export class ProjectResearchHome {
       const after=col.querySelector('.pf-step-form')??col.querySelector('.pf-add');if(after)after.before(more);else col.append(more);}
     // Your own next step.
     const own=column('Your own next step','own');
-    if(this.actions.draft){const form=node('form','','pf-ask');const field=node('textarea','','pf-ask-field');field.rows=3;field.placeholder='What do you want to try next?';
+    if(this.actions.draft&&!this.actions.askNow){const form=node('form','','pf-ask');const field=node('textarea','','pf-ask-field');field.rows=3;field.placeholder='What do you want to try next?';
       field.setAttribute('aria-label','What do you want to try next? It goes to the Assistant for you to send.');field.dataset.researchFocus='own-field';
       const go=node('button','Write it to the Assistant','quiet pf-ask-go');go.type='submit';
       form.addEventListener('submit',event=>{event.preventDefault();if(live()&&field.value.trim())this.actions.draft?.(field.value.trim());});
       form.append(field,go);own.append(form);}
     const starts=node('div','','pf-starts');
     const start=(label:string,hint:string,key:string,run:()=>void)=>{const b=action('',key,run,'quiet pf-start');b.append(node('span',label),node('small',hint));starts.append(b);};
-    if(this.actions.startResearch)start('Start a Study','a question with a plan','start-research',this.actions.startResearch);
+
     start('Browse inputs',`${material.count} in this Project`,'material',this.actions.inputs);
     if(this.actions.camera)start('Use the camera','look at a specimen','camera',this.actions.camera);
     start('Project data','everything kept here','data',this.actions.data);

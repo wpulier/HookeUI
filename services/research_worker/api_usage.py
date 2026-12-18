@@ -55,7 +55,9 @@ VOICE_BOUND_MIN = 2  # a voice session holds its next minutes ahead, renewed at 
 VOICE_USD_PER_MIN = 0.05
 # Voices billed by the tokens each response reports (voice/route.py records them): their open time writes no charge of
 # its own, and their minutes ahead are held at this estimate (audio both ways, the pictures and the context re-read).
-TOKEN_BILLED_USD_PER_MIN = {"gpt-realtime-2.1": 0.30}
+TOKEN_BILLED_USD_PER_MIN = {"gpt-realtime-2.1": 0.30, "gpt-realtime-2.1-mini": 0.15, "gemini-live-1": 0.15}
+VOICE_DURATION_RATES = {"gpt-live-1": VOICE_USD_PER_MIN, "gpt-live-1.1": VOICE_USD_PER_MIN,
+                        "gemini-live-duplex-1": 0.105}
 _settling: contextvars.ContextVar = contextvars.ContextVar("api-usage-settling", default=None)
 
 
@@ -723,6 +725,7 @@ class VoiceUsage:
     def __init__(self, model: str, clock=None, wall=None):
         require_provider()
         self.model, self.key = model, uuid.uuid4().hex
+        self.provider = 'Google' if model.startswith('gemini-') else 'OpenAI'
         self.clock = clock or (lambda: time.monotonic())  # looked up at each call: a test's clock patches the module's
         self.wall = wall or (lambda: time.time())
         self.lock = threading.RLock()
@@ -766,7 +769,7 @@ class VoiceUsage:
         nxt, begins = self._next_month()
         if begins - self.wall() > VOICE_BOUND_MIN * 60:
             return True
-        return self.ledger.renew(self._hold_of(nxt), VOICE_BOUND_MIN * self.per_min, self.model, 'OpenAI', 'Voice', nxt)
+        return self.ledger.renew(self._hold_of(nxt), VOICE_BOUND_MIN * self.per_min, self.model, self.provider, 'Voice', nxt)
 
     def used(self) -> float:
         """Its seconds so far: what the provider reported, or the time it has been open, whichever is more."""
@@ -789,7 +792,7 @@ class VoiceUsage:
     def _hold_ahead(self) -> bool:
         if self.ledger is None:
             return True
-        return self.ledger.renew(self.hold, VOICE_BOUND_MIN * self.per_min, self.model, 'OpenAI', 'Voice', self.month)
+        return self.ledger.renew(self.hold, VOICE_BOUND_MIN * self.per_min, self.model, self.provider, 'Voice', self.month)
 
     def renew(self) -> bool:
         """Its next minutes held again and its spend counted so far, in one transaction against the cap now; False when
@@ -819,7 +822,7 @@ class VoiceUsage:
     @property
     def per_min(self) -> float:
         """Its minutes ahead are held at this rate: GPT-Live's per-minute price, or a token-billed voice's estimate."""
-        return TOKEN_BILLED_USD_PER_MIN.get(self.model, VOICE_USD_PER_MIN)
+        return TOKEN_BILLED_USD_PER_MIN.get(self.model, VOICE_DURATION_RATES.get(self.model, VOICE_USD_PER_MIN))
 
     def _record(self, seconds: float, basis: str) -> None:
         here = max(0.0, seconds - self.month_from)  # this month's seconds only
@@ -828,8 +831,8 @@ class VoiceUsage:
             return
         if self.ledger is not None:  # its own ledger's row, as record() would write the app's
             try:
-                self.ledger.record(self.model, here * VOICE_USD_PER_MIN / 60 if self.model == 'gpt-live-1' else None,
-                                   provider='OpenAI', area='Voice', basis=basis, units=here, key=f"{self.key}:{self.month}",
+                self.ledger.record(self.model, here * self.per_min / 60 if self.model in VOICE_DURATION_RATES else None,
+                                   provider=self.provider, area='Voice', basis=basis, units=here, key=f"{self.key}:{self.month}",
                                    day=self.day)
             except (OSError, sqlite3.Error, ValueError, TypeError):
                 self.ledger.failures += 1  # tracking must never break the actual interaction; panel exposes gaps

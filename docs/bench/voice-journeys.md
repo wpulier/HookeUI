@@ -2,10 +2,10 @@
 
 `services/bench/voice_journeys` plays a spoken journey through a real voice on a second stack and scores it. It
 tells, in numbers, whether the live research partner meets the acceptance standard of 29 Oct
-(`live-partner-contract.md`, the Part 2.5 plan), for both voices:
-- `gpt-realtime-2.1` (the one brain, the default): hold to talk (or open), sees the window and the frame, calls tools
-  itself;
-- `gpt-live-1` (GPT-Live, a choice picked by hand): open microphone, every request handed to the brain.
+(`live-partner-contract.md`, the Part 2.5 plan), for the selected voice.
+Use `--talk open` for the hands-free default. Realtime 2.1, Realtime 2.1 mini and Gemini Live 1 also
+support `--talk hold`. Gemini Live Duplex 1, GPT-Live 1.1 and the retained GPT-Live 1 use an open microphone.
+Studio chooses a ready voice once at connection when set to Auto. Use an explicit model ID for repeatable comparisons.
 
 Since 29 Oct the live partner's stack is the default (Will: "dont default to anything old, we are building anew the
 right way"). It is judged against the standard, never against GPT-Live, whose numbers are a baseline. A line that was
@@ -15,6 +15,59 @@ This is evidence of the first kind in `docs/testing/part-2.5-journey.md`: record
 on a candidate. Acoustic replay is the second kind (below). Neither is Will in a room, which is the only evidence of
 how it feels. A run says whether the camera was a still image (the Part 2.5 plans use the bundled nuclei sample) or
 test footage.
+
+## Multitasking and setup
+
+Build Studio first. From the repository root, run the browser checks with
+Chrome, the Playwright module used by the journey runner and a qualified
+recording long enough to start at frame 2650. Keep test data in a scratch
+folder. Only the camera bridge plays the recording.
+
+```sh
+(cd apps/studio && npm run build)
+proof=$(mktemp -d)
+(cd services && .venv/bin/python -m bench.voice_journeys.offline --video "$VIDEO" --out "$proof")
+node services/bench/voice_journeys/camera-check.mjs "$PLAYWRIGHT" "$CHROME" "$proof"
+(cd services && .venv/bin/python -m bench.voice_journeys.controls)
+```
+
+The offline journey opens a fresh Studio, substitutes scripted chat and
+voice tool calls and uses the normal worker channel with an offline engine.
+The camera tool must identify playback on the specimen Tab and withhold a
+live claim after switching Tabs. Two concurrent researchers receive different
+briefs. Chat creates a Tab,
+duplicate voice deliveries create one more and Chrome measures a relative
+resize while a page lookup waits. The first page fails. The second supplies
+text. The first researcher stops. The second must retain the user's note in
+its finished finding. A fresh browser and a restarted orchestrator must
+recover both statuses and the Tabs. The camera walkthrough stubs bridge
+responses at 1280 and 390 CSS pixels. It covers both codes, the missing-code
+fallback, keyboard navigation, a disabled browser store and loss of signal.
+
+The paired controls comparison alternates serial and responsive scheduling.
+It injects compute time and a 12 ms screen confirmation. It measures waiting
+for an independent control, excluding model and microphone latency.
+
+The paid `live-multitask` plan uses two typed requests, four spoken requests,
+two Quick researchers and a restart. Use the normal run command below with
+`--talk open`, once per provider and only with the existing authorized
+budget. Reserve typed steps at the highest step price plus any judge.
+Version 2026-12-18.2 reads typed answers and actions from the chat journal,
+keeps them out of voice latency measurements and adds a preview quality gate for simulated 30 fps journeys
+of at least 27 fps and at most 150 ms p90 delay. The separate comparison with
+the starting frame rate and delay remains a timing report.
+
+## Local microphone and speaker check
+
+Run `swift services/bench/voice_journeys/local_audio.swift` from the repository
+root only when the room is ready for two short tones. It uses the built-in
+microphone and speakers at the current volume and requires prior mic access.
+It compares 735 Hz and 1365 Hz against both quiet and the other tone, requiring
+at least 12 dB of contrast for each. It stores aggregate levels in memory,
+writes no audio and opens no camera or network connection. It is separate
+from the paid journey and is never part of unattended checks. A pass establishes
+the local audio path only. Echo control and natural interruptions need a separate
+real-room test. The acoustic mode below can send room sound to a provider.
 
 ## Run it
 
@@ -79,6 +132,16 @@ the studio in front.
 ```
 
 ## The plans
+
+- `live-zoom` asks for one target and then a magnified view of that same target. Inspect the drawn window and
+  its presentation receipt. A loaded picture can still be hidden by the current Project page.
+- `live-recovery` uses the bundled still, interrupts a spoken answer with a request to zoom, asks for one Quick
+  researcher and reopens the stack. Check the researcher identity and attempt count across restart. This exercises
+  reopening completed work. Tests in `test_study_local_researcher.py` cover simultaneous Resume clicks after an
+  interrupted execution. The journey can incur research charges as well as voice charges.
+- A camera journey starts from **Start a live feed**. The harness records the launch choice, microphone mode,
+  playback interruption, tool outcomes and window layout. For isolated tests use the scripted microphone and
+  muted output. Reserve the full run before connecting, including any judge.
 
 The plans live in `plans/<id>.json`. The stack writes each step's words as 24 kHz WAV with `say`, and keeps them while
 the words are unchanged. `[[slnc 1500]]` in the words is a 1.5 s pause.
@@ -153,8 +216,7 @@ on the scoreboard, in this order:
 4. **Drive**, its truthful parts: a cue for every action, and no action after a takeover on an older control version.
 
 The other correctness lines (right tool first, outcome said once, nothing meant for the model, researchers, status,
-marks on target, events never over you, runs with zero step failures...) stay gates after those. **Every timing is
-reported, never a gate**: the sign it heard you, first meaningful words, barge-in, single- and multi-step seconds,
+marks on target, events never over you, runs with zero step failures...) stay gates after those. **Response timings are reported separately** including the sign it heard you, first meaningful words, barge-in, single- and multi-step seconds,
 silence, researcher start, mark ms, cleared ms, event-to-speech, reconnect, the live view, and the takeover's ms
 (inside the Drive line). A reported timing says "reported: within" or "reported: over" its number.
 
@@ -231,7 +293,12 @@ comparable then. A re-score judges again only runs with no verdicts or with a st
 **A planned interruption.** The key goes down `interrupt.afterMs` (4.5 s) after the previous answer's first audio,
 while it still speaks. The judge is told the cut was the user's on purpose: the cut answer is judged on what it said
 before it, and stopping at once and giving what was asked next are judged on the interrupting request. A re-score
-judges again only the steps without an answer: delete one step's verdict from `verdicts.json` to judge just that step.
+judges again only the steps without an answer. A line belongs to the window of its first fragment.
+A journal close received after the cut cannot turn the same line into a second answer.
+Use the last growing page caption visible before the cut when the journal still holds
+only the opening fragment. Captions can precede playback. Measure silence and resumed
+speech from the page audio track independently. New line IDs always count separately.
+Use a fresh output directory for each trial to keep earlier verdicts intact.
 
 **Overall: partner quality.** The judge gives every step a `partner_quality` from 0 to 3: did the reply feel like a
 sharp, dynamic colleague? That means specific to what is on screen and in the Project, pointing at what it talks about,

@@ -303,7 +303,7 @@ def wire(*args, **kwargs) -> dict:
 def _wire(settings, keys: dict[str, bool], registry=None, verdicts: dict[str, dict] | None = None,
          preferences: dict | None = None, pending: int = 0, version: str = "", problems: dict[str, str] | None = None,
          checks: dict[str, dict] | None = None, running: dict | None = None, counts: bool = False,
-         _counting: bool = False) -> dict:
+         _counting: bool = False, rows_only: bool = False) -> dict:
     """The catalogue with everything worked out: each role's choice and options, what it powers
     and whether the agent can change it; each capability's availability (and why not) and the
     user's verdict. `registry`: the live tool list (None: every tool counts as wired). `checks`: the app's
@@ -312,7 +312,8 @@ def _wire(settings, keys: dict[str, bool], registry=None, verdicts: dict[str, di
     check under way, if one is. Every option, and a fixed role's model and fallback, carries its `readiness`
     (orchestrator/readiness.py: one status, the next step and the rest); with `counts` (the studio's wire, never the
     agent's: they cost a pass per missing key), `setup.counts` says how many capabilities can run here and how many each
-    missing key would add."""
+    missing key would add. With rows_only, resolve the same fresh capability rows for voice and chat.
+    This skips role cards and the tool definitions only those cards need."""
     from . import licences, model_checks, options, readiness
     from .brain.toolbox import catalogue as tool_catalogue
 
@@ -328,10 +329,13 @@ def _wire(settings, keys: dict[str, bool], registry=None, verdicts: dict[str, di
             found = own_proof(role_id, option_id)[0]
         return {"check": found} if found is not None else {}
     current = settings.to_wire()
-    defaults = {} if _counting else options.Settings().to_wire()
-    offered = options.catalogue(keys, choices=current) if _counting else options.catalogue(keys)
+    # Availability uses the current choice in each role, including every fallback role.
+    # Only the full wire describes the alternatives and what tools can set them.
+    compact = _counting or rows_only
+    defaults = {} if compact else options.Settings().to_wire()
+    offered = options.catalogue(keys, choices=current) if compact else options.catalogue(keys)
     setters: dict[str, list[str]] = {}
-    if not _counting:
+    if not compact:
         for tool in tool_catalogue().tools.values():
             for key in tool.sets:
                 setters.setdefault(key, []).append(tool.name)
@@ -374,7 +378,7 @@ def _wire(settings, keys: dict[str, bool], registry=None, verdicts: dict[str, di
             status[r["id"]] = (not why, why)
             if why:
                 said[r["id"]] = readiness.said_wire(answer(r).wire(), why)
-            if _counting:
+            if compact:
                 continue
             label, value, fallback = r.get("label", ""), str(constant(r["source"])), None
             if fb:
@@ -406,7 +410,7 @@ def _wire(settings, keys: dict[str, bool], registry=None, verdicts: dict[str, di
                 said[r["id"]] = readiness.said_wire(chosen.get("readiness"), status[r["id"]][1])
             else:
                 status[r["id"]] = (True, "")
-            if _counting:
+            if compact:
                 continue
             role.update(hint=r.get("hint", ""), current=choice, default=defaults.get(r["id"]),
                         defaultReason=r.get("defaultReason"), options=[
@@ -460,6 +464,8 @@ def _wire(settings, keys: dict[str, bool], registry=None, verdicts: dict[str, di
         return {"works": works}
     own_works = works  # what a key adds is counted on the app's own list (a capability added doesn't need one)
     caps += contributed(live)  # the one door: each proven capability, for every actor (kinds.py; ADR 0024)
+    if rows_only:
+        return {"capabilities": caps}
     works = sum(1 for c in caps if c["available"])
     powers: dict[str, list[str]] = {}
     for c in caps:

@@ -8,6 +8,7 @@ import { anchorWords, engineWords, itemValue, pageItem, researchFiles, researchP
 import { litCell, type LitCellState } from './lit-cell';
 import type { MenuItem } from './drawer-menu';
 import { renderResearchChart } from './research-chart';
+import { recoveryControls } from './research-recovery';
 import { ResearchOutbox } from './research-outbox';
 import { evidenceActions } from './research-evidence';
 import { holdsText, retainedFigure, artifactReceipt, presentationTiming, spendingSummary, isLesson, isReportPresentation } from './research-summary';
@@ -581,7 +582,7 @@ export class ResearchView {
     const keptChip = () => !r && s.findings.length ? [chip('report', `Kept ${kept}`, () => showOnRight('notes'), 'Show what it noted on the right', 'notes')] : [];
     const keptWords = keptChip().length ? '' : kept ? `Kept ${kept}` : '';
     if (s.status === 'cancelled') at(stepRow('stopped', 'Stopped by you', keptWords || (kept ? '' : 'Nothing was kept'), keptChip(), 'stopped'), 'stopped', ended + 0.001);
-    if (s.status === 'interrupted' && !s.mission?.acquisition) at(stepRow('stopped', 'Interrupted when Hooke closed', keptWords, [...keptChip(), ...(live ? [carryOn()] : [])], 'interrupted'), 'interrupted', ended + 0.001);
+    if (s.status === 'interrupted' && !s.mission?.acquisition) at(stepRow('stopped', 'Interrupted when Hooke closed', keptWords, [...keptChip(), ...(live ? (s.recovery ? recoveryControls(s) : [carryOn()]) : [])], 'interrupted'), 'interrupted', ended + 0.001);
     if (['failed', 'timeout', 'over_budget'].includes(s.status)) {
       const details = document.createElement('button'); details.type = 'button'; details.className = 'rtab-button rtab-button-quiet'; details.textContent = 'Details';
       details.title = 'Opens Activity';

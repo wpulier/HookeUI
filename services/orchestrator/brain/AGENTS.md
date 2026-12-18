@@ -1,5 +1,21 @@
 # One brain
 
+Fresh profiles use direct action calls and speech as the model decides. Explicit saved choices for delegation
+and delayed speech still apply. Hands-free OpenAI starts sending the note and pictures at speech onset over
+WebRTC. The fast setting uses a 360 ms end pause unless semantic eagerness is set. Only Hooke requests
+a response. Hold-to-talk keeps manual boundaries. See `docs/architecture/live-research-audit.md` for the
+scripted trials and limitations. A Gemini research result waits for a gap and asks Studio to point at the
+researcher. Only a resolved mark is credited. Its audio has its own receipt and cannot authorize tools.
+
+For live research, keep the originating turn's selection through dispatch. PartnerTools
+coalesces overlapping retries by turn and action, with independent Stop receipts per
+researcher. Keep 64 recent turns and outstanding calls. Expired turns cannot replay.
+Only the offered approval can resume a pending permission in its slot. Hands binds
+the offer to Project, target, model, normalized arguments and the price. A new quote
+of the person's words is allowed. Records uses the admission policy's default effort,
+including the stored proposal when confirming. The registry serializes repeated
+admissions of the same server request during asynchronous snapshot capture.
+
 Retained `read_analysis` resolves its captured Project's numeric storage, matching
 ordinary UI and index reads. It reads accepted numbers and never reruns an evaluator
 to recover a saved result. Existing request/Project admission rules still apply.
@@ -15,11 +31,11 @@ other files.
   registry's tools). `toolbox.build(Services)` is the one way the tool list is made (the app,
   tests and benches; a tool is there only when what it acts on exists; ADR 0003); a tool fails
   with `ToolFailed` (an `orchestrator/tools.ToolError` is one).
-- **Two voices, one conversation** (option VOICE). **GPT-Live** (`gpt-live-1`, a choice picked by hand) hears and speaks
+- **Live providers, one conversation** (option VOICE). **GPT-Live** (1.1 or the earlier 1) hears and speaks
   and hands each request to `Brain.turn` by delegation; everything below about delegations, hands and view notes is its
   lifecycle. **The one brain** (`gpt-realtime-2.1`, the default since 29 Oct 2026, when the live partner's stack became
   Hooke's default; `voice/openai_realtime.py` + `voice/partner.py`) hears, sees the camera and Hooke's window
-  at each key-down, calls a curated part of this registry itself (`voice/partner_tools.py`,
+  when speech starts or the Talk key goes down. With direct actions it calls a curated part of this registry itself (`voice/partner_tools.py`,
   through `ActionRunner` in a voice Ticket of its own, the Assistant as its actor), points with `mark`, and hands hard questions, many steps and comparisons to `think`'s
   frontier backend (option THINK; it replaced `do_in_hooke`). Its lifecycle per turn: key down (barge-in if it speaks; perception
   taken) → release (picture and note in, commit, `response.create`) → tool calls (output, a fresh look after a screen
@@ -32,9 +48,10 @@ other files.
     marks on the Project left are cleared (`Partner.project_changed`). GPT-Live is told the same recap and its
     delegations take a fresh pin, so the studio no longer asks the user to end Talk before switching Projects or
     inputs, whichever voice is on.
-  - A Tab tool (show_measurements, tabs, present) that fails while the studio has not yet shown the open Project's
-    Tabs waits for them (`LANDING_WAIT_S`, its progress line saying so) and is tried once more. If they never show,
-    that is said plainly (`partner_tools.py`; tests/test_voice_follows_project.py).
+  - While Studio opens the Project's Tabs, show_measurements, tabs and present wait before dispatch
+    (`LANDING_WAIT_S`). If they never show, say so. A lost reply can follow a successful save, so never replay
+    a mutation on that basis. Observe the requested tab for up to 600 ms after a save (`partner_tools.py`,
+    `hands.py` and tests/test_voice_follows_project.py).
 - **Lines nobody asked for (the one brain's proactive events)** all go on one bus (`voice/events.py`), the brain's
   (`events.bus_of(brain)`, handed with `Brain.said` to every Talk session by `voice/route.py`), so a result still owed
   when Talk ends, or one that lands after, is said by the next session. Publishers: `Partner.happened(event, text,
@@ -658,3 +675,77 @@ The New Project assistant uses the configured chat model with only the choices a
 Its temporary conversation gains no Project tools or camera context. A starter action goes through the same Studio
 control as a click. After the destination opens, acknowledged exchanges join its shared conversation and chat history.
 A saved research starter is bounded, untrusted reference material in that Project's model context.
+
+## Live connections
+
+OpenAI Realtime 2.1 and Mini use WebRTC. Bind each input item to its originating
+turn before accepting the final transcript. A new utterance takes back screen
+control and retires obsolete output. A paid researcher already admitted continues.
+Gemini Live 1 and Duplex 1 use server-side Live Interactions with 16 kHz input,
+24 kHz playback and the latest Stage image. Duplex needs a continuous stream,
+including silence during mute. No camera image is shared while muted.
+A Gemini interruption retires the turn that owns the playing stream even if the
+new transcript has yet to start. Late tools still receive a protocol reply,
+without stale findings or activity from the next turn. Admitted jobs keep running.
+The browser and server share the same tool handlers, admission and receipts.
+Auto can replace unpinned default planner choices in memory after a confirmed
+key rejection. A timeout alone never triggers replacement. No request is replayed.
+
+Direct voice can call start_researcher with brief="$turn" and quick or instant
+effort for one new written investigation. Only that voice session's final words
+from the same active turn and Project, inside the recent speech window, supply
+the brief and quote. The normal Hands receipt, budget, approval and one-start
+rules still apply. Use explicit quotes and briefs for permissions, distinct
+researchers, dependencies, media and deeper work. A completed finding is a
+separate event from the start. Gemini replies to each call ID but suppresses a
+second start stream for the same turn and researcher after delivering the first.
+
+For Gemini Live 1, use minimal thinking and an open-mic pause of 360 ms with
+300 ms of prefix audio. The endpoint rejected activity_handling in a live
+setup probe. Keep the provider's interruption default. Duplex and manual
+activity retain their separate audio protocols.
+
+Realtime 2.1 and Mini use the minimal reasoning option for immediate open
+voice dispatch when the deeper think tool is available and for a single
+confirmed zoom or admitted start receipt. Honor explicit reasoning settings.
+Keep the session default for other reasoning and preserve the user's remaining
+steps. A verified native zoom can use the fresh screen text without an extra
+picture in the unverified mode. Any missing report or explicit always option
+still requests a picture.
+
+The zoom tool takes center=true for the whole field. Only use find first for an
+object that needs an outline. A find result can precede the next browser overlay
+report. Check for the exact returned IDs for up to 600 ms without repeating the
+tool. Takeover and Project changes end the wait.
+
+## Responsive voice and chat
+
+The request, current Project and intended destination travel with the work.
+In voice, find, cell outlines and web tools may prepare outside the display
+queue. Their final visible write uses brain/effects.py and the same lock as
+other actions. Recheck the original Project, Tab, target and user takeover
+before that write. HOOKE_TOOL_SCHEDULING=serial retains the serial comparison.
+Reads need no follow-up picture. Quiet edits need a saved record. A visible
+edit needs the exact observed object. Prefer Studio's made.id to a requested
+title, including when Studio generates or suffixes one. A confirmed report
+can replace a redundant picture in unverified mode. Always still requests it.
+
+Hands reserves a call ID before waiting and joins matching retries. A
+background acknowledgement is separate from the final checked receipt.
+A photo requested beside a window stays attached to that original window.
+With show=false or a lost destination it stays in Data.
+
+The fast planner may mark one complete display request single_effect.
+Chat skips the extra completion only for a confirmed, unlimited display
+change with no further question or evidence needed. Preserve the failure
+and reconciliation checks. Parallel work requires explicit independence
+(after_steps=[] in chat, independent in think) and an eligible pair in
+alongside_read. A dependency, approval or ordered operation stays ordered.
+
+Voice offers common operations directly, a larger reviewed set in think
+and an explicit route for the remaining tools (OTHER_ROUTES). Keep the
+real registry coverage test current. On release refresh the textual report
+if the screen changed or a hold lasted over a second. Retain the initial
+pointing evidence and request fresh pixels for current observations.
+Realtime's minimal receipt path covers a single verified display action
+and respects an explicit reasoning setting.

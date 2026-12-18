@@ -86,3 +86,9 @@ body[data-workspace-study='true'] .strip-pill.strip-pill-voice .strip-pill-state
 body[data-workspace-study='true'] .strip-pill.strip-pill-voice:is([data-voice='thinking'], [data-voice='speaking'], [data-voice='heard'], [data-voice='listening']) .strip-pill-state { color: var(--mm-text, #ededf0); }
 body[data-workspace-study='true'] .strip-pill.strip-pill-voice .strip-pill-x[hidden] { display: none; }
 body[data-workspace-study='true'] .strip-pill.strip-pill-voice { padding: 0 11px 0 8px; gap: 0; }
+
+/* Keep local input visible even when the state mark is showing concurrent work. */
+.voice-session-line[data-input] > .voice-state-mark {
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--mm-accent, #79adff) 38%, transparent);
+}

@@ -145,6 +145,22 @@
       ]
     },
     {
+      "id": "camera-status",
+      "family": "feed",
+      "actor": "agent",
+      "title": "Check live video",
+      "what": "Checks camera readiness and whether Studio shows a moving live feed",
+      "how": {
+        "tool": "camera_status",
+        "say": "Is my camera live on stage?"
+      },
+      "parts": [
+        "camera-doctor",
+        "screen",
+        "brain"
+      ]
+    },
+    {
       "id": "phone-camera",
       "family": "feed",
       "actor": "you",
@@ -5202,14 +5218,14 @@
       "kind": "policy",
       "title": "How it acts",
       "purpose": "Whether Hooke's brain or the voice itself does what you ask by voice",
-      "hint": "Hooke's brain does it (the default), or the voice calls Hooke's tools itself"
+      "hint": "The voice uses tools directly by default. Choose Hooke's brain to delegate requests."
     },
     {
       "id": "partner_speaks",
       "kind": "policy",
       "title": "When it speaks",
       "purpose": "Whether the voice decides silently before it speaks, says at once that it is on work it hands over, or speaks as it decides",
-      "hint": "decides, then says it is on it (the default: a few words at once for work handed over, then its outcome), decides before it speaks, or speaks as it decides"
+      "hint": "The voice speaks as it decides by default. It can also wait for a decision or acknowledge a handoff."
     },
     {
       "id": "handoff_acts",

@@ -832,7 +832,7 @@ class Checker:
         from .voice.openai_live import OpenAILiveSession
         from .voice import openai_realtime
 
-        if model == openai_realtime.MODEL:
+        if model in (openai_realtime.MODEL, "gpt-realtime-2.1-mini"):
             # The one-brain voice: a session over the WebSocket that takes a picture and words, calls a tool, reads its
             # output and answers aloud (its WebRTC call needs a browser; the bench's journeys check that).
             found = await openai_realtime.probe(model, image=self.voice_picture, open_sideband=self.voice_connect)
@@ -849,8 +849,11 @@ class Checker:
 
         tool = ToolSpec("ask_app", "Hand the user's request to the app, which sees the microscope and acts.",
                         {"type": "object", "properties": {"question": {"type": "string"}}}, handler)
-        session = OpenAILiveSession(VoiceConfig(model=model, system_prompt=self.voice_prompt or voice_prompt(),
-                                                tools=[tool], input_rate=VOICE_RATE), connect=self.voice_connect)
+        from .voice.google_interactions import GOOGLE_MODELS, GoogleSession
+        config = VoiceConfig(model=model, system_prompt=self.voice_prompt or voice_prompt(),
+                             tools=[tool], input_rate=VOICE_RATE)
+        session = (GoogleSession(config) if model in GOOGLE_MODELS else
+                   OpenAILiveSession(config, connect=self.voice_connect))
         t0 = time.perf_counter()
         await session.start()
         try:
@@ -867,14 +870,14 @@ class Checker:
             try:
                 at = await asyncio.wait_for(delegated, 20.0)
             except asyncio.TimeoutError:
-                raise RuntimeError("GPT-Live did not hand the spoken request to the app within 20 s of the words") from None
+                raise RuntimeError("The voice did not hand the spoken request to the app within 20 s of the words") from None
         finally:
             await session.close()
         after = at - (spoken_end or at)
         # No list price for GPT-Live here (budget.PRICES): estimated from the session's length at gpt-realtime's about
         # $0.06 a minute of audio (an estimate, said as one).
         return {"detail": f"handed over {after:.1f} s after the words ended", "ms": round(after * 1000),
-                "costUsd": round((time.perf_counter() - t0) / 60 * 0.06, 4)}
+                "costUsd": round((time.perf_counter() - t0) / 60 * (0.105 if model in GOOGLE_MODELS else 0.05), 4)}
 
 
 SPOKEN = "Please outline the stoma on the slide."

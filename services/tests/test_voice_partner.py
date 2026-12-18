@@ -165,8 +165,8 @@ class Screen:
 
 def app(tools: dict | None = None, acts: str = "direct", speaks: str = "after-deciding"):
     """A stand-in app. `acts`: the partner's PARTNER_ACTS; these tests are of the voice calling Hooke's tools itself
-    ("direct") unless they ask for Hooke's brain doing the work ("brain", the default in the app). `speaks`: its
-    PARTNER_SPEAKS, the app's default unless a test is about speaking as it decides."""
+    ("direct") unless they ask for Hooke's brain doing the work ("brain"). `speaks` selects the policy
+    under test, independently of a new profile's defaults."""
     registry = Registry()
     ran = []
     for name, reply in (tools or {}).items():
@@ -286,6 +286,37 @@ def test_a_turn_holds_both_pictures_the_screen_text_and_the_brief_as_they_were_a
     asyncio.run(go())
 
 
+def test_open_speech_prepares_both_images_before_commit_once_and_rejects_late_windows(monkeypatch):
+    async def go():
+        t = await partner_session(monkeypatch, talk="open")
+        async def speech(n):
+            await t.session.handle({"type": "input_audio_buffer.speech_started", "item_id": str(n)})
+            await until_async(lambda: len([m for m in t.studio if m["type"] == "snapshot-request"]) >= n)
+            return [m for m in t.studio if m["type"] == "snapshot-request"][-1]["id"]
+
+        def reply(key, data):
+            t.partner.got_snapshot({"id": key, "jpeg": base64.b64encode(data).decode()})
+
+        def images():
+            return [pic for item in t.sb.items() for pic in pictures(item)]
+
+        reply(await speech(1), b"WINDOW")
+        await until_async(lambda: len(images()) == 2)
+        assert set(images()) == {b"CAMERA-AT-KEY-DOWN", b"WINDOW"}
+        assert "response.create" not in t.sb.types()
+        await t.session.handle({"type": "input_audio_buffer.committed", "item_id": "1"})
+        await until_async(lambda: "response.create" in t.sb.types())
+        assert len(images()) == 2
+        late = await speech(2)
+        await t.session.handle({"type": "input_audio_buffer.committed", "item_id": "2"})
+        await until_async(lambda: 2 in t.partner._released)
+        reply(late, b"LATE")
+        await settle()
+        assert b"LATE" not in images()
+        await t.session.close()
+    asyncio.run(go())
+
+
 def test_the_window_picture_sent_right_behind_the_key_down_is_kept_for_its_turn(monkeypatch):
     """The studio sends talk-down and its snapshot back to back; the snapshot may be read before the talk task runs
     (p25-rt-studio's review of 02f60c3). A picture arriving after release is too late for that turn."""
@@ -320,7 +351,7 @@ def test_release_commits_and_asks_for_the_answer_with_nothing_fetched_after_it(m
         assert [m for m in t.studio if m["type"] == "heard"] == [{"type": "heard", "n": 1}]
         assert any(r["kind"] == "partner-heard" and r["n"] == 1 for r in t.logged)
         create = t.sb.sent[-1]
-        # Decided silently first (PARTNER_SPEAKS "after-deciding", the default): text alone, nothing said by it.
+        # Decided silently first (PARTNER_SPEAKS "after-deciding"): text alone, nothing said by it.
         assert create["response"]["metadata"] == {"cause": "turn", "n": "1", "decide": "1"}
         assert create["response"]["output_modalities"] == ["text"]
     asyncio.run(go())
@@ -369,6 +400,14 @@ def test_the_session_config_holds_tools_and_no_turn_detection_for_hold_and_seman
         assert config["audio"]["input"]["noise_reduction"] == {"type": "far_field"}
         _, _, made, _ = await realtime(talk="open")
         turn = made["configs"][0][1]["audio"]["input"]["turn_detection"]
+        ready = RealtimeSession(VoiceConfig(model="gpt-realtime-2.1"), talk="open")
+        ready.speaks = lambda: "as-it-decides"
+        assert ready.session_config()["audio"]["input"]["turn_detection"] == {
+            "type": "server_vad", "silence_duration_ms": 360, "threshold": 0.5,
+            "prefix_padding_ms": 300, "create_response": False, "interrupt_response": True}
+        ready.config.extra["eagerness"] = "low"
+        assert ready.session_config()["audio"]["input"]["turn_detection"]["eagerness"] == "low"
+        assert turn["eagerness"] == "high"
         assert turn["type"] == "semantic_vad" and turn["interrupt_response"] is True and turn["create_response"] is False
     asyncio.run(go())
 
@@ -1631,13 +1670,13 @@ def test_the_announcers_late_line_about_a_researcher_is_never_said_again(monkeyp
 
 
 def test_with_hookes_brain_doing_the_work_the_voice_talks_looks_points_and_hands_the_rest_over(monkeypatch):
-    """PARTNER_ACTS "brain", the default (Will, 29 Oct: the old voice "just worked" because the brain did the work): the
+    """PARTNER_ACTS "brain" (Will, 29 Oct: the old voice "just worked" because the brain did the work): the
     voice has no Hooke tools of its own, only pointing, the close look, activity, do_in_hooke and stop_work (for
     Hooke's own work in progress), and its instructions say so."""
     from orchestrator import prompts
     from orchestrator.options import Settings
 
-    assert Settings().partner_acts == "brain"
+    assert Settings(partner_acts="brain").partner_acts == "brain"
 
     async def go():
         t = await partner_session(monkeypatch, tools={"find": "outlined it", "zoom": "magnified"}, acts="brain")
@@ -2024,7 +2063,7 @@ def test_a_request_handed_over_after_a_close_look_carries_what_it_found(monkeypa
         assert "at the box x 0.43, y 0.47" in asked[0] and "the running look's notes are a quicker guess" in asked[0]
 
 
-# --- decide silently, then speak (option PARTNER_SPEAKS "after-deciding", the default) --------------------------------
+# --- decide silently, then speak (option PARTNER_SPEAKS "after-deciding") --------------------------------
 def message(words: str, iid: str = "msg_1") -> dict:
     """A response's assistant message item in text, as response.done lists it."""
     return {"type": "message", "id": iid, "role": "assistant", "content": [{"type": "output_text", "text": words}]}
@@ -2194,11 +2233,12 @@ def test_a_typed_line_is_decided_then_said(monkeypatch):
     asyncio.run(go())
 
 
-def test_speaking_as_it_decides_is_the_other_option(monkeypatch):
+def test_fresh_live_profiles_speak_as_they_decide_and_offer_direct_actions(monkeypatch):
     """PARTNER_SPEAKS "as-it-decides" (options, not replacements): the turn is answered in speech at once, as before."""
     from orchestrator.options import GROUPS, Settings
 
-    assert Settings().partner_speaks == "acknowledges"
+    assert Settings().partner_acts == "direct"
+    assert Settings().partner_speaks == "as-it-decides"
     assert set(GROUPS["partner_speaks"]) == {"acknowledges", "after-deciding", "as-it-decides"}
 
     async def go():
@@ -2269,8 +2309,8 @@ def test_a_web_page_or_video_hooke_opened_is_pointed_at_with_its_outcome():
 
 def test_work_handed_over_is_acknowledged_at_once_and_its_outcome_said_after(monkeypatch):
     """Will's try-out, 30 Oct: "I like when the voice responds super fast … it used to respond immediately"; deciding
-    silently left 8-13 s with no words while Hooke worked, and it felt blocking. PARTNER_SPEAKS "acknowledges" (the
-    default): a turn that hands work over is acknowledged at once in a few words (true from the moment the work starts,
+    silently left 8-13 s with no words while Hooke worked, and it felt blocking. With PARTNER_SPEAKS
+    "acknowledges", a turn that hands work over is acknowledged at once in a few words (true from the moment the work starts,
     never a result), its decided words are still never said, and its outcome is said once when it lands."""
     async def go():
         t = await partner_session(monkeypatch, acts="brain", speaks="acknowledges")
@@ -2419,3 +2459,136 @@ def test_a_failure_a_later_call_of_the_same_tool_made_good_is_not_said_as_a_fail
         assert not result.get("failed") and result["receipts"] == [
             {"tool": "turn_on", "result": "running", "said": "Turning on Spot look-alikes."}]
     asyncio.run(go())
+
+
+def test_direct_research_can_bind_the_full_request_without_repeating_it(monkeypatch):
+    from orchestrator.voice.base import VoiceEvent
+
+    async def go():
+        t = await partner_session(monkeypatch, tools={"start_researcher": "Researcher 4 started"})
+        await press(t, 1)
+        start = next(spec for spec in t.session.config.tools if spec.name == "start_researcher")
+        args = {"brief": "$turn", "effort": "quick"}
+        words = "Start one quick researcher. Use this picture. Two sentences and no generated images."
+        t.partner.on_event(VoiceEvent("input_transcript", text=words, data={"n": 1}))
+        await asyncio.gather(start.handler(args), start.handler(dict(args)))
+        assert len(t.ran) == 1
+        _, sent, ctx = t.ran[0]
+        assert sent == {"brief": words, "asked_with": words, "effort": "quick"}
+        assert ctx.question == words
+        await press(t, 2)
+        t.partner.on_event(VoiceEvent("input_transcript", text="Yes", data={"n": 2}))
+        for extra in ({"approved": "a1"}, {"confirms": "p1"}, {"distinct_from": "second"},
+                      {"effort": "deep"}, {"deliverable": "video"}, {"asked_with": "earlier words"}):
+            assert (await start.handler({**args, **extra}))["ok"] is False
+        assert len(t.ran) == 1
+    asyncio.run(go())
+
+
+def test_a_caption_wait_cannot_move_background_research_to_the_interrupting_turn(monkeypatch):
+    from orchestrator.voice.base import VoiceEvent
+
+    async def go():
+        t = await partner_session(monkeypatch, tools={"start_researcher": "Researcher 4 started"})
+        start = next(spec for spec in t.session.config.tools if spec.name == "start_researcher")
+        await press(t, 1)
+        pending = asyncio.create_task(start.handler({"brief": "$turn", "effort": "quick"}))
+        await settle()
+        await press(t, 2)
+        t.partner.on_event(VoiceEvent("input_transcript", text="Zoom instead", data={"n": 2}))
+        t.partner.on_event(VoiceEvent("input_transcript", text="Start research", data={"n": 1}))
+        assert (await pending)["ok"] is False
+        assert not t.ran
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("tool,receipt,fast", [
+    ("zoom", {"ok": True, "result": "verified", "said": "It is magnified."}, True),
+    ("start_researcher", {"ok": True, "result": "running", "researcher": "r4", "said": "Researcher 4 is queued."}, True),
+    ("start_researcher", {"ok": True, "result": "running", "said": "Starting."}, False),
+    ("zoom", {"ok": False, "result": "uncertain", "error": "No screen report"}, False),
+    ("start_researcher", {"ok": False, "result": "permission", "approval": "a1"}, False),
+])
+def test_only_confirmed_direct_actions_get_a_short_spoken_receipt(monkeypatch, tool, receipt, fast):
+    from orchestrator.voice.base import ToolSpec
+
+    async def go():
+        t = await partner_session(monkeypatch, tools={tool: "unused"}, speaks="as-it-decides")
+
+        async def perform(args):
+            return {**receipt, "extra": "untrusted context"}
+
+        t.session.config.tools = [ToolSpec(tool, "A tool", {"type": "object"}, perform)]
+        await press(t, 1)
+        await release(t, 1)
+        await done(t.sb, "resp_1", [{"type": "function_call", "call_id": "c1", "name": tool, "arguments": "{}"}])
+        await until_async(lambda: t.sb.responses == 2)
+        follow = creates_of(t)[-1]["response"]
+        assert (follow.get("reasoning") == {"effort": "minimal"}) == fast
+        if fast:
+            from orchestrator.prompts import partner_prompt
+            assert "one short clause" in partner_prompt("direct")
+            assert "instructions" not in follow  # keep the policy and tools at the stable session prefix
+            assert "untrusted context" not in json.dumps(follow)
+            assert follow.get("tool_choice") != "none"  # a second requested step is still possible
+        await done(t.sb, "resp_2")
+
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("status,policy,picture", [
+    ("confirmed", "unverified", False), ("unobserved", "unverified", True), ("confirmed", "always", True),
+])
+def test_direct_native_zoom_uses_the_paint_receipt_before_skipping_an_extra_window_picture(
+        monkeypatch, status, policy, picture):
+    async def go():
+        t = await partner_session(monkeypatch, speaks="as-it-decides")
+        t.hub.settings.look_after = policy
+        t.hub.screen.report(["w-1: center at 2x, in front"])
+        run = SimpleNamespace(ok=True, outcome={"status": status}, occurrence=None, summary="Zoom",
+                              next=None, answer=None, outputs=[], resource=None)
+        async def snapshot():
+            return {"jpeg": b"after"}
+        t.partner.snapshot = snapshot
+        result = await t.partner.tools._answer("zoom", run, None, 1.0, file=False, args={"center": True})
+        assert bool(result["_look"]["images"]) == picture
+        assert "center at 2x" in result["_look"]["text"]
+        assert result["_log"]["reportT"] is not None
+    asyncio.run(go())
+
+
+def test_current_request_rejects_cancelled_expired_and_previous_project_speech(monkeypatch):
+    from orchestrator.voice.base import VoiceEvent
+
+    async def go():
+        t = await partner_session(monkeypatch)
+        await press(t, 1)
+        t.partner.on_event(VoiceEvent("input_transcript", text="Check this view", data={"n": 1}))
+        assert await t.partner.current_request(1, 0) == "Check this view"
+        t.session._cancelled.add(1)
+        assert not await t.partner.current_request(1, 0)
+        t.session._cancelled.clear()
+        t.partner._seen[1]["heard_at"] -= 60
+        assert not await t.partner.current_request(1, 0)
+        t.partner._seen[1]["heard_at"] += 60
+        await t.partner.project_changed()
+        assert not await t.partner.current_request(1, 0)
+    asyncio.run(go())
+
+
+def test_only_immediate_open_voice_with_a_deeper_thinking_route_uses_minimal_for_dispatch():
+    from orchestrator.voice.base import ToolSpec
+
+    def decide(*, policy="as-it-decides", talk="open", tool="think", extra=None, model="gpt-realtime-2.1"):
+        config = VoiceConfig(model=model, tools=[ToolSpec(tool, "", {}, None)], extra=extra or {})
+        session = RealtimeSession(config, talk=talk)
+        session.speaks = lambda: policy
+        assert session.session_config()["reasoning"]["effort"] == config.extra.get("reasoning", "low")
+        return session._deciding(open_voice=True).get("reasoning")
+
+    assert decide() == {"effort": "minimal"}
+    assert decide(policy="after-deciding") is None
+    assert decide(tool="do_in_hooke") is None
+    assert decide(extra={"reasoning": "medium"}) is None
+    assert decide(talk="hold") is None
+    assert decide(model="other") is None

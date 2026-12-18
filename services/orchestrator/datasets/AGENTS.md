@@ -1,5 +1,8 @@
 # Datasets: Record collects, the Data light checks
 
+Recording controls share the frame reader’s HTTP client policy. The local HTTP
+bridge uses a direct connection to keep Record independent of proxy discovery.
+
 `project_record_collection.py` is a staged background storage adapter for explicit
 whole-dataset inclusion in a portable Project. It reviews exact file membership,
 hashes, capture warnings and required bytes, then uses existing source-directory

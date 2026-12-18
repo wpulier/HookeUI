@@ -22,6 +22,7 @@ import os
 import re
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 from contextlib import contextmanager
@@ -339,10 +340,15 @@ def process_memory_mb(pid: int) -> tuple[float | None, str]:
     from gpu_worker.footprint import footprint_mb
 
     try:
-        lines = subprocess.run(["/bin/ps", "-axo", "pid=,pgid=,rss="], capture_output=True, text=True,
-                               timeout=2).stdout.splitlines()
-        group = [(int(p), float(rss) / 1024) for line in lines if len(parts := line.split()) == 3
-                 for p, pgid, rss in [parts] if int(pgid) == pid]
+        if sys.platform == "darwin":
+            from .mac_processes import group_memory
+
+            group = group_memory(pid)
+        else:
+            lines = subprocess.run(["/bin/ps", "-axo", "pid=,pgid=,rss="], capture_output=True, text=True,
+                                   timeout=2).stdout.splitlines()
+            group = [(int(p), float(rss) / 1024) for line in lines if len(parts := line.split()) == 3
+                     for p, pgid, rss in [parts] if int(pgid) == pid]
     except (OSError, ValueError, subprocess.SubprocessError):
         return None, "unavailable"
     if not group:

@@ -449,8 +449,7 @@ describe('Camera', () => {
     const { fileURLToPath } = await import('node:url');
     const main = readFileSync(fileURLToPath(new URL('./main.ts', import.meta.url)), 'utf8');
     expect(main).toMatch(/openModels: \(model, opener\) => \{\s*if \(opener\) modelsPage\.openedFrom\(opener\.task\);/);
-    expect(main).toMatch(/run\.tool === 'start_researcher' && run\.ok === false\)\?\.summary/);
-    expect(main).toMatch(/'hooke-ask-settled', \{ detail: \{ requestId: message\.requestId, ok: message\.ok, error: failure\?\.error \?\? null, refused \}/);
+    expect(main).toMatch(/'hooke-ask-settled',[\s\S]*?requestId: message\.requestId,[^}]*runs }/);
   });
 });
 

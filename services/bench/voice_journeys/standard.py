@@ -41,7 +41,7 @@ THINK = "think"
 # The scorer's version, recorded with every result: a kept run rescored by the same version gives the same result
 # (hooke-web part-2.5-live-partner-spec.md, section 2 "The rescore is a warning about the gate itself"). Raise it with
 # any change to what is scored.
-SCORER_VERSION = "2026-11-03.1"
+SCORER_VERSION = "2026-12-18.2"
 
 # The standard's numbers (live-partner-contract.md "The acceptance standard", sharpened by the spec's section 1). One place, so the scoreboard and the tests
 # read the same thresholds.
@@ -59,6 +59,8 @@ STANDARD = {
     "eventSpokenMax": 2.0,
     "reconnectMax": 2.0,
     "takeoverMax": 0.15,  # Drive: from the studio's input to the server knowing
+    "previewMinFps": 27,  # simulated 30 fps input, irrespective of a slow starting baseline
+    "previewMaxDelayMs": 150,
     "fpsKept": 0.9,  # live view frame rate at least this share of the baseline before Talk
     "delayAddedMaxS": 0.05,  # live view delay p90 no more than this above the baseline
     "plainShare": 0.9,  # answers of one or two sentences (the bench's reading of "one or two plain sentences")
@@ -281,19 +283,23 @@ def windows(steps: list[dict], ended: float | None = None) -> list[tuple[float, 
 
 
 def voice_lines(conv: list[dict], start: float, end: float) -> list[dict]:
-    """The voice's lines in [start, end): one per lineId, with its first fragment's time and final text (score.py)."""
+    """Lines begun in this window, using only text available by its end.
+
+    A journal close can land after an interruption. Its lineId still belongs
+    to the first fragment, even when the provider takes time to cancel.
+    """
     lines: dict[str, dict] = {}
     for r in conv:
         at = r.get("at")
         if r.get("type") != "chat" or r.get("role") != "assistant" or not r.get("voice"):
             continue
-        if not isinstance(at, (int, float)) or not start <= at < end:
+        if not isinstance(at, (int, float)) or at >= end:
             continue
         key = r.get("lineId") or f"{at}"
         line = lines.setdefault(key, {"first": at, "text": "", "id": key})
         line["first"] = min(line["first"], at)
         line["text"] = r.get("text") or line["text"]
-    return sorted(lines.values(), key=lambda l: l["first"])
+    return sorted((line for line in lines.values() if line["first"] >= start), key=lambda l: l["first"])
 
 
 def fragments(bench: dict) -> dict[str, list[tuple[float, str]]]:
@@ -675,9 +681,26 @@ def step_lines(conv: list[dict], inter: list[dict], start: float, end: float, un
 
 
 def step_view(bench: dict, conv: list[dict], inter: list[dict], window: tuple[float, float], unprompted=(),
-              tasks: dict | None = None):
+              tasks: dict | None = None, *, typed: bool = False):
     """A step's turn number, its tool calls (think's with their tasks) and the lines answering it."""
     start, end = window
+    if typed:
+        # The chat journal keeps inline actions on the answer and late actions
+        # on separate cards. A spoken update about a job isn't the typed reply.
+        lines, cards = [], []
+        for entry in conv:
+            at = entry.get("at")
+            if not isinstance(at, (float, int)) or not start <= at < end or entry.get("voice"):
+                continue
+            if entry.get("type") == "chat-action":
+                cards.append(entry)
+            elif entry.get("type") == "chat" and entry.get("role") == "assistant":
+                if entry.get("text"):
+                    lines.append({"first": at, "text": entry["text"], "id": entry.get("turnId") or str(at)})
+                for action in entry.get("actions") or []:
+                    if isinstance(action, dict) and action.get("tool"):
+                        cards.append({**action, "type": "chat-action", "at": at})
+        return None, card_calls(cards, start, end), "chat", lines
     n = turn_number(bench["events"], start, end)
     calls = partner_calls(inter, n, start, end)
     source = "partner" if calls else "cards"  # the one brain's own tool records, else the brain's tool cards (GPT-Live)
@@ -698,7 +721,16 @@ def step_view(bench: dict, conv: list[dict], inter: list[dict], window: tuple[fl
     called |= {c.rid for c in calls if c.name == "start_researcher" and c.rid}
     for cid, spans in (bench.get("_outcomes") or {}).items():
         (own if cid in called else others).extend(spans)
-    return n, calls, source, step_lines(conv, inter, start, end, unprompted, own, others)
+    lines = step_lines(conv, inter, start, end, unprompted, own, others)
+    if any(s.get("interrupt") and opened(s) == end for s in bench.get("steps", ())):
+        # A cut-off journal entry can contain only its first word. Use the
+        # caption actually visible at the cut, never the provider's later tail.
+        grown = bench.get("_fragments") or fragments(bench)
+        for line in lines:
+            shown = [text for t, text in grown.get(line["id"], ()) if start <= t < end and text]
+            if shown and shown[-1].startswith(line["text"]):
+                line["text"] = shown[-1]
+    return n, calls, source, lines
 
 
 def restart_checks(checks: list[dict], conv: list[dict], step: dict) -> list[dict]:
@@ -731,7 +763,8 @@ def score_step(step: dict, expect: dict, window: tuple[float, float], bench: dic
     """One step against its expectation. Every number is None when it does not apply or was not observed."""
     start, end = window
     release = released(step)
-    n, calls, source, lines = step_view(bench, conv, inter, window, unprompted, bench.get("_thinks"))
+    typed = step.get("kind") == "typed"
+    n, calls, source, lines = step_view(bench, conv, inter, window, unprompted, bench.get("_thinks"), typed=typed)
     grown = bench.get("_fragments") or {}
     resaid = bench.get("_resaid") or []
     for l in lines:
@@ -745,7 +778,7 @@ def score_step(step: dict, expect: dict, window: tuple[float, float], bench: dic
 
     # Feel: release to first audio, heard in the page (else the server's own record of it). A step without words (an
     # idle wait, the restart) has no release.
-    spoken_step = step.get("kind") not in ("idle", "restart")
+    spoken_step = step.get("kind") not in ("idle", "restart", "typed", "stage")
     first = first_on_after(segments, release, end) if spoken_step else None
     row["firstAudioS"] = round(first - release, 3) if first is not None else None
     # The first meaningful words: when the page first showed a line's words beyond filler (else when such a line began).
@@ -932,7 +965,7 @@ def score_step(step: dict, expect: dict, window: tuple[float, float], bench: dic
         row["recovered"] = [{"what": e.get("what"), "from": e.get("from"), "ok": e.get("ok")} for e in recovered]
     if any(e.get("e") == "staged" and e.get("step") == step["id"] for e in bench["events"]):
         row["staged"] = True  # the bench put the specimen back on the stage after this step
-    if not lines and spoken_step and not expect.get("silent"):
+    if not lines and (spoken_step or typed) and not expect.get("silent"):
         fail("no answer")
     if verdict and verdict.get("answered") is False:
         fail(f"not answered: {verdict.get('why', '')}")
@@ -1529,7 +1562,7 @@ ONE_BRAIN_ONLY = {"do_in_hooke share", "think share", "Drive", "Receipts", "Mark
                   "Event spoken when idle", "Never over the user, one line, pointing", "Reconnect"}
 # ...and of the lines only a plan with watch steps has (the watcher's false alarms are the app's, for every voice).
 ONE_BRAIN_WATCH = {"Watch: an event said when idle"}
-VOICES_WITHOUT = {"gpt-live-1"}
+VOICES_WITHOUT = {"gpt-live-1", "gpt-live-1.1"}
 
 
 # The gates, first and in this order (spec #80); every timing is reported only.
@@ -1709,6 +1742,11 @@ def scoreboard(s: dict, voice: str | None = None) -> list[dict]:
                    False if False in (fps_ok, delay_ok) else None if None in (fps_ok, delay_ok) else True,
                    "no live view on the stage" if no_live and no_live == s["runs"] else
                    "no live view before Talk to compare with" if lv["baselineFps"] is None else ""))
+    L.append(_line("Robustness", "Live preview quality",
+                   f"{_fmt(lv['fps'], '')} fps, delay p90 {_fmt(lv['delayP90'], ' ms')}",
+                   f"≥ {S['previewMinFps']} fps, ≤ {S['previewMaxDelayMs']} ms",
+                   None if lv["fps"] is None or lv["delayP90"] is None else
+                   lv["fps"] >= S["previewMinFps"] and lv["delayP90"] <= S["previewMaxDelayMs"]))
     L.append(_line("Robustness", "Runs with zero step failures", f"{s['runsClean']} of {s['runs']} ({s['stepFailures']} failed steps)",
                    "all runs", None if not s["runs"] else s["runsClean"] == s["runs"]))
     L.append(_line("Robustness", 'Never "restart the app"', str(s["restartAdvice"]), "0", s["restartAdvice"] == 0 if s["steps"] else None))

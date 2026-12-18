@@ -99,6 +99,8 @@ def simulation_environment(inherited: dict[str, str], paths: Paths, *, cloud: bo
 class Stack:
     """The bridge (simulated phone) and orchestrator as separate processes."""
 
+    server_module = "orchestrator.server"
+
     def __init__(self, video: Path, bridge_port: int, orch_port: int, start_frame: int, attach: bool, *, cloud: bool = False) -> None:
         self.video = video
         self.bridge_url = f"http://127.0.0.1:{bridge_port}"
@@ -151,7 +153,7 @@ class Stack:
             global INTERACTIONS
             INTERACTIONS = paths.interaction_log
             self._orch_args = dict(
-                args=[sys.executable, "-m", "orchestrator.server", "--port", orch_port, "--bridge-url", self.bridge_url],
+                args=[sys.executable, "-m", self.server_module, "--port", orch_port, "--bridge-url", self.bridge_url],
                 cwd=SERVICES, stderr=subprocess.STDOUT,
                 env=env,
             )
@@ -305,6 +307,7 @@ class Viewer:
     url: str
     frames: list[tuple[float, dict, bytes]] = field(default_factory=list)
     scene: dict[str, dict] = field(default_factory=dict)
+    trial_openings: dict[str, dict] | None = None  # first visible contours, before either blind arm can move
     scene_version: int | None = None  # the delivered scene's public revision, not the server's latest one
     candidates: list[dict] = field(default_factory=list)
     candidates_frame: int = -1
@@ -388,6 +391,10 @@ class Viewer:
                     if data["type"] == "scene":
                         self.scene = {o["id"]: o for o in data["objects"]}
                         self.scene_version = data.get("version")
+                        if self.trial_openings is not None:
+                            for obj in data["objects"]:
+                                if obj.get("trial") and obj.get("polygons"):
+                                    self.trial_openings.setdefault(obj["id"], obj)
                     elif data["type"] == "candidates":
                         self.candidates, self.candidates_frame = data["items"], data["frameId"]
                     elif data["type"] == "result":
@@ -1004,6 +1011,7 @@ async def _model_load(stack: Stack, viewer: Viewer, spots: list[dict]) -> Outcom
     def held(name: str, m: dict, quiet: bool, base: dict | None = None) -> None:
         """What the app controls, in every phase; the frame rate and delay only with no outside load."""
         out.check(f"{name}: the event loop never stalls past 200 ms", not m["lags"], said(m))
+        out.check(f"{name}: all clicks answered", m["answered"] == CLICKS, f"{m['answered']}/{CLICKS}")
         out.check(f"{name}: click p95 under 300 ms", m["clicks"] < 300, f"p95 {m['clicks']:.0f} ms")
         out.check(f"{name}: frames never stop for a second", m["gap"] < 1.0, f"largest gap {m['gap'] * 1000:.0f} ms")
         out.check(f"{name}: the follower keeps stepping, never marked hung", m["steps"] > 0 and not m["hung"],
@@ -2184,10 +2192,14 @@ async def scenario_identity(stack: Stack, viewer: Viewer) -> Outcome:
     again = Viewer(stack.ws_url)
     task = asyncio.create_task(again.run())
     try:
-        await _until(lambda: hasattr(again, "ws"), 15)
-        await asyncio.sleep(2.0)
+        await again.ready()
+        # The socket can connect long before the first frame after a cold restart.
+        # Require fresh clickable evidence before trying to reuse outline IDs.
+        ready = await _until(lambda: again.frames and again.candidates, 15)
+        if not out.check("a camera frame and candidates reached the reopened Studio", ready):
+            return out
         _, header, _ = again.latest()
-        for c in (again.candidates or [])[:3]:  # new outlines, numbered from o1 again
+        for c in again.candidates[:3]:  # new outlines, numbered from o1 again
             since = len(again.results)
             await again.send({"type": "click", "frameId": header["id"], "x": c["x"], "y": c["y"]})
             await again.result_for("click", since)
@@ -2215,6 +2227,7 @@ async def scenario_arena(stack: Stack, viewer: Viewer) -> Outcome:
         return out
     try:
         viewer.keep_jpegs = True
+        viewer.trial_openings = {}
         _, header, jpeg = viewer.latest()
         fov = header["fov"]
         inner = [c for c in viewer.candidates if fov is None or np.hypot(c["x"] - fov[0], c["y"] - fov[1]) < 0.6 * fov[2]]
@@ -2235,7 +2248,17 @@ async def scenario_arena(stack: Stack, viewer: Viewer) -> Outcome:
         gray = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_GRAYSCALE)
         templates = {}
         for letter, obj in arms.items():
-            pts = np.array(obj["polygons"][0])
+            # The faster arm may already have followed the pan when the colder
+            # worker returns. Take the template from the actual click, never
+            # from a later position cropped out of that older JPEG.
+            first = viewer.trial_openings[obj["id"]]
+            if not out.check(f"outline {letter} has a contour in the clicked epoch",
+                             first["anchorEpoch"] == header["epoch"]):
+                return out
+            shift = [header["dx"] - first["anchorOffset"][0], header["dy"] - first["anchorOffset"][1]]
+            out.observations.append({"kind": "arena-template", "arm": letter, "clicked": header["id"],
+                                     "firstShift": shift, "afterBoth": obj["anchorOffset"]})
+            pts = np.array(first["polygons"][0]) + np.rint(shift)
             x0, y0 = (pts.min(axis=0) - 10).astype(int)
             x1, y1 = (pts.max(axis=0) + 10).astype(int)
             templates[letter] = gray[max(0, y0) : y1, max(0, x0) : x1].copy()
@@ -2271,6 +2294,7 @@ async def scenario_arena(stack: Stack, viewer: Viewer) -> Outcome:
             out.check("only the winner remains, as an ordinary outline",
                       len(left) == 1 and left[0]["id"] == arms["B"]["id"] and left[0]["trial"] is None)
     finally:
+        viewer.trial_openings = None
         viewer.keep_jpegs = False
         await viewer.send({"type": "arena", "arena": {"enabled": False}})
     return out
@@ -4482,7 +4506,10 @@ async def main() -> int:
                     outcome = await all_scenarios[name](stack, viewer)
                 except Exception as exc:
                     outcome = Outcome(name)
-                    outcome.check("scenario ran", False, f"{type(exc).__name__}: {exc}")
+                    import traceback
+                    site = traceback.extract_tb(exc.__traceback__)[-1]
+                    outcome.check("scenario ran", False, f"{type(exc).__name__}: {exc} "
+                                  f"({Path(site.filename).name}:{site.lineno})")
                 try:
                     await stack.sim("plug")
                     settled, _ = await stack.wait(lambda h: h["state"] == "live", 20, "settle")

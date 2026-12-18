@@ -21,7 +21,8 @@ const context = await chromium.launchPersistentContext(profile, {
   headless: !options.acoustic, // acoustic: the speakers and microphone are real, so the window is too
   viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1,
   permissions: ['microphone'],
-  args: ['--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream'],
+  args: ['--autoplay-policy=no-user-gesture-required', '--use-fake-ui-for-media-stream',
+    ...(options.acoustic ? [] : ['--mute-audio', '--use-fake-device-for-media-stream'])],
 });
 await context.addInitScript(`window.__benchOptions = ${JSON.stringify({ acoustic: !!options.acoustic })};`);
 await context.addInitScript(harness);

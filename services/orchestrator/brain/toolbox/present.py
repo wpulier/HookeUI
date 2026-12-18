@@ -67,7 +67,7 @@ def opacity_of(value) -> float:
 SELECTORS = ("members", "by", "top", "order", "where", "outliers", "rest")
 SELECTION_ARGS = {"population": frozenset(SELECTORS),
                   "tracks": frozenset(k for k in SELECTORS if k != "outliers")}
-ARGS = ("what", "do", "value", "column", "rect", "over", "revision") + SELECTORS  # column: the colour verb's, as value
+ARGS = ("what", "do", "value", "column", "rect", "over", "revision", "relative", "align") + SELECTORS  # column: the colour verb's, as value
 TAKEN_BY = {"value": ("opacity", "colour"), "column": ("colour",), "rect": ("move", "resize"),
             "over": ("move", "resize")}  # each argument and the verbs that use it
 FOR = {"value": "fading or colouring", "column": "colouring them", "rect": "moving or resizing",
@@ -666,6 +666,10 @@ async def act(services, args: dict, by: str | None = None, ctx=None) -> str:
             # kept there until it is moved again. A place nobody asked for keeps clear of it (going live, G3).
             over = asked_over(args)
             live_rect, now_rect = (shown("live") or {}).get("rect"), shown_now.get("rect")
+            if "relative" in args or "align" in args:
+                if kind == "magnifier" and isinstance(args.get("relative"), dict) and "height" in args["relative"]:
+                    raise ToolFailed("the magnifier follows its width", next="resize its width", argument=True)
+                rect = _relative_rect(now_rect, live_rect, relative=args.get("relative"), align=args.get("align"))
             if rect is None and over and verb == "move" and _rect(live_rect) and _rect(now_rect):
                 # "Over the live view", with no place given: centred on it, as wide as it is now.
                 rect = [live_rect[0] + (live_rect[2] - now_rect[2]) / 2, live_rect[1] + (live_rect[3] - now_rect[3]) / 2,
@@ -739,6 +743,13 @@ async def act(services, args: dict, by: str | None = None, ctx=None) -> str:
         what = f"the {obj.label}" if obj is not None and obj.label else "what it magnifies"
         return (f"put {name} {'over the view' if verb == 'move' else 'that size'}, as you asked"
                 + (f"; it covers {what}" if shown_after.get("covers") else ""))
+    if verb == "resize" and args.get("relative"):
+        from ..registry import CURRENT_RUN
+        note = _limited_resize(args["relative"], now_rect, want, width_only=kind == "magnifier")
+        if note:
+            if (run := CURRENT_RUN.get()) is not None:
+                run.resize_note = note
+            return f"{name} {words}. {note}"
     return f"{name} {words}"
 
 
@@ -1338,6 +1349,45 @@ def _window_expectations(message, presentation_area=None, before_report=None, ar
         add("rect", targets, {"rect": arrangement}, tolerance=2)
     # Unknown-size geometry still cannot establish the requested rectangle.
     return expected
+
+
+def _limited_resize(relative, original, target, *, width_only=False):
+    """Explain a viewport limit so a successful fit is never reported as an exact multiplier."""
+    if not relative or "fit" in relative:
+        return ""
+    for i, axis in enumerate(("width", "height"), start=2):
+        if round(original[i] * relative.get(axis, 1)) > target[i]:
+            size = f"{target[2]} px wide" if width_only else f"{target[2]} × {target[3]} px"
+            return f"Fitted to the available space at {size}."
+    return ""
+
+
+def _relative_rect(rect, area, *, relative=None, align=None):
+    """Resolve a single relative request against the accepted, measured rectangle."""
+    import math
+    if not _rectangle(rect) or not _rectangle(area):
+        raise ToolFailed("the window or available area is not measurable", next="bring the window into view")
+    x, y, w, h = rect
+    left, top, width, height = area
+    if align is not None:
+        if relative is not None or align not in ("left", "right", "top", "bottom", "center"):
+            raise ToolFailed("choose one alignment", next="use left, right, top, bottom or center", argument=True)
+        if align in ("left", "right", "center"):
+            x = left + (width - w) * {"left": 0, "right": 1, "center": .5}[align]
+        if align in ("top", "bottom", "center"):
+            y = top + (height - h) * {"top": 0, "bottom": 1, "center": .5}[align]
+    elif relative == {"fit": True} and relative["fit"] is True:
+        factor = min(width / w, height / h)
+        w, h = w * factor, h * factor
+    elif (isinstance(relative, dict) and relative and set(relative) <= {"width", "height"}
+          and all(type(v) in (int, float) and math.isfinite(v) and 0 < v <= 16 for v in relative.values())):
+        w *= relative.get("width", 1)
+        h *= relative.get("height", 1)
+    else:
+        raise ToolFailed("use positive width or height factors, or fit", next="use width 2 for twice as wide", argument=True)
+    w, h = min(w, width), min(h, height)
+    return [round(max(left, min(x, left + width - w))), round(max(top, min(y, top + height - h))),
+            max(1, round(w)), max(1, round(h))]
 
 
 def _rectangle(value) -> bool:
@@ -2344,11 +2394,21 @@ def add_present_tools(registry: Registry, services) -> None:
                               "relation={kind:'beside',reference:{step:1,output:0},gapPx:12,align:'top'}). "
                               "The second window must be created, not just mentioned. "
                               "instanceId must be an actual returned/observed window ID; 'viewer' is not a window ID. ")
+    properties["relative"] = {"type": "object", "description": "resize only, instead of rect or size. "
+        "Multiply measured dimensions, e.g. width 2 to double width. fit true fits proportionally to available space.",
+        "properties": {"width": {"type": "number"}, "height": {"type": "number"}, "fit": {"type": "boolean"}},
+        "additionalProperties": False}
+    properties["align"] = {"type": "string", "enum": ["left", "right", "top", "bottom", "center"],
+                           "description": "move only, instead of position or rect. Align within the visible workspace."}
     params = schema(properties, ["do"])
     params["description"] = argument_contract + json.dumps(targets, ensure_ascii=False, separators=(",", ":"))
     params["examples"] = examples
 
     async def present(ctx: ToolContext, args: dict) -> str:
+        if "relative" in args or "align" in args:
+            if (("relative" in args and args.get("do") != "resize") or ("align" in args and args.get("do") != "move")
+                    or set(args) & {"position", "size", "rect", "placement", "over"}):
+                raise ToolFailed("choose one sizing or positioning method", next="use relative with resize or align with move", argument=True)
         if args.get("do") == "place" or args.get("placement") is not None:  # the one placement vocabulary (placement.py)
             from ...placement import place
 
@@ -2360,7 +2420,35 @@ def add_present_tools(registry: Registry, services) -> None:
                     or not callable(getattr(services, "workspace_context", None))):
                 raise ToolFailed("native workspace presentations are unavailable",
                                  next="ask for an installed display capability")
-            return await _native_settled(services, ctx, args)
+            limit = ""
+            if "relative" in args or "align" in args:
+                from ...screen import screen_of
+                from ...presentations import PresentationError
+                try:
+                    iid = _window_ref(ctx, args.get("instance", args.get("what")))
+                except PresentationError as error:
+                    raise ToolFailed(str(error), next="use the window ID from the screen") from error
+                screen = screen_of(services.hub)
+                report = screen.completion_report(ctx.client) or {}
+                row = next((r for r in report.get("items", []) if r.get("id") == iid and r.get("visible")
+                            and r.get("open") and r.get("connected")), {})
+                geometry = _relative_rect(row.get("rect"), report.get("viewport", {}).get("presentationArea"),
+                                          relative=args.get("relative"), align=args.get("align"))
+                limit = _limited_resize(args.get("relative"), row["rect"], geometry)
+                # Resolve once. Retrying a delayed receipt must not double the width again.
+                args = {k: v for k, v in args.items() if k not in ("relative", "align")}
+                if args["do"] == "resize":
+                    args["size"] = dict(zip(("width", "height"), geometry[2:]))
+                else:
+                    args["position"] = dict(zip(("x", "y"), geometry[:2]))
+            result = await _native_settled(services, ctx, args)
+            if limit:
+                from ..registry import CURRENT_RUN
+                run = CURRENT_RUN.get()
+                if run is not None and (run.outcome or {}).get("status") == "confirmed":
+                    run.resize_note = limit
+                    return f"{result}. {limit}"
+            return result
         return await act(services, args, ctx=ctx)
 
     registry.add(Tool("present", description, params, present, inline_ms=1500, family="display", verbs=VERBS))

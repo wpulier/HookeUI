@@ -8,8 +8,10 @@ last half minute of speech for it. Which researcher a request means is the desk'
 """
 from __future__ import annotations
 
+import asyncio
 import re
 import time
+from weakref import WeakValueDictionary
 
 from research_worker.budget import EFFORTS, RUN_OPERATIONS
 from research_worker.presentation import PROVIDERS as PRESENTATION_PROVIDERS
@@ -110,8 +112,8 @@ def research_request_current(ctx, hub, day):
 def recent_request(services, ctx: ToolContext) -> str:
     """What the user asked in the last half minute, joined: a spoken request arrives in
     pieces, and the piece that starts the researcher may not be the one that said "lesson".
-    By voice, once the transcript is heard at all, it is what the user was heard saying and what they
-    typed, in the last half minute: never a hand-off's own text or the spoken turn filed from it. Today
+    With a voice transcript channel, count only what was heard and what the person
+    typed in the last half minute (even if no speech has arrived yet): never a hand-off's own text or the spoken turn filed from it. Today
     a hand-off's question is the user's transcript since the previous hand-off (voice/openai_live.py),
     which can hold words from minutes back; and a transport that sent the voice model's own account
     of the request would still be checked against the user's words."""
@@ -120,12 +122,10 @@ def recent_request(services, ctx: ToolContext) -> str:
         return ctx.question or ""
     now = time.time()
     heard = getattr(conversation, "heard", None)
-    if ctx.channel == "voice" and heard:
+    if ctx.channel == "voice" and heard is not None:
         typed = [(t.at, t.text) for t in conversation.turns[-8:]
                  if t.role == "user" and t.channel != "voice" and now - t.at < RECENT_SPEECH_S]
         spoken = [(at, text) for at, text in heard if now - at < RECENT_SPEECH_S]
-        if not spoken:  # nothing in the half minute: the newest words heard are still the request's (never none)
-            spoken = [max(heard, key=lambda pair: pair[0])]
         return " ".join(text for _, text in sorted([*typed, *spoken], key=lambda pair: pair[0]))
     said = [t.text for t in conversation.turns[-8:] if t.role == "user" and now - t.at < RECENT_SPEECH_S]
     return " ".join([*said, ctx.question or ""])
@@ -185,7 +185,19 @@ def add_research_tools(registry: Registry, services) -> None:
                 return session
         return None
 
+    # The manager registers a new run after asynchronous snapshot I/O. Serialize only
+    # retries of the same request across that gap, keeping independent requests concurrent.
+    launches = WeakValueDictionary()
+
     async def start_researcher(ctx: ToolContext, args: dict) -> str:
+        run = CURRENT_RUN.get()
+        occurrence = run.occurrence if run is not None else None
+        if occurrence is None:
+            return await admit_researcher(ctx, args)
+        async with launches.setdefault(occurrence.request_id, asyncio.Lock()):
+            return await admit_researcher(ctx, args)
+
+    async def admit_researcher(ctx: ToolContext, args: dict) -> str:
         again = started_for_this_request(ctx)
         if again is not None:
             try:
@@ -208,11 +220,11 @@ def add_research_tools(registry: Registry, services) -> None:
                 proposal = manager.take_proposal(str(args["confirms"]), thread)
             except ResearchRefused as exc:
                 raise ToolFailed(str(exc), next=getattr(exc, "next", None)) from exc  # next: passed on
-            args = {**args, "brief": proposal["brief"], "effort": proposal["effort"], "deliverable": proposal["deliverable"],
-                    **({"object": proposal["object_id"]} if proposal.get("object_id") else {})}
+            args = {"confirms": proposal["id"], "asked_with": args["asked_with"], "brief": proposal["brief"],
+                    "effort": proposal["effort"], "deliverable": proposal["deliverable"], "object": proposal["object_id"]}
         confirmed = bool(args.get("confirms"))
         deliverable = args.get("deliverable") or "research"
-        dependencies = []
+        dependencies = proposal["dependencies"] if confirmed else []
         for value in args.get('build_on') or []:
             # A finished researcher's kept work, by how the user named it ("researcher 2", "the quiz").
             source = find(value, ctx)
@@ -239,9 +251,11 @@ def add_research_tools(registry: Registry, services) -> None:
             try:
                 obj = resolve_object(hub, args.get("object"), ctx)
             except ToolFailed:
+                if confirmed:
+                    raise ToolFailed("The proposed outline is no longer available", next="choose the target again")
                 obj = None  # e.g. a thing only seen, not outlined: research it without an outline, and say so
                 unresolved = f"; {args.get('object')} is not an outline on the view, so it works from the whole view"
-        if obj is None and not args.get("object"):
+        if obj is None and not confirmed and not args.get("object"):
             # What this request outlined, else what its own step selected, else what was selected when the user
             # asked (C2: not one clicked while it is answered); nothing selected: research without an outline.
             from ...board import pointed_last
@@ -268,7 +282,8 @@ def add_research_tools(registry: Registry, services) -> None:
         except NeedsTheirWords as exc:
             # Not refused outright: kept as a proposal the user can say yes to (a "yes" then confirms exactly this).
             pid = manager.propose_start(brief=str(args.get("brief") or ctx.question), effort=args.get("effort"),
-                                  deliverable=deliverable, thread=thread, object_id=obj.id if obj else None, why=str(exc))
+                                  deliverable=deliverable, thread=thread, object_id=obj.id if obj else None, why=str(exc),
+                                  dependencies=dependencies)
             raise ToolFailed(str(exc), next=f"ask the user whether to make it; on their yes call start_researcher with "
                                             f"confirms {pid!r} and asked_with quoting their reply") from exc
         except ResearchRefused as exc:

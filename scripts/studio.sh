@@ -144,10 +144,11 @@ in_checkout() { # command cwd
 # Every HookeUI process from this checkout, on any port: launchers, camera bridges (and
 # their ffmpeg), orchestrators (and their GPU and research workers), dev studios, the edge
 # dashboard and scenario-test stacks. Matched by command line and working directory, so
-# nothing outside this checkout is ever touched.
+# nothing outside this checkout is ever touched. Match the Vite dev server only, so
+# restarting Studio leaves concurrent Vitest runs and Vite builds alone.
 ours() {
   local pid cmd cwd
-  for pid in $(pgrep -f "studio\.sh start|scope_bridge|iphone_bridge_server|capture-app/run\.sh|MicroscopeMind Camera\.app|orchestrator\.server|multiprocessing|research_worker|gpu_worker|ffmpeg -nostdin|vite|sim\.harness|serve-cv|iphone-cv-consumer|cv_server" 2>/dev/null); do
+  for pid in $(pgrep -f "studio\.sh start|scope_bridge|iphone_bridge_server|capture-app/run\.sh|MicroscopeMind Camera\.app|orchestrator\.server|multiprocessing|research_worker|gpu_worker|ffmpeg -nostdin|(^|[[:space:]/])vite(\.js)?([[:space:]]+(--|dev|serve)|$)|sim\.harness|serve-cv|iphone-cv-consumer|cv_server" 2>/dev/null); do
     is_self "$pid" && continue
     cmd="$(ps -o command= -p "$pid" 2>/dev/null)" || continue
     cwd="$(lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')"

@@ -254,8 +254,17 @@ class Partner:
 
         seen = self._seen.setdefault(n, {"window": None})  # a window picture that came first is kept
         if self.tools.hands is not None:
-            self.tools.hands.fresh_look()  # control may come back to the partner: this turn looks afresh
+            hands = self.tools.hands
+            if self.session is not None and self.session.talk == "open" and hands.owner == "partner":
+                # Speech takes back the screen just like a held key. Admitted research keeps running.
+                ack = hands.take_control({"why": "talk"})
+                if ack:
+                    self._spawn(self.send(ack))
+                self._spawn(self.clear_marks())
+            hands.fresh_look()  # control may come back to the partner: this turn looks afresh
         seen["screen"] = self.screen_now()
+        seen["project"] = self.tools._project()
+        seen["voice"] = self.session
         board = getattr(self.brain, "board", None)
         with contextlib.suppress(Exception):
             seen["when_asked"] = board.when_asked() if board is not None else None
@@ -263,16 +272,20 @@ class Partner:
         loop = asyncio.get_running_loop()
         seen["camera_task"] = loop.run_in_executor(None, view_frame, self.hub, 768)
         seen.setdefault("sent", set())
+        for old in [k for k in self._heard_at if k < n - 16]:
+            self._heard_at.pop(old, None)
+            self._heard.pop(old, None)
         for old in [k for k in self._seen if k < n - 2]:
             self._seen.pop(old, None)
         self._spawn(self.refresh_brief())
-        if self.session is not None and self.session.talk == "hold":
+        if self.session is not None and (self.session.talk == "hold" or self.session.link == "webrtc"):
+            # Send while speech is still arriving. Relay models already receive live video.
             self._spawn(self._early(n))
         if self.session is not None and self.session.talk == "open":
             self._spawn(self._open_window(n))
 
     async def _early(self, n: int) -> None:
-        """Turn n's perception into the conversation while its key is held, each part as it is ready: the note at once,
+        """Stream turn n's perception during speech, each part as it is ready: the note at once,
         the camera when its grab is done, the window when the studio's picture comes (got_snapshot). What is not in by
         the release goes then (turn_items). Each part is claimed before it is sent, so none goes twice."""
         session = self.session
@@ -329,7 +342,12 @@ class Partner:
         """Open mic has no key-down: the window picture is asked for as the user starts speaking."""
         shot = await self.snapshot()
         if shot is not None and n in self._seen:
-            self._seen[n]["window"] = shot
+            seen = self._seen[n]
+            if n in self._released or self.turn() != n:
+                return
+            seen["window"] = shot
+            if self.session.link == "webrtc":
+                await self._early_window(n, seen)
 
     def got_snapshot(self, message: dict) -> None:
         sid = str(message.get("id") or "")
@@ -504,6 +522,8 @@ class Partner:
     def turn_items(self, n: int) -> Perception:
         """What of turn n's key-down perception is not in the conversation yet, as it is now: never waited for. Each
         part is claimed here, synchronously, so an early send still running never sends it again."""
+        self._released.add(n)  # open-mic commit closes the early window too
+        self._released = {k for k in self._released if k >= n - 16}
         seen = self._seen.get(n) or {}
         sent = seen.setdefault("sent", set())
         images, details = [], {}
@@ -526,6 +546,16 @@ class Partner:
         if "note" not in sent:
             sent.add("note")
             note = self._note(n, seen) if seen else f"Turn {n}. Screen now: no report from the studio."
+        if seen and "commit" not in sent:
+            sent.add("commit")
+            current = self.screen_now()
+            changed = current != (seen.get("screen") or "")
+            # Use our own clock for the hold. A client timestamp can be absent,
+            # zero or offset from the server's clock.
+            held = time.time() - (seen.get("at") or time.time())
+            if changed or held > 1:
+                note += (f" At release, earlier pictures may be stale. Keep the original target for 'that'. "
+                         f"Use look_hard for current pixels. Current Studio report: {current or 'unavailable'}.")
         missing = ([] if camera is not None else ["No fresh camera frame this turn."]) + (
             [] if window is not None else ["No window picture this turn."])
         if missing:
@@ -544,6 +574,21 @@ class Partner:
         with contextlib.suppress(asyncio.TimeoutError):
             await asyncio.wait_for(event.wait(), timeout)
         return self._heard.get(n, "")
+
+    async def current_request(self, n: int, timeout: float) -> str:
+        """Resolve a direct voice request only from this turn's final user transcript."""
+        from ..brain.toolbox.research import RECENT_SPEECH_S
+
+        seen = self._seen.get(n)
+        if not seen or n <= 0 or n != self.turn():
+            return ""
+        words = await self.words(n, timeout)
+        if (not words or self.session is None or self.session.closed or self.session is not seen.get("voice")
+                or n in getattr(self.session, "_cancelled", ())
+                or n != self.turn() or self._seen.get(n) is not seen or seen.get("project") != self.tools._project()
+                or self.clock() - seen.get("heard_at", float("-inf")) >= RECENT_SPEECH_S):
+            return ""
+        return words
 
     # --- the Project brief ----------------------------------------------------------------------------
     async def brief(self) -> tuple[str, str]:
@@ -568,7 +613,13 @@ class Partner:
         longer holds back): what it pointed at in the Project left is cleared, and the brief is the new Project's now,
         not at the next key press. The voice's binding is the studio connection, not a Project, so its tools already
         act in the Project open; the recap that says which one is App._session_event's."""
+        for seen in self._seen.values():
+            seen.pop("voice", None)
         await self.clear_marks()
+        if getattr(self.session, 'link', '') == 'relay':
+            # A continuous Gemini stream cannot forget the previous Project in place.
+            await self.session.close()
+            return
         await self.refresh_brief()
 
     async def refresh_brief(self) -> None:
@@ -604,7 +655,11 @@ class Partner:
             text = event.text.strip()
             n = event.data.get("n") if isinstance(event.data.get("n"), int) else self.turn()
             self._heard[n] = (self._heard.get(n, "") + " " + text).strip()
+            if text and n == self.turn() and n in self._seen:
+                self._seen[n]["heard_at"] = self.clock()
             self._heard_at.setdefault(n, asyncio.Event()).set()
+            if n != self.turn():
+                return  # late captions may satisfy their own waiting turn, never authorize the new one
             with contextlib.suppress(Exception):
                 if hasattr(conversation, "was_heard"):
                     conversation.was_heard(text)  # the user's own words, for the checks of what they explicitly asked
@@ -621,6 +676,9 @@ class Partner:
                 self.lines.reply_line.close()
         elif event.kind == "ready" and getattr(self, "presence", None) is not None:
             self.presence.start()  # live: its state is said from now (idle), then as it changes
+            prepare = getattr(self._research, "prepare_voice", None)
+            if prepare and "start_researcher" in self._tools_named:
+                self._spawn(prepare())
         elif event.kind == "closed" and getattr(self, "presence", None) is not None:
             self.presence.close()
         elif event.kind == "go_away" and self.reconnecting is None:
@@ -640,8 +698,8 @@ class Partner:
         drawn = marks or ([{"target": mark, "style": "box"}] if mark else [])
         before = None
         if drawn:
-            async def before() -> None:
-                await self.marks(drawn, frame=frame, timeout=0.5)
+            async def before() -> dict | None:
+                return await self.marks(drawn, frame=frame, timeout=0.5)
         await self.session.proactive(text, event=event, ref=ref, before=before,
                                      mark=mark or (drawn[0]["target"] if drawn else None),
                                      **({"route": delivery} if delivery is not None else {}))

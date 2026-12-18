@@ -1300,3 +1300,47 @@ def test_a_handoff_step_dropped_by_talking_or_on_a_changed_screen_fails_its_line
     assert (talked["handoffSteps"], talked["droppedByTalk"], talked["screenChanged"]) == (2, 1, 0)
     changed = run("the screen changed before it ran; look again")
     assert (changed["droppedByTalk"], changed["screenChanged"]) == (0, 1)
+
+
+def test_interrupt_keeps_one_caption_in_its_original_turn_and_preserves_a_real_repeat():
+    from bench.voice_journeys.judge import facts
+
+    # The journal writes the final version when provider cancellation arrives.
+    # Only the on-screen fragments before the cut belong to the first reply.
+    bench = {"steps": [step("first", 0, 0, 1, 1), step("zoom", 3, 3, 4, 4, interrupt=True)],
+             "events": [{"t": ms(t), "e": "line", "id": "a", "text": text} for t, text in
+                        [(1.8, "Bright"), (2.6, "Bright circles"), (3.1, "Bright circles and dots")]]}
+    conv = [line("a", 1.8, "Bright"), line("a", 3.22, "Bright circles and dots"),
+            line("b", 5, "Center magnified."), line("c", 6, "Center magnified.")]
+    first, zoom = facts(bench, conv, [])
+    assert zoom["said"] == ["Center magnified.", "Center magnified."]
+    assert first["said"] == ["Bright circles"]
+    bench["events"] = []
+    first, zoom = facts(bench, conv, [])
+    assert first["said"] == ["Bright"]
+    assert len(zoom["said"]) == 2
+
+
+def test_a_slow_baseline_cannot_hide_poor_preview_quality():
+    bench, conv, inter, verdicts = good()
+    for event in bench["events"]:
+        if event.get("e") == "frames":
+            event.update(fps=21, delayP90=185, n=21)
+    lines = board(bench, conv, inter, verdicts)[2]
+    assert result(lines, "Live view frame rate and delay unchanged") == "pass"
+    assert result(lines, "Live preview quality") == "FAIL"
+
+
+def test_mixed_journey_scores_inline_chat_actions_separately_from_spoken_updates():
+    typed = step("typed-camera", 0, .1, .1, .1)
+    typed["kind"] = "typed"
+    chat = {"type": "chat", "role": "assistant", "at": T0 + .6, "turnId": "t",
+            "text": "The preview is paused.", "actions": [{"tool": "camera_status", "ok": True}]}
+    spoken = line("voice", .4, "Researcher 1 is working.")
+    def score(entries):
+        return standard.score_step(typed, {"tools": ["camera_status"]}, (T0, T0 + 1),
+                                   {"events": []}, entries, [], [(T0 + .2, T0 + .7)])
+    row = score([spoken, chat])
+    assert row["toolRight"] and row["lines"] == [chat["text"]] and not row["failures"]
+    assert row["meaningfulS"] is row["heardS"] is row["firstAudioS"] is None
+    assert "no answer" in score([spoken])["failures"]

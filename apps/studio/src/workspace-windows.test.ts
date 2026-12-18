@@ -848,12 +848,12 @@ test('only new admitted presentation operations request shared phone focus; repl
   const first = state();
   const batch = {context,requestId:'request-focus',commandId:'focus-open',actionOccurrenceId:'focus-action',op:'open',items:[first]};
   windows.apply(batch);
-  expect(presented).toHaveBeenLastCalledWith(A, windows.root(A), expect.any(Function), true, 'request-focus');
+  expect(presented).toHaveBeenLastCalledWith(A, windows.root(A), expect.any(Function), true, 'request-focus', 'open');
   windows.apply(batch); expect(presented).toHaveBeenCalledTimes(1);
   windows.apply({...batch,commandId:'focus-update',op:'zoom',items:[{...first,revision:2,view:{zoom:2,pan:[.5,.5]}}]});
-  expect(presented).toHaveBeenLastCalledWith(A, windows.root(A), expect.any(Function), false, 'request-focus');
+  expect(presented).toHaveBeenLastCalledWith(A, windows.root(A), expect.any(Function), false, 'request-focus', 'zoom');
   windows.apply({...batch,commandId:'focus-front',op:'front',items:[{...first,revision:3}]});
-  expect(presented).toHaveBeenLastCalledWith(A, windows.root(A), expect.any(Function), true, 'request-focus');
+  expect(presented).toHaveBeenLastCalledWith(A, windows.root(A), expect.any(Function), true, 'request-focus', 'front');
 });
 
 test('closing the focused native window returns to its opener without stealing unrelated focus', async () => {

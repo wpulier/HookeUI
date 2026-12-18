@@ -21,6 +21,21 @@ def test_the_status_is_exactly_the_capability_rows_of_the_full_wire(rig):
     assert status["capabilities"] == full["capabilities"]
 
 
+def test_awareness_skips_tool_definitions_and_unselected_options(rig, monkeypatch):
+    from orchestrator import options
+    from orchestrator.brain import toolbox
+
+    expected = rig.app.capabilities_wire(counts=False)["capabilities"]
+    builds, choices = [], []
+    build, catalogue = toolbox.catalogue, options.catalogue
+    monkeypatch.setattr(toolbox, "catalogue", lambda: builds.append(1) or build())
+    monkeypatch.setattr(options, "catalogue",
+                        lambda *a, **kw: choices.append(kw.get("choices")) or catalogue(*a, **kw))
+    assert rig.app.capability_status()["capabilities"] == expected
+    assert not builds
+    assert choices == [rig.hub.settings.to_wire()]
+
+
 def test_it_is_made_fresh_on_every_read(rig, monkeypatch):
     # load_keys applies keys to the environment. setenv first, so the monkeypatch records each variable's original state
     # (absent here: conftest pops provider keys) and puts it back after; delenv alone records nothing for an absent one.

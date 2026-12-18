@@ -358,6 +358,7 @@ def test_all_days_is_capped_and_says_what_it_left_out_and_how_far_the_log_reache
     """K3 review SF4: over 60 days the answer is at most LINES_MAX lines, newest first, with what was left out said;
     the log read reaches back only so far, and says so."""
     log = tmp_path / "i.jsonl"
+    from datetime import datetime, timedelta
     rows, n = [], 0
     # These are local calendar days. A fixed interval can repeat or skip a day across DST.
     today = datetime.fromtimestamp(NOW_AT)

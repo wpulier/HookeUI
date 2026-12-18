@@ -32,12 +32,26 @@ def add_resource_tools(registry: Registry, services) -> None:
         if not query and not url:
             raise ToolFailed("name the page or topic to retrieve", next=None)  # no next: the concrete limitation is already stated; no automatic substitute action
         try:
-            async with asyncio.timeout(RETRIEVE_S):
+            async with asyncio.timeout(RETRIEVE_S) as deadline:
                 matches = [{"page": url, "title": url}] if url else await lookup(query)
                 if not matches:
                     raise ToolFailed("this lookup returned no page", next=None)  # no next: the concrete limitation is already stated; no automatic substitute action
-                match = matches[0]
-                text = await fetch_text(match["page"])
+                candidates = matches[:3]
+                for index, match in enumerate(candidates):
+                    require_current(ctx, services.day)
+                    try:
+                        # Leave a share of the original deadline for later ranked pages.
+                        remaining = deadline.when() - asyncio.get_running_loop().time()
+                        async with asyncio.timeout(remaining / (len(candidates) - index)):
+                            text = await fetch_text(match["page"])
+                        if text.strip():
+                            break
+                        raise FetchRefused("empty page", transient=True)
+                    except (FetchRefused, TimeoutError) as error:
+                        if url or index == len(candidates) - 1:
+                            raise
+                        if isinstance(error, FetchRefused) and not error.transient and not error.unreadable:
+                            raise
         except TimeoutError as exc:  # said as what happened (think-broad-1: "the page could not be read: " and no why)
             raise ToolFailed(f"the web lookup took longer than {RETRIEVE_S:.0f} s and was stopped; nothing was read",
                              next=None) from exc  # no next: the stop and that nothing was read are stated; no automatic substitute action
@@ -61,6 +75,7 @@ def add_resource_tools(registry: Registry, services) -> None:
                 said = await open_web(services, ctx, shown=shown, title=title, entry=entry,
                                       placement=args.get("placement"), tab=None)
             except ToolFailed as exc:
+                require_current(ctx, services.day)
                 return read + f"\nNot opened in a window: {exc}"
             return read + "\nOpened: " + said
         return read
@@ -73,6 +88,17 @@ def add_resource_tools(registry: Registry, services) -> None:
                 "placement": {"type": "string", "enum": ["window", "beside", "new-tab", "only"],
                               "description": "with show: where it goes (default window)"}}),
         retrieve_page, kind="query", inline_ms=1500, family="memory", retained_input=True))
+
+    async def camera_status(ctx: ToolContext, args: dict) -> str:
+        import json
+        from ...camera_status import camera_report
+        report = await camera_report(hub, ctx.client)
+        require_current(ctx, services.day)
+        return json.dumps(report)
+
+    registry.add(Tool("camera_status", "Check camera setup, connection, frame age and what Studio actually shows. "
+                      "Only liveOnStage=true verifies live viewing. Give the next step. Never switches or records.",
+                      schema({}), camera_status, kind="query", inline_ms=1000, family="memory"))
 
     async def inspect_camera(ctx: ToolContext, args: dict) -> str:
         from ...inspection import inspect_camera as acquire

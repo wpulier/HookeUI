@@ -54,6 +54,68 @@ def test_admission_is_on_disk_before_work_starts_and_a_key_means_one_request(tmp
     asyncio.run(go())
 
 
+def test_a_completed_operation_is_visible_only_after_its_final_write(tmp_path, monkeypatch):
+    """A second Project snapshot must never race the preceding operation's terminal rename."""
+    async def go():
+        ops = Operations(tmp_path)
+        started, release = asyncio.Event(), asyncio.Event()
+        save = ops._save
+
+        async def blocked(record):
+            if record["state"] == "succeeded":
+                started.set()
+                await release.wait()
+            await save(record)
+
+        async def work(record, progress):
+            return {"says": "ok"}
+
+        monkeypatch.setattr(ops, "_save", blocked)
+        first, _ = await admit(ops, work)
+        op = first["id"]
+        await asyncio.wait_for(started.wait(), 5)
+        try:
+            retry, made = await admit(ops, work)
+            assert not made and retry["id"] == op
+            for seen in (ops.get(op), retry, ops.operations()["operations"][0],
+                         ops.request_receipt(KEY, by=AGENT), await ops.cancel(op)):
+                assert seen["state"] == "running" and seen["outcome"] is None
+        finally:
+            release.set()
+            await settle(ops)
+        assert ops.get(op)["state"] == "succeeded"
+        assert Operations(tmp_path).get(op) == ops.get(op)
+
+    asyncio.run(go())
+
+
+def test_a_failed_final_write_does_not_confirm_success_or_allow_reexecution(tmp_path, monkeypatch):
+    async def go():
+        ops = Operations(tmp_path)
+        persist = ops._persist
+        calls = []
+
+        def fail_ending(record):
+            if record["state"] == "succeeded":
+                raise OSError("disk full")
+            persist(record)
+
+        async def work(record, progress):
+            calls.append(record["id"])
+            return {"says": "done"}
+
+        monkeypatch.setattr(ops, "_persist", fail_ending)
+        first, _ = await admit(ops, work)
+        await settle(ops)
+        for host in (ops, Operations(tmp_path)):
+            again, made = await admit(host, work)
+            assert not made and again["id"] == first["id"]
+            assert again["state"] == "interrupted" and again["outcome"]["says"] != "done"
+        assert calls == [first["id"]]
+
+    asyncio.run(go())
+
+
 def test_the_digest_binds_every_field():
     base = request_digest("example", "p", "r1", "g", {"a": 1})
     for changed in (request_digest("other", "p", "r1", "g", {"a": 1}), request_digest("example", "q", "r1", "g", {"a": 1}),

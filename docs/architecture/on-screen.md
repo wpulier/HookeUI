@@ -546,3 +546,30 @@ Hands and runs as before. `turn_on` is read back from its capability card, `get_
   Project's open Tabs in strip order, at most 24, exactly one in front, each with its specimen), `legacy.drawn` on the
   outlines item (the outlines drawn on the live view, at most 60, with their kind) and `legacy.members` on a layer
   (`{count, drawn}`).
+
+### Opening a researcher
+
+A Studio draft may become a researcher Tab only after matching a successful
+Assistant action to a listed researcher in the same Project. The client Ask id
+identifies the reply. The step's output or server request id identifies the row.
+A background match updates the Tab and leaves the foreground alone. This match
+does not establish that a user saw the result or that the work finished.
+
+### Centered live magnification
+
+A centered zoom uses the existing camera pixels. It has the same window and paint
+receipts as a tracked object's magnifier. Its source belongs to the current Project,
+camera boot and view epoch. Source loss holds the last accepted sample. A new
+source needs a new request. The Studio command passes the requesting client
+through to the tool so only that window's report can confirm it. An outline is
+unnecessary for this operation.
+
+## Relative window requests
+
+For a resize, present accepts positive width or height factors or fit. A
+move accepts a side or center alignment. Resolve these against the observed
+rectangle and presentation area before dispatch. Use absolute geometry for
+a retry so it cannot multiply an already enlarged window. Report a viewport
+limit when the requested size would not fit. Only acknowledge a change once
+Studio verifies it. Direct calls reuse an instance ID. Action-list references
+belong to the multi-step planner.

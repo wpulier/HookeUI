@@ -716,7 +716,7 @@ def availability(hub, impl: Impl) -> str:
         problem = getattr(client, "problem", lambda: "")()
         if problem:
             return problem
-        if impl.worker == "interactive" and not getattr(client, "ready", False):
+        if impl.worker == "interactive" and not getattr(client, "own", None) and not getattr(client, "ready", False):
             return STILL_LOADING
     return ""
 
@@ -741,6 +741,8 @@ def worker_client(hub, worker: str, start: bool = True, model: str | None = None
     """The GPU worker process for a worker class (a follow worker falls back to the analysis one); for an analysis
     `model` whose manifest gives it a worker of its own, that one (hub.host_for)."""
     if worker == "interactive":
+        if model and model != "edgetam" and getattr(hub, "own_hosts", False):
+            return hub.host_for(model, worker=worker)
         return getattr(hub, "gpu", None)
     if worker == "analysis":
         host_for = getattr(hub, "host_for", None)

@@ -1,8 +1,10 @@
 # Research initiation and collaboration
 
-Implementation milestone, 2026-11-01. Work remains on the research integration
-branch above dev; no release or automatic merge. A passing unit test is not a
-completed user journey or scientific qualification.
+Project overview offers three ways to work. Ask or talk opens the live Assistant.
+Background research prepares a request to that Assistant and keeps the brief in
+this window until the matching researcher appears. Plan a Study saves a question,
+evidence and a budget. A separate plan review and explicit start follow. The
+[interaction audit](live-research-audit.md) maps these paths to tests and owners.
 
 Project owns retained material and history; Study owns the question, plan and
 assignments; WorkflowService owns scientific runs and attempts. A research plan
@@ -39,4 +41,13 @@ Current capability-proposal slice retains exact package references and exposes o
 
 Scientific admission first reserves the assignment in the same revision boundary as completion. A pending admission blocks completion; a lost host keeps it for explicit reconciliation rather than replay. Linked reused operations remain dependencies of every requesting assignment without rewriting execution authorship. Explicit repeats carry an identity and scientific reason, count against the experiment allowance, and remain idempotent on request retry.
 
-Both initiation entrances use the same services. Main → Start research saves a Study draft, then a plan; Copy instructions for my agent carries the existing Project locator without launching a harness. An external agent follows the installed Hooke skill: create (or reuse) Project → import/organize exact inputs → create Study → plan/review → propose/claim → frozen workflow → report. Project authority remains explicit. Planned/claimed collaboration tasks are not counted as scientific experiments in Main. The 2025 exercise is retained Project content, never a dedicated screen or API.
+Both initiation entrances use the same services. Project overview → Plan a Study saves a Study draft, then a plan. Copy instructions for my agent carries the existing Project locator without launching a harness. An external agent follows the installed Hooke skill: create (or reuse) Project → import/organize exact inputs → create Study → plan/review → propose/claim → frozen workflow → report. Project authority remains explicit. Planned/claimed collaboration tasks are not counted as scientific experiments in Main. The 2025 exercise is retained Project content, never a dedicated screen or API.
+
+## Reopening work
+
+Reloading the Studio restores a local draft and its request identity. The Study
+ledger owns execution status. A lost response keeps its reservation until the
+outcome is established. Restarting the service marks a running attempt interrupted.
+For an eligible researcher, Resume shows the current limit and starts one new
+attempt against the same saved evidence. Keep stopped ends the offer. Neither
+action releases a charge whose outcome is unknown.

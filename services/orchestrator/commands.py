@@ -2876,10 +2876,11 @@ async def _bridge(app, method: str, path: str) -> dict:
     """The camera bridge's /feed (the server plays a session's source there; the studio's test footage it switches
     itself). ToolError in words when the bridge can't be reached or refuses."""
     import httpx
+    from .frames import bridge_client
 
     url = f"{app.hub.source.bridge_url.rstrip('/')}{path}"
     try:
-        async with httpx.AsyncClient(timeout=FEED_TIMEOUT_S) as client:
+        async with bridge_client(app.hub.source.bridge_url, timeout=FEED_TIMEOUT_S) as client:
             response = await (client.post(url) if method == "POST" else client.get(url))
         body = response.json()
     except (httpx.HTTPError, ValueError) as exc:
@@ -3860,7 +3861,11 @@ async def tool(app, client, msg) -> dict:
                                            deliverable=str(msg.get("deliverable") or "research"),
                                            object_id=msg.get("object"), fake=dict(msg["fake"]), origin={"channel": "chat"})
         return {"ok": True, "rid": session.rid, "name": session.name}
-    return await run_tool(app, str(msg.get("name")), msg.get("args") or {})
+    name, args = str(msg.get("name")), msg.get("args") or {}
+    # A centered zoom belongs to the requesting Studio and requires its paint receipt.
+    if name == 'zoom' and isinstance(args, dict) and args.get('center') is True:
+        return await run_tool(app, name, args, client=client)
+    return await run_tool(app, name, args)
 
 
 @command("onboarding")

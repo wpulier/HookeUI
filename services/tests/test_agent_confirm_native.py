@@ -25,6 +25,14 @@ def test_an_answer_signed_by_the_apps_code_is_accepted_only_for_what_it_signed(t
                                      text=True, timeout=30).stdout)
     environ = {"HOOKE_CONFIRM_KEY": made["publicKey"]}
     assert native.check(pending, code, "connect", made["signature"], studio_ok=False, environ=environ) == "native"
+    # An identical request in a new app process has a fresh key. Approval must not survive a restart.
+    later = json.loads(subprocess.run([str(program), pending, code, "connect"], check=True, capture_output=True,
+                                      text=True, timeout=30).stdout)
+    assert later["publicKey"] != made["publicKey"]
+    with pytest.raises(Refused) as stale:
+        native.check(pending, code, "connect", made["signature"], studio_ok=True,
+                     environ={"HOOKE_CONFIRM_KEY": later["publicKey"]})
+    assert stale.value.code == "bad-confirm"
     for other in ((pending, code, "decline"), (pending, "AAA-AAA", "connect"), ("pc_" + "b" * 24, code, "connect")):
         with pytest.raises(Refused) as refused:
             native.check(*other, made["signature"], studio_ok=True, environ=environ)

@@ -44,7 +44,8 @@ import { openMaterialCapability } from './workflow-capabilities';
 import type { Reference } from './study-conversation';
 import { studyConversation } from './study-conversation';
 import { renderStudy, studyAllowanceTitle, studyAllowanceWords } from './study-view';
-import { ADOPT_WAIT_MS, adoptedResearcher, beginStart, draftLine, notStartedWords, settleStart, type DraftStart } from './researcher-draft';
+import { ResearcherRequest } from './researcher-request';
+import './interaction-flow.css';
 import { mountScientificStaging } from './research-scientific';
 import { mountScientificAdmission } from './research-scientific-admission';
 import { workspaceProfile } from './workspace-startup';
@@ -395,6 +396,8 @@ rightPanel.append(resize, rightHeader, notebook);
 // The composer's +: the workspace's own ways to put a specimen on the Stage (Data's inputs; a picture or video from this
 // Mac, as the Specimen menu and Inputs offer it).
 bridge.setComposerAttach(() => [
+  { label: 'Background research', title: 'Review a question before sending it', act: () => openDraftResearcher() },
+  { label: 'Plan a Study', title: 'Save a question and set a budget', act: () => newStudy() },
   { label: 'Choose from Data…', title: 'Open an input of this Project on the Stage', act: () => { surfaces.dismiss(); bridge.navigate('#'); dataMode = 'outputs'; setDataOpen(true); } },
   { label: 'Open a picture or video…', title: 'From this Mac; it joins this Project', act: () => pickInputFiles(workspaceViews.tabOwner()) },
 ]);
@@ -482,6 +485,8 @@ let projectActivity:Record<string,ActivitySnapshot>={};
 const overviewPage=el('section');overviewPage.id='project-overview-page';overviewPage.setAttribute('aria-label','Project overview');
 const starterDashboard = new ResearchStarterDashboard(overviewPage,()=>pickInputFiles(workspaceViews.tabOwner(),true));
 const projectResearchHome = new ProjectResearchHome(overviewPage, {
+  askNow: () => { setInspector(true);find('question').focus({preventScroll:true}); },
+  background: () => openDraftResearcher(),
   startResearch: () => newStudy(),
   camera: () => {closeResearchStage();showSection('inputs');setDrawer(true);},
   openResearcher: id => openResearcher(id),
@@ -492,7 +497,7 @@ const projectResearchHome = new ProjectResearchHome(overviewPage, {
   openPage: page => { const session=snapshot.session; rememberProjectDestination(null);
     void workspaceViews.openReaderPage({title:page.title||page.name||"The Project's page",resource:{id:page.id,day:session,version:page.revision}}).catch(actionError); },
   // Your own next step: the words wait in the Assistant's composer for the person to send.
-  draft: text => { composer.set(text); find('question').dispatchEvent(new Event('input',{bubbles:true})); setInspector(true); },
+  draft: text => { const previous=(find('question') as HTMLTextAreaElement).value;composer.set(previous.trim()?previous+'\n'+text:text); find('question').dispatchEvent(new Event('input',{bubbles:true})); setInspector(true); },
   saveAbout: about => changeFront('about',{about}),
   setPage: page => changeFront('page',{page:page?{id:page.id,revision:page.revision}:null}),
   setVisual: visual => changeFront('visual',{visual:visual?{id:visual.id,revision:visual.revision}:null}),
@@ -556,8 +561,8 @@ function studyRows():StudyRow[]{
 }
 // "+ New" is the Researchers header's one action: a researcher (the Assistant's starter, in a Tab) or a Study.
 const researchNew=button('New',()=>popMenu(researchNew,[
-  {label:'New researcher',title:'A researcher Tab, ready for you to say what it should work on. Closing it never stops it.',act:()=>openDraftResearcher()},
-  ...(studiesAvailable?[{label:'New study…',title:'Your question, the inputs you choose and an allowance. You review each experiment before it counts.',act:()=>newStudy()}]:[]),
+  {label:'Background research',title:'A researcher Tab, ready for you to say what it should work on. Closing it never stops it.',act:()=>openDraftResearcher()},
+  ...(studiesAvailable?[{label:'Plan a Study',title:'Your question, the inputs you choose and an allowance. You review each experiment before it counts.',act:()=>newStudy()}]:[]),
 ],'New researcher or study'),'mm-dhead-button study-research-new');
 researchNew.prepend(tabMark('plus','mm-dhead-icon'));researchNew.setAttribute('aria-label','New researcher or study');researchNew.setAttribute('aria-haspopup','menu');researchNew.setAttribute('aria-expanded','false');
 // Every researcher of this Project is one row of the list at any count (researchers-board.ts): grouped Needs you,
@@ -609,79 +614,29 @@ function renderBoard():void{
   const all=bridge.researchers();
   board.update(todaysResearch(all,snapshot.session),{elsewhere:workingElsewhere(all,snapshot.session),studies:studiesAvailable?studyRows():null,studiesNote});
 }
-// New researcher (Will, 2026-10-23): "+" › New researcher opens a researcher Tab with an empty workspace, ready to start.
-// Start sends the person's words to the Assistant as their request: the authorized way a researcher starts (the server
-// starts one only on the user's own words in the conversation), and it shows in the conversation too. When the new
-// researcher appears it takes over this Tab. Asking the Assistant directly remains the other way.
 const DRAFT_RESEARCHER='draft:new-researcher';
-let draftStart:DraftStart|null=null,draftWait=0;
-const draftTab=()=>({id:DRAFT_RESEARCHER,name:'New researcher',line:draftLine(draftStart),kind:'',closable:!draftStart,closeTitle:draftStart?'Starting through the Assistant; this Tab closes once that settles.':'Close this Tab. Nothing was started.'});
-const draftPage=el('article','study-view researcher-draft');
-const draftBrief=el('textarea');draftBrief.rows=4;draftBrief.setAttribute('aria-label','What should it work on?');
-draftBrief.placeholder='For example: measure how fast the cells in this recording swim, and compare the first and second halves.';
-const draftStatus=el('p','study-view-notice');draftStatus.setAttribute('role','status');
-const draftGo=button('Start',()=>startDraftResearcher(),'study-primary');draftGo.disabled=true;
-const draftUses=el('p','draft-uses');
-/** What it can use, named: this Project's inputs (the first few by name) and the models set up here. */
-function renderDraftUses():void{const names=[...new Set([...snapshot.sources.map(asset=>asset.title),...(resourceSession===snapshot.session?projectInputs(entries).map(entry=>entry.title):[])])];const list=names.length?`Can use ${names.slice(0,3).join(', ')}${names.length>3?` and ${names.length-3} more`:''}, and the models set up in Models.`:'Can use this Project’s inputs (none yet) and the models set up in Models.';draftUses.textContent=`${list} Starts through the Assistant, so it shows in the conversation too.`;}
-draftBrief.addEventListener('input',()=>{if(!draftStart)draftGo.disabled=!draftBrief.value.trim();});
-// One column, one box, one button (Will, 2026-10-23: "cleaner"): the words are the page. What it may use and how it
-// starts are one quiet line; a Study is one quiet sentence under it.
-function buildDraftPage():void{
-  const page=el('div','draft-page'),head=el('header','draft-head');
-  head.append(el('h1','','New researcher'),el('p','','Works on something for you in this Project while you keep working. Closing its Tab never stops it.'));
-  const composer=el('section','draft-composer');composer.setAttribute('aria-label','What should it work on?');
-  draftBrief.rows=5;draftBrief.placeholder='What should it work on?\nFor example: measure how fast the cells in this recording swim and compare the first and second halves; or make an interactive lesson about what is on the Stage.';
-  const foot=el('footer','draft-foot');
-  foot.append(draftUses,draftGo);
-  composer.append(draftBrief,foot,draftStatus);
-  const also=el('p','draft-else');also.append('Prefer a question with experiments you review one by one? ',button('New study…',()=>newStudy(),'draft-link'));
-  page.append(head,composer,also);draftPage.replaceChildren(page);
-}
-buildDraftPage();
-function openDraftResearcher():void{
-  surfaces.dismiss();if(drawerOpen&&section==='research')setDrawer(false);
-  if(!draftStart){draftBrief.disabled=false;draftGo.disabled=!draftBrief.value.trim();}
-  renderDraftUses();openResearchStage(draftPage);researchTabs.setVirtual(draftTab());draftBrief.focus({preventScroll:true});
-}
-function startDraftResearcher():void{
-  const words=draftBrief.value.trim();
-  if(!words){delete draftStatus.dataset.tone;draftStatus.textContent=notStartedWords.empty;draftBrief.focus();return;}
-  const question=find('question') as HTMLTextAreaElement,form=question.closest('form') as HTMLFormElement|null;
-  if(!form){draftNotStarted(notStartedWords.unavailable);return;}
-  const before=question.value,request=`Start a researcher to ${words.replace(/^start a researcher to\s*/i,'')}`;
-  let sent:string|null=null;const heard=(event:Event)=>{const detail=(event as CustomEvent<{requestId:string;text:string}>).detail;if(detail?.text===request)sent=detail.requestId;};
-  // Through the composer (composer.set), so Send and the field's height follow the words it holds.
-  document.addEventListener('hooke-ask-sent',heard);composer.set(request);form.requestSubmit();document.removeEventListener('hooke-ask-sent',heard);
-  if(question.value===request){composer.set(before);draftNotStarted(notStartedWords.notReady);return;}
-  draftStart=beginStart(snapshot.session,bridge.researchers().map(row=>row.rid),sent);
-  draftBrief.disabled=true;draftGo.disabled=true;
-  delete draftStatus.dataset.tone;draftStatus.textContent='Sent to the Assistant. This Tab becomes the researcher when it starts.';
-  researchTabs.setVirtual(draftTab(),shownResearch===draftPage);setInspector(true);
-}
-/** Nothing started: the words stay, editable, with what happened. */
-function draftNotStarted(words:string):void{
-  clearTimeout(draftWait);draftStart=null;draftBrief.disabled=false;draftGo.disabled=!draftBrief.value.trim();
-  draftStatus.dataset.tone='problem';draftStatus.replaceChildren(el('strong','','Not started'),el('span','',words));researchTabs.setVirtual(draftTab(),shownResearch===draftPage);
-}
-// The Assistant's answer to the request decides what this Tab says: a failure is said at once; an accepted request
-// waits for the researcher, and says so plainly if none has started after a while (its reply explains why).
-document.addEventListener('hooke-ask-settled',event=>{
-  const settled=settleStart(draftStart,(event as CustomEvent<{requestId:string;ok:boolean;error:string|null}>).detail);
-  if(settled.kind==='ignored')return;
-  if(settled.kind==='failed'){draftNotStarted(notStartedWords.refused(settled.reason));return;}
-  if(settled.kind==='declined'){draftNotStarted(notStartedWords.declined(settled.words));return;}
-  draftStart=settled.start;draftStatus.textContent='The Assistant took your request. This Tab becomes the researcher when it starts.';
-  researchTabs.setVirtual(draftTab(),shownResearch===draftPage);
-  clearTimeout(draftWait);draftWait=window.setTimeout(()=>{if(draftStart)draftNotStarted(notStartedWords.noResearcher);},ADOPT_WAIT_MS);
+const researcherDraft=new ResearcherRequest({
+  session:()=>snapshot.session,
+  blocked:()=>snapshot.session===exampleProject()?'The Assistant is off in this example Project.':bridge.askBlocked(),
+  request:brief=>bridge.requestResearch(brief),
+  researchers:()=>bridge.researchers(),
+  inputNames:()=>[...snapshot.sources.map(asset=>asset.title),
+    ...(resourceSession===snapshot.session?projectInputs(entries).map(entry=>entry.title):[])],
+  showTab:()=>researchTabs.setVirtual({id:DRAFT_RESEARCHER,...researcherDraft.tab()},shownResearch===draftPage&&!researchStage.hidden),
+  adopt:row=>{
+    const reading=shownResearch===draftPage&&!researchStage.hidden;
+    researchTabs.adopt(DRAFT_RESEARCHER,row.rid);
+    if(reading)bridge.navigate(`#research/${encodeURIComponent(row.rid)}?day=${encodeURIComponent(row.day||snapshot.session)}`);
+  },
+  plan:brief=>newStudy(undefined,undefined,brief),
+  models:()=>bridge.navigate('#models'),reply:()=>setInspector(true),list:()=>openResearchers(),
 });
-/** The researcher started from this Tab's words takes it over: the Tab opens that researcher. */
-function adoptStartedResearcher():void{
-  const started=adoptedResearcher(draftStart,bridge.researchers(),snapshot.session);
-  if(!started)return;
-  clearTimeout(draftWait);draftStart=null;draftBrief.value='';draftStatus.textContent='';delete draftStatus.dataset.tone;draftBrief.disabled=false;draftGo.disabled=true;
-  // The draft's pill becomes the researcher's in place; the Stage shows the researcher where the draft was.
-  researchTabs.adopt(DRAFT_RESEARCHER,started.rid);bridge.navigate(`#research/${encodeURIComponent(started.rid)}?day=${encodeURIComponent(started.day||snapshot.session)}`);
+const draftPage=researcherDraft.page;
+function openDraftResearcher(seed=''):boolean{
+  if(!canLeaveStudy(()=>openDraftResearcher(seed)))return false;
+  surfaces.dismiss();if(drawerOpen)setDrawer(false);
+  assistantLayer.reset();openResearchStage(draftPage);
+  return researcherDraft.open(seed);
 }
 function openResearchers(){bridge.refreshResearch();openResearchersDrawer(!!researchStage.hidden,hash=>bridge.navigate(hash),()=>{showSection('research');setDrawer(true);});}
 
@@ -929,8 +884,8 @@ const workspaceViews:WorkspaceViews = new WorkspaceViews({
  describeInput:source=>{const asset=snapshot.sources.find(item=>item.id===source);return asset?asset.kind==='recording'?'recording':'picture':null;},
  // A picture's own file stands in for a missing thumbnail (as Inputs does); a recording has only its thumbnail.
  inputThumb:source=>{const asset=snapshot.sources.find(item=>item.id===source);return asset?asset.thumb||(asset.kind==='recording'?null:`/api/library/${encodeURIComponent(asset.id)}/file`):null;},
- addChoices:()=>[{label:'New researcher',title:'A researcher Tab, ready for you to say what it should work on',act:()=>openDraftResearcher()},
-  {label:'New study…',title:'A question with experiments you review before they count',act:()=>newStudy()}],
+ addChoices:()=>[{label:'Background research',title:'A researcher Tab, ready for you to say what it should work on',act:()=>openDraftResearcher()},
+  {label:'Plan a Study',title:'A question with experiments you review before they count',act:()=>newStudy()}],
  // While a researcher's study holds the Stage, ⌘W goes back from it (never closing the hidden work Tab); any other Tab
  // command goes back first, then acts on the Tabs you can see.
  intercept:name=>{if(!researchStage.hidden&&!canLeaveStudy(()=>workspaceViews.command(name as Parameters<WorkspaceViews['command']>[0])))return true;clearStudyDraftMarkers();if(researchTabs.command(name))return true;if(researchStage.hidden)return false;closeResearchStage();return name==='close';},
@@ -1005,7 +960,7 @@ function renderResearchStudy():void{
   const rid=location.hash.startsWith('#research/')?decodeURIComponent(location.hash.slice(10).split('?')[0]):'';
   // The open Study is the row's selected Tab; a researcher's own pill is its Tab already.
   if(openStudyNow)researchTabs.setVirtual({id:`study:${openStudyNow.id}`,name:studyName(openStudyNow),line:studyNeeds(openStudyNow)?'Needs you':studyState(openStudyNow)});
-  else if(shownResearch===draftPage)researchTabs.setVirtual(draftTab());else researchTabs.virtualLeft();
+  else if(shownResearch===draftPage)researchTabs.setVirtual({id:DRAFT_RESEARCHER,...researcherDraft.tab()});else researchTabs.virtualLeft();
   const row=openStudyNow?null:bridge.researchers().find(s=>s.rid===rid);
   // Work that finishes while its page is in front is being read: its pill does not linger green.
   if(row&&isReady(row)&&!isWorking(row))bridge.researchOpened(row.rid);
@@ -1024,7 +979,7 @@ function renderResearchStudy():void{
   const key=JSON.stringify([summary,researchSince!==null]);if(key===researchStudyKey){tickResearchClock();return;}researchStudyKey=key;
   researchStudy.replaceChildren();
   // Its Tab's mark says what kind of page it is (and its lit cell); the bar says what it works on and how it stands.
-  if(!summary&&shownResearch===draftPage){researchStudy.append(el('strong','study-research-objective','New researcher'));tickResearchClock();return;}
+  if(!summary&&shownResearch===draftPage){researchStudy.append(el('strong','study-research-objective','Background research'));tickResearchClock();return;}
   if(!summary&&shownResearch===currentStudyPage){researchStudy.append(el('strong','study-research-objective','Study'));tickResearchClock();return;}
   if(!summary){researchStudy.append(el('span','study-research-stage-note','Closing this never stops the researcher.'));tickResearchClock();return;}
   const objective=el('strong','study-research-objective',summary.title);objective.title=summary.title;
@@ -1041,6 +996,7 @@ let shownResearch:HTMLElement|null=null;
 function openResearchStage(node:HTMLElement):void{
   if(node!==overviewPage)projectResearchHome.leave();
   if(node!==currentStudyPage){if(!canLeaveStudy(()=>openResearchStage(node)))return;++studyOpening;retireStudyStaging?.();retireStudyStaging=null;currentStudyPage=null;openStudyNow=null;clearInterval(studyTimer);}
+  if(node!==shownResearch)assistantLayer.reset();
   if(drawerOpen&&section==='research')setDrawer(false);
   for(const child of [...researchHolder.children] as HTMLElement[])if(child!==node&&child!==draftPage&&!child.id)child.remove();
   if(node.parentElement!==researchHolder)researchHolder.append(node);
@@ -1197,38 +1153,46 @@ async function openStudy(id:string,material?:{reference:Reference;title:string})
   },4000);
 }
 /** New Study saves a draft. Provider execution requires the separate Start action. */
-function newStudy(initial?:{reference:Reference;title:string},created?:(study:Effort)=>void):void{
+function newStudy(initial?:{reference:Reference;title:string},created?:(study:Effort)=>void,seed=''):void{
   const owner=workspaceViews.tabOwner(),session=owner.session;if(!session)return;
   const dialog=el('dialog','workspace-recovery-dialog study-new-study'),form=el('form');form.method='dialog';
   const current=()=>inputOwnerCurrent(owner)&&!switching&&dialog.isConnected;
   const request=crypto.randomUUID();let pending=false,captured:Parameters<typeof createStudy>[0]|null=null;
-  const title=el('input');title.required=true;title.placeholder='Name this study';
+  const title=el('input');title.maxLength=100;
   const objective=el('textarea');objective.rows=3;objective.className='study-question-input';objective.required=true;objective.placeholder='For example: which segmentation model transfers best to the withheld cell lines?';
   const criteria=el('textarea');criteria.rows=2;criteria.className='study-criteria-input';criteria.required=true;criteria.placeholder='For example: mean IoU against the hand-corrected masks, by line';
-  const budget=el('input');budget.type='number';budget.min='0';budget.step='0.10';budget.value='0.00';budget.required=true;
+  const budget=el('input');budget.type='number';budget.min='0';budget.step='0.01';budget.value='0.00';budget.required=true;
   const field=(label:string,control:HTMLElement)=>{const checkbox=control.tagName==='INPUT'&&(control as HTMLInputElement).type==='checkbox';const row=el('label',checkbox?'study-new-study-field study-choice':'study-new-study-field');if(checkbox)row.append(control,el('span','',label));else row.append(el('span','',label),control);return row;};
   const status=el('p','study-note');status.setAttribute('role','status');
   const choices=el('fieldset','study-pick-field');choices.append(el('legend','visually-hidden','What it may use'),el('p','study-note','Loading this Project’s saved inputs…'));
   const draftKey=`hooke:research-draft:${session}`;
   let inputsReady=false;let draftInputs:{id:string;revision:number;digest:string}[]=[];
   try{const kept=JSON.parse(localStorage.getItem(draftKey)||'null');if(kept){title.value=kept.title||'';objective.value=kept.objective||'';criteria.value=kept.criteria||'';budget.value=kept.budget||'0.00';draftInputs=Array.isArray(kept.inputs)?kept.inputs:[];}}catch{/* Storage may be disabled; the visible form remains usable. */}
+  const priorQuestion=objective.value.trim();
+  if(seed&&!priorQuestion)objective.value=seed;
   const selected=new Map<HTMLInputElement,StudyInput>();
   form.addEventListener('input',()=>{try{localStorage.setItem(draftKey,JSON.stringify({title:title.value,objective:objective.value,criteria:criteria.value,budget:budget.value,inputs:inputsReady?[...selected].filter(([check])=>check.checked).map(([,input])=>({id:input.id,revision:input.revision,digest:input.digest})):draftInputs}));}catch{status.textContent='Draft stays in this window; browser storage is unavailable.';}});
-  const save=button('Continue to research plan',()=>{},'study-primary');save.type='submit';save.disabled=true;
+  const save=button('Save Study',()=>{},'study-primary');save.type='submit';save.disabled=true;
   const cancel=button('Cancel',()=>{if(!pending)dialog.close();},'study-quiet');
   const body=el('div','study-new-study-body'),footer=el('footer','study-new-study-footer');
   // The question first, then how it will be judged; the short name third, since people name a question after writing it.
-  title.placeholder='A few words';
+  title.placeholder='Use the question';
   const dollar=el('span','study-dollar');dollar.append('$',budget);
   const allowance=el('label','study-new-study-field study-allowance');const allowanceWords=el('span','study-allowance-words');
-  allowanceWords.append(el('span','','Most it may spend'));allowance.title='The most all its experiments may spend together';allowance.append(allowanceWords,dollar);
+  allowanceWords.append(el('span','','Budget limit'));allowance.title='The most all its experiments may spend together';allowance.append(allowanceWords,dollar);
   // A header that says what a study is, then three groups: the question, what it may use, and what it may spend.
-  const head=el('header','study-new-study-head');head.append(el('h2','','Start research'),el('p','','First, describe your question and select its material. Next, review the approach and choose who will do the work. This investigation is saved as a Study in your Project.'));
+  const head=el('header','study-new-study-head'),heading=el('h2','','Plan a Study');
+  heading.id='study-plan-heading';dialog.setAttribute('aria-labelledby',heading.id);
+  head.append(heading,el('p','','Save your question, evidence and budget. Decide who runs the work after you review the plan.'));
+  if(seed&&priorQuestion&&priorQuestion!==seed){
+    const swap=button('Use the background research question',()=>{objective.value=seed;objective.dispatchEvent(new Event('input',{bubbles:true}));swap.remove();});
+    head.append(swap);
+  }
   const group=(name:string,...nodes:HTMLElement[])=>{const box=el('section','study-new-study-group');if(name)box.append(el('h3','',name));box.append(...nodes);return box;};
-  const pair=el('div','study-new-study-pair');pair.append(field('Short name',title),allowance);
+  const pair=el('div','study-new-study-pair');pair.append(field('Short name (optional)',title),allowance);
   body.append(head,group('',field('What do you want to find out?',objective),field('How will you judge the result?',criteria),pair),
     group('What it may use',choices),status);
-  footer.append(el('p','study-note study-new-study-starts','Next: review the research plan. Saving this draft does not start an agent or an experiment.'),cancel,save);form.append(body,footer);
+  footer.append(el('p','study-note study-new-study-starts','Saving starts no work and spends nothing.'),cancel,save);form.append(body,footer);
   const load=()=>{void studyInputs(session).then(inputs=>{
     if(!current())return;choices.replaceChildren(el('legend','visually-hidden','What it may use'));selected.clear();const pick=el('ul','study-pick');
     if(initial&&!inputs.some(i=>i.id===initial.reference.id&&i.revision===initial.reference.revision&&i.digest===initial.reference.digest))inputs=[{...initial.reference,title:initial.title,kind:'retained material',localInputEligible:true,managedFileEligible:false},...inputs.filter(i=>i.id!==initial.reference.id)];
@@ -1245,7 +1209,7 @@ function newStudy(initial?:{reference:Reference;title:string},created?:(study:Ef
   }).catch(error=>{if(current()){status.textContent=error instanceof Error?error.message:String(error);choices.replaceChildren(button('Retry inputs',load));}});};
   form.addEventListener('submit',event=>{event.preventDefault();
     if(pending)return;if(!current()){status.textContent='The Project changed; open New study again from it.';return;}
-    captured??={session,request,title:title.value.trim(),objective:objective.value.trim(),criteria:criteria.value.trim(),budgetUsd:Number(budget.value),inputs:inputsReady?[...selected].filter(([check])=>check.checked).map(([,input])=>({id:input.id,revision:input.revision,digest:input.digest})):draftInputs};
+    captured??={session,request,title:title.value.trim()||objective.value.trim().slice(0,100),objective:objective.value.trim(),criteria:criteria.value.trim(),budgetUsd:Number(budget.value),inputs:inputsReady?[...selected].filter(([check])=>check.checked).map(([,input])=>({id:input.id,revision:input.revision,digest:input.digest})):draftInputs};
     pending=true;save.disabled=cancel.disabled=true;[title,objective,criteria,budget,...selected.keys()].forEach(control=>control.disabled=true);status.textContent='Saving the study draft…';
     void createStudy(captured).then(study=>{try{localStorage.removeItem(draftKey);}catch{/* Saved Study is authoritative. */}if(!current())return;dialog.close();void refreshStudies();if(created)created(study);else void openStudy(study.id);}).catch(error=>{if(current()){save.disabled=false;if(error instanceof StudyRefused){captured=null;[title,objective,criteria,budget].forEach(control=>control.disabled=false);selected.forEach((input,check)=>check.disabled=!(input.localInputEligible||input.managedFileEligible||input.scientificInputEligible));}status.textContent=error instanceof StudyRefused?`${error.message}${error.next?` (${error.next})`:''}`:String(error);}}).finally(()=>{pending=false;cancel.disabled=false;});
   });
@@ -1284,6 +1248,12 @@ function closeResearchStage(navigate=true):void{
   if(navigate&&location.hash.startsWith('#research/'))bridge.navigate('#');
   renderContext();
 }
+// An action can finish while Overview covers the stage. Leave editors and background tabs undisturbed.
+window.addEventListener('hooke-stage-result', () => {
+  if (document.hidden || researchStage.hidden || shownResearch !== overviewPage) return;
+  rememberProjectDestination(null);
+  closeResearchStage();
+});
 // Choosing a work Tab, or leaving the researcher's address, goes back to the work Tab.
 document.querySelector('.workspace-view-tabs')?.addEventListener('click',event=>{const tab=(event.target as Element).closest<HTMLElement>('[data-workspace-view-tab]');if(tab){if(!canLeaveStudy(()=>{closeResearchStage();tab.click();})){event.preventDefault();event.stopImmediatePropagation();return;}clearStudyDraftMarkers();rememberProjectDestination(null);closeResearchStage();}},true);
 // (A study is not an address: it closes by its back, a work Tab or a Project switch, not by a page opening over it.)
@@ -2561,6 +2531,11 @@ function renderAgentScope(using: { name: string; thumb?: string; none: boolean }
   const key = JSON.stringify([using, output, local, scientific]); if (key === agentScopeKey) return; agentScopeKey = key;
   document.body.dataset.assistantLocal = String(local);
   assistantOff.hidden = !local;
+  const prompt=find('starters');
+  for(const button of prompt.querySelectorAll<HTMLElement>('[data-ask]'))button.hidden=using.none&&!scientific;
+  prompt.querySelector('p')!.textContent=using.none&&!scientific
+    ? 'Ask a question here, or add a specimen to discuss what you see.'
+    : 'Ask about your specimen here or connect voice to talk.';
   if (scientific) {
     // A saved scientific attachment for typed Ask: its chip, what goes with it, and Remove.
     const chip = el('span', 'mm-composer-chip mm-composer-chip-doc'); chip.append(el('span', 'mm-composer-chip-name', scientific.title));
@@ -2582,7 +2557,9 @@ function renderAgentScope(using: { name: string; thumb?: string; none: boolean }
   const thumb = el('span', 'mm-composer-thumb');
   if (using.thumb) { const picture = el('img'); picture.src = using.thumb; picture.alt = ''; thumb.append(picture); }
   attach.append(thumb, el('span', 'mm-composer-chip-name', using.none ? 'Add a specimen' : specimenName(using.name) || using.name));
-  composer.setChips(attach, el('span', 'mm-composer-where', using.none ? 'The Assistant answers about what is on the Stage' : `answers go to ${output}`));
+  const destination=el('span', 'mm-composer-where', using.none ? 'No specimen yet' : `Replies in ${output}`);
+  destination.title=destination.textContent??'';
+  composer.setChips(attach, destination);
 }
 window.addEventListener('example-project', () => renderContext());
 /** The rail's badges, from state already here: this Project's results once read, this workspace's run, researchers
@@ -2731,8 +2708,9 @@ bridge.subscribe(next => {
   renderRailBadges();
   renderResearchStudy();
   researchTabs.update(next.session,bridge.researchers(),!researchStage.hidden&&location.hash.startsWith('#research/')?decodeURIComponent(location.hash.slice(10).split('?')[0]):'');renderBoard();
-  adoptStartedResearcher();
-  if(next.session!==previous.session){launcherAssistant.refreshRecovery();draftStart=null;closeResearchStage();workspaceViews.pause();studyArtifacts().clearDocuments();} // a researcher's study belongs to its Project
+  if(next.session!==previous.session){launcherAssistant.refreshRecovery();researcherDraft.leaveProject();closeResearchStage();workspaceViews.pause();studyArtifacts().clearDocuments();} // a researcher's study belongs to its Project
+  // Leave the previous Project's draft before a late result can decide whether to navigate.
+  researcherDraft.observe();
   if(!initialized && next.ready && next.session){
     initialized=true;
     const resume=Boolean(tabs?.active);
@@ -2782,7 +2760,11 @@ let saving=false;setInterval(()=>{if(!saving&&!switching&&initialized&&snapshot.
 window.addEventListener('workspace-study-research-detail',event=>openResearchStage((event as CustomEvent<HTMLElement>).detail));
 // A researcher's Tab asks for what lives elsewhere (research.ts): Ask a new researcher opens a New researcher Tab; a step
 // that went wrong opens Activity beside it. What it made and read opens in its own reader (research-workspace.ts).
-window.addEventListener('hooke-research-new',()=>openDraftResearcher());
+window.addEventListener('hooke-research-new',event=>{
+  const seed=(event as CustomEvent<unknown>).detail;
+  if(!openDraftResearcher(typeof seed==='string'?seed:''))event.preventDefault();
+});
+window.addEventListener('hooke-study-new',()=>newStudy());
 window.addEventListener('hooke-research-activity',()=>showActivity(true));
 applyLayout(); showSection(section); renderContext(); void refreshResults(); window.dispatchEvent(new Event('hashchange'));
 

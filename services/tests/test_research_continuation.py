@@ -308,13 +308,16 @@ def test_a_proposal_is_started_on_the_users_yes(tmp_path, monkeypatch):
         pid = refused.value.next.split("confirms '")[1].split("'")[0]
         with pytest.raises(ToolFailed):  # a yes that was never said starts nothing
             await start(ToolContext("chat", 2, None, "what about the pore?"), {"brief": "-", "confirms": pid, "asked_with": "yes"})
-        said = await start(ToolContext("chat", 3, None, "yes please"), {"brief": "-", "confirms": pid, "asked_with": "yes"})
+        said = await start(ToolContext("chat", 3, None, "yes please"),
+                           {"brief": "-", "confirms": pid, "asked_with": "yes", "build_on": ["unrelated"],
+                            "inputs": ["unrelated"], "object": "new-target", "effort": "deep"})
         session = next(iter(manager.sessions.values()))
         manager.stop()
         return said, session
 
     said, session = asyncio.run(go())
     assert session.deliverable == "lesson" and session.brief == "explain stomata as a lesson" and "lesson" in said
+    assert session.effort == "standard" and session.object_id is None and not session.dependencies
 
 
 def test_a_late_yes_carries_research_on_and_a_lesson_still_needs_their_words(tmp_path):
@@ -459,3 +462,163 @@ def test_told_pacing_gives_the_facts_and_lets_the_model_decide(tmp_path, monkeyp
     steps = [e for e in events if e.get("event") == "step"]
     assert not any(e.get("kind") == "stall" for e in steps), steps  # never made to write up
     assert len(sent) == 5 and events[-1]["status"] == "done", (events[-1], [e.get("text") for e in steps])
+
+
+def test_stale_or_missing_transcript_does_not_authorize_spending():
+    import time
+    from orchestrator.brain.toolbox.research import recent_request
+    from types import SimpleNamespace
+    voice = SimpleNamespace(channel="voice", question="do deep research")
+    for heard in ([], [(0, "do deep research")]):
+        conversation = SimpleNamespace(heard=heard, turns=[
+            SimpleNamespace(role="user", channel="voice", at=time.time(), text=voice.question)])
+        services = SimpleNamespace(agent=SimpleNamespace(conversation=conversation))
+        assert recent_request(services, voice) == ""
+
+
+def test_another_project_cannot_approve_a_proposal_on_the_same_thread(tmp_path):
+    manager = ResearchManager(FakeHub(), root=tmp_path)
+    manager.session = lambda: "first"
+    pid = manager.propose_start(brief="first only", effort="deep", deliverable="research",
+                                thread="t1", object_id=None, why="ask")
+    manager.session = lambda: "other"
+    with pytest.raises(ResearchRefused):
+        manager.take_proposal(pid, "t1")
+    manager.session = lambda: "first"
+    assert manager.take_proposal(pid, "t1")["brief"] == "first only"
+
+
+@pytest.mark.parametrize("dispatched", [False, True])
+def test_recover_after_restart_keeps_evidence_and_starts_only_once(tmp_path, monkeypatch, dispatched):
+    from types import SimpleNamespace
+    from orchestrator.research import recovery
+    monkeypatch.setattr(recovery, 'engine_key_refusal', lambda _: None)
+
+    async def go():
+        original, _ = manager_with_spy(tmp_path)
+        row = finished(original, sitting=original.today())
+        row.result, row.status = None, 'running' if dispatched else 'queued'
+        row.findings = [{'kind':'note', 'text':'Retained count 37', 'sources':[]}]
+        row.original_snapshot = {'specimen':'original slide', 'frame':'outside.jpg', 'crop':'outside.jpg',
+                                 'object':{'id':'o12'}, 'capabilities':['stale']}
+        images = original.directory(row, write=True) / 'inputs'
+        images.mkdir(exist_ok=True, parents=True)
+        (images / 'frame.jpg').write_bytes(b'saved')
+        first = original._new_attempt(row)
+        if dispatched:
+            first.record.update(status='dispatched', dispatchedAt=1)
+        original._save(row)
+        manager, spy = manager_with_spy(tmp_path)
+        restored = manager.sessions[row.rid]
+        assert restored.status == 'interrupted' and restored.recovery()['unknown'] == dispatched
+        assert not spy.sent and not manager.queue
+        built = SimpleNamespace(research=manager, hub=manager.hub, day=SimpleNamespace(sid=row.sitting, local_only=False))
+        params = dict(rid=row.rid, session=row.sitting, run=first.id, maximum=restored.wire()['cap'], action='resume')
+        with pytest.raises(ResearchRefused):
+            await recovery.recover(built, **{**params, 'maximum': 0})
+        initial, retry = await asyncio.gather(*(recovery.recover(built, **params) for _ in range(2)))
+        assert initial['runId'] == retry['runId'] != first.id
+        assert await until(lambda: spy.sent)
+        assert len(spy.sent) == 1 and 'Retained count 37' in spy.sent[0]['brief']
+        assert spy.sent[0]['snapshot']['specimen'] == 'original slide' and not spy.sent[0]['unlimited_budget']
+        saved = spy.sent[0]['snapshot']
+        assert saved['frame'] == 'inputs/frame.jpg' and 'crop' not in saved and 'object' not in saved
+        assert saved.get('capabilities') != ['stale']
+        assert bool(restored.usage_runs[first.id].get('outcomeUnknown')) == dispatched
+        manager.stop()
+    asyncio.run(go())
+
+
+@pytest.mark.parametrize("cancel", [True, False])
+def test_slow_catalog_cannot_block_admission_or_dispatch_a_cancelled_researcher(tmp_path, monkeypatch, cancel):
+    import threading
+    from orchestrator import kinds
+
+    async def go():
+        manager, spy = manager_with_spy(tmp_path)
+        event_loop = threading.get_ident()
+        scanned, resume = threading.Event(), threading.Event()
+        threads = []
+
+        def available():
+            threads.append(threading.get_ident())
+            scanned.set()
+            if threads[-1] != event_loop:
+                resume.wait(5)
+            return [dict(key="fresh", name="Fresh", input="image.2d.rgb8", runnable=True, says="", params=[])]
+
+        monkeypatch.setattr(kinds, "available", available)
+        try:
+            row = await manager.start("Explain the view", fake={"seconds": 1})
+            assert await until(scanned.is_set)
+            assert threads and event_loop not in threads
+            assert not spy.sent and row._attempt.record["status"] == "queued"
+            assert "capabilities" not in row.original_snapshot
+            if cancel:
+                assert await manager.cancel(row.rid)
+                assert row.status == "cancelled"
+        finally:
+            resume.set()
+        if cancel:
+            await asyncio.sleep(.05)
+            assert not spy.sent and row.rid not in manager._snapshots
+        else:
+            assert await until(lambda: spy.sent)
+            assert spy.sent[0]["snapshot"]["capabilities"][0]["key"] == "fresh"
+        manager.stop()
+    asyncio.run(go())
+
+
+def test_voice_prepares_one_worker_without_starting_or_charging_for_work(tmp_path, monkeypatch):
+    from orchestrator.research import manager as research
+
+    async def go():
+        manager = ResearchManager(FakeHub(), root=tmp_path)
+        started, ready = asyncio.Event(), asyncio.Event()
+        channels = []
+
+        class Channel:
+            alive = False
+
+            def __init__(self, *args):
+                channels.append(self)
+
+            async def start(self):
+                started.set()
+                await ready.wait()
+                self.alive = True
+
+            def stop(self):
+                self.alive = False
+
+        monkeypatch.setattr(research, "ProcessChannel", Channel)
+        monkeypatch.setattr(research, "engine_key_refusal", lambda _: None)
+        monkeypatch.setenv("MICROMIND_RESEARCH_PREWARM", "off")
+        await manager.prepare_voice()
+        assert not channels
+        monkeypatch.delenv("MICROMIND_RESEARCH_PREWARM")
+        warming = asyncio.create_task(manager.prepare_voice())
+        await asyncio.wait_for(started.wait(), 2)
+        actual = asyncio.create_task(manager._ensure_worker())
+        ready.set()
+        await warming
+        assert await actual is channels[0]
+        await manager.prepare_voice()
+        assert len(channels) == 1 and not manager.sessions and not manager.queue
+        manager.stop()
+        assert not channels[0].alive
+    asyncio.run(go())
+
+
+def test_scheduled_launch_cannot_adopt_a_replacement_attempt_before_its_first_await(tmp_path):
+    async def go():
+        manager, spy = manager_with_spy(tmp_path)
+        row = finished(manager)
+        row.status = "starting"
+        retired = manager._new_attempt(row)
+        replacement = manager._new_attempt(row)
+        await manager._launch(row, retired)
+        assert not spy.sent
+        assert row._attempt is replacement and replacement.record["status"] == "queued"
+        manager.stop()
+    asyncio.run(go())

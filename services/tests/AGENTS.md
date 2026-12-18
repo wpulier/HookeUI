@@ -9,6 +9,21 @@ inclusion preflight, not full collection or playback/browser acceptance.
 
 # Checks
 
+`test_machine.py` exercises macOS sampling, child identity and job accounting
+with multi-PID ps forbidden. It also checks CPU normalization, PID reuse and
+partial group readings. Run the model-load and maintenance-during-live simulations
+for the performance panel, real model loading and worker shutdown together.
+
+`test_gpu_client.py` checks the CPU recovery path with a failing Metal probe
+and checks that default device discovery stays untouched.
+
+`test_frames.py` checks that local camera operations never query system proxy
+settings. Its remote control case exercises proxy discovery without sending data.
+
+`test_threads.py` checks that the macOS frame executor sets the OpenCV preference
+on its own worker before analysis and honors the opt-in to driver discovery.
+Use the simulated restart and motion scenarios to verify actual frame delivery.
+
 Catalog notice snapshot regressions reproduce an update-card filesystem read through
 the real display projection. Real synthetic channel histories check changed/missing
 notices, exact manifest/profile separation, and live execution refusal even inside
@@ -393,6 +408,10 @@ The production worker's thread guard is unchanged and native tests do not use
 this fixture. Synthetic catalog suppliers must declare real input ports when
 testing cards, including each active generation's own input contract.
 
+When a matrix row starts research, wait for the stand-in worker to receive the matching attempt's
+spawn request or the attempt to end. Chat admission can return before the worker is ready. The row
+still fails if dispatch never happened or named the wrong model.
+
 The capability matrix (`services/tests/test_capability_matrix.py`, the user's Q13 and Q20) runs every capability of
 `contract/capabilities.json`, by every actor that can ask for it (chat through `Brain.turn`, the voice's hand-off through
 the spoken-request handling, a researcher through its hands' `run`), with every model option of its roles, through the
@@ -424,6 +443,10 @@ recorded words in a real Chromium N times and writes `result.json` and a pass/FA
 voices side by side; `acoustic` replays through the speakers into the microphone. Its scoring and runner are in the
 Python tests with synthetic event logs that pass and fail each line (`test_voice_journeys_standard.py`,
 `test_voice_journeys_run.py`); the paid runs are the coordinator's.
+Keep each journal line ID in the window where it began. For a planned interruption
+the last visible caption before the cut supplies any missing words. Page audio remains
+the independent measure of stopping and resuming. The manual local speaker and
+microphone check in `docs/bench/voice-journeys.md` stays outside the automated gate.
 
 The testing reference for the end of an effort is the maintainers' Human Interaction Testing Playbook, kept
 privately. In short: agents test as the user does, the live app by voice and typing in the user's casual wording,
@@ -1027,3 +1050,43 @@ with that candidate's observed frame and records refusals. Synthetic moving-fram
 that pairing and preserve slow samples; real model latency remains a separate measured gate.
 
 Tests that script the worker and require optional micro-sam availability declare the microsam_ready fixture. It replaces only the installation probe in those tests. Missing-environment and execution tests retain their own setup.
+
+### Interaction regression checks
+
+Run `make test-interactions` for both sides of a request.
+`test_studio_processes.py` checks that restarting the dev server leaves Vitest
+and Vite builds running in the same checkout.
+
+Actual availability and real model execution are separate checks.
+
+The [live and research audit](../../docs/architecture/live-research-audit.md) lists
+the focused commands for voice approvals, replay during snapshot capture, Study
+reservations, tab adoption and draft recovery. Synthetic DOM checks exercise event
+order. The offline research sim uses a scripted worker. Neither verifies live speech,
+hardware performance, external agents or paid execution.
+
+## Live regression checks
+
+Use `make test-interactions` to exercise the provider event fixtures,
+the playback gate, proposal and request ownership, and recovery. The
+`live-recovery` voice journey uses generated speech and the bundled nuclei sample.
+It involves real providers and a Quick researcher, requires an authorized budget,
+and is separate from the offline gate. Confirm the saved researcher after reopening
+as well as the interruption timing and screen receipts. An interrupted worker's
+resume is tested separately with a synthetic worker.
+
+For the simulated restart, wait for a fresh frame with candidate positions before
+issuing any click. For a blind comparison keep the first visible contour from each
+worker and measure it on the original click frame. A faster worker can already be
+following the slide by the time a cold model returns. Preserve every later sample,
+the original latency limits and the scenario logs. A contended measurement is
+reported separately when rerunning in isolation. If another checkout owns the
+default ports, pass SIM_BRIDGE_PORT and SIM_ORCH_PORT to make check or make
+sim-test. These only select the private listeners. Other GPU workloads still
+affect the timings.
+
+Keep tests/test_live_experience.py in make test-interactions. The offline
+browser journey, camera walkthrough, scheduling comparison and paid
+live-multitask plan are described in docs/bench/voice-journeys.md. Run
+timing gates separately from the simulation. The journey scorer requires
+a usable preview even if the starting baseline was already slow.

@@ -56,6 +56,18 @@ def register(app, built, studio_origin, header):
             raise Refused('The active Project changed.', 409, next='return to the original Project')
         return body
 
+    @app.post('/api/research-recovery')
+    async def recovery(request: Request):
+        from .recovery import recover
+        from .policy import ResearchRefused
+        try:
+            body = await admitted(request, {'session', 'rid', 'run', 'action', 'maximum'})
+            return JSONResponse({'ok': True, **await recover(built, **body)}, headers=HEADERS)
+        except ResearchRefused as error:
+            return JSONResponse({'ok': False, 'says': str(error)}, status_code=409, headers=HEADERS)
+        except (ValueError, OSError) as error:
+            return _error(error)
+
     @app.get('/api/research-readiness')
     async def readiness(session: str, effort: str | None = None):
         try:
@@ -143,9 +155,9 @@ def register(app, built, studio_origin, header):
     @app.get('/api/research-efforts/{effort}/local-researcher')
     async def local_readiness(effort: str, session: str):
         try:
-            from .study_researchers import readiness
+            from .study_researchers import launch_options
             from research_worker.budget import EFFORTS
-            return JSONResponse({'ok': True, 'harness': await _owned(readiness, built, effort, session),
+            return JSONResponse({'ok': True, **await _owned(launch_options, built, effort, session),
                 'efforts': [{'id': name, 'maximumUsd': EFFORTS[name].cap_usd} for name in ('quick', 'standard', 'deep')]}, headers=HEADERS)
         except (ValueError, OSError) as error:
             return _error(error)
@@ -153,12 +165,13 @@ def register(app, built, studio_origin, header):
     @app.post('/api/research-efforts/{effort}/local-researcher')
     async def local_start(effort: str, request: Request):
         from .policy import ResearchRefused
+        from .study_researchers import start, NotDispatched, PreflightRefused
         try:
             body = await admitted(request, {'session', 'request', 'brief', 'effort'})
-            from .study_researchers import start
             return JSONResponse({'ok': True, **await start(built, effort, **body)}, headers=HEADERS)
-        except ResearchRefused as error:
-            return JSONResponse({'ok': False, 'says': str(error), 'next': error.next}, status_code=409, headers=HEADERS)
+        except (ResearchRefused, PreflightRefused) as error:
+            return JSONResponse({'ok': False, 'says': str(error), 'next': getattr(error, 'next', None),
+                                 **({'dispatched': False} if isinstance(error, (NotDispatched, PreflightRefused)) else {})}, status_code=409, headers=HEADERS)
         except (ValueError, OSError) as error:
             return _error(error)
 

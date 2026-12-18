@@ -1,0 +1,12 @@
+id = "gemini-live-1"
+name = "Gemini Live 1"
+runs = "cloud"
+version = "gemini-live-1"
+licence = ["gemini-api"]
+kind = "cloud-model"
+what = "Voice conversation with actions through the Assistant"
+runner = "cloud"
+service = "gemini"
+source = { url = "https://aistudio.google.com/docs/live-api/live-interactions" }
+needs_to_run = ["key:GEMINI_API_KEY"]
+credit = { authors = "Google DeepMind", link = "https://aistudio.google.com/docs/live-api/live-interactions" }

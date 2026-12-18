@@ -187,3 +187,76 @@ def test_study_completion_does_not_start_unreserved_automatic_presentation(tmp_p
 def test_ordinary_document_save_cannot_forge_research_receipts(key):
     with pytest.raises(InvalidProject, match='provenance'):
         guard(None, {'kind':'note','state':{key:{'fake':True}}})
+
+
+def test_known_cap_refusal_releases_only_the_undispatched_hold(tmp_path, monkeypatch):
+    from orchestrator.research.policy import ResearchRefused
+
+    async def go():
+        built, studies, study = setup(tmp_path, monkeypatch)
+        async def refuse(*args, **kwargs):
+            raise ResearchRefused("Daily limit")
+        built.research.start = refuse
+        with pytest.raises(ResearchRefused, match="Daily limit"):
+            await study_researchers.start(built, study.id, "s1", request="research-001",
+                                          brief="Read the evidence", effort="quick")
+        saved = studies.read(study.id, "s1")
+        assert saved["heldMicrousd"] == 0 and saved["tasks"]["research-001"]["status"] == "cancelled"
+    asyncio.run(go())
+
+
+def test_policy_error_after_registration_cannot_release_or_duplicate_the_run(tmp_path, monkeypatch):
+    from orchestrator.research.policy import ResearchRefused
+
+    async def go():
+        built, studies, study = setup(tmp_path, monkeypatch)
+        launch = built.research.start
+        async def lost(*args, **kwargs):
+            await launch(*args, **kwargs)
+            raise ResearchRefused("Synthetic response error after registration")
+        built.research.start = lost
+        args = dict(request="research-001", brief="Read the evidence", effort="quick")
+        with pytest.raises(ResearchRefused) as error:
+            await study_researchers.start(built, study.id, "s1", **args)
+        assert not isinstance(error.value, study_researchers.NotDispatched)
+        assert studies.read(study.id, "s1")["heldMicrousd"] > 0
+        reply = await study_researchers.start(built, study.id, "s1", **args)
+        assert reply["researcher"] == "r123456" and built.research.calls == 1
+    asyncio.run(go())
+
+
+def test_study_resume_reserves_once_after_an_uncertain_attempt(tmp_path, monkeypatch):
+    from orchestrator.research import recovery
+    monkeypatch.setattr(recovery, 'engine_key_refusal', lambda _: None)
+    async def go():
+        built, studies, study = setup(tmp_path, monkeypatch)
+        started = await study_researchers.start(built, study.id, 's1',
+            request='research-001', brief='Read prior evidence', effort='quick')
+        row = built.research.sessions[started['researcher']]
+        row.status, row.effort = 'interrupted', 'quick'
+        row.wire = lambda: {'cap': .25}
+        row.recovery = lambda: {'study': study.id, 'runId':'original-run', 'unknown':True} if row.status == 'interrupted' else None
+        original = row.usage_runs['original-run']
+        original['job']['status'] = 'interrupted'
+        original['outcomeUnknown'] = True
+        resumed = []
+        async def followup(rid, question, *, origin, **kwargs):
+            assert rid == row.rid and origin['resumeOf'] == 'original-run' and origin['study'] == study.id
+            resumed.append(origin)
+            row._attempt = SimpleNamespace(id='next-run')
+            row.status, row.origin = 'running', origin
+            row.usage_runs['next-run'] = {'spent':0,'estimated':0,'sequence':-1,
+                'job':{'status':'dispatched', 'origin':origin, 'configuredEngine':'synthetic'}}
+            return row
+        built.research.followup = followup
+        params = dict(session='s1',rid=row.rid,run='original-run',action='resume',maximum=.25)
+        first, second = await asyncio.gather(*(recovery.recover(built, **params) for _ in range(2)))
+        assert first['researcher'] == second['researcher'] == row.rid
+        assert len(resumed) == 1 and built.research.calls == 1
+        tasks = studies.read(study.id, 's1')['tasks']
+        assert len(tasks) == 2
+        assert tasks['research-001']['status'] == 'unknown'
+        assert tasks[resumed[0]['studyRequest']]['execution']['id'] == row.rid
+        retry = await recovery.recover(built, **params)
+        assert retry['existing'] and retry['runId'] == 'next-run'
+    asyncio.run(go())

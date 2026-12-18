@@ -278,6 +278,8 @@ class App:
             env_runner.register()
         except Exception:  # noqa: BLE001 - registered again on the first catalog change
             pass
+        from .options import configured_assistant_defaults
+        configured_assistant_defaults(hub.settings)
         restored_defaults = restore_prefs(hub.settings, day)
         # A second stack started for a side-by-side bench may start on other settings (MICROMIND_SETTINGS, JSON:
         # group -> option, bench/voice_journeys/stack.py); refused ones are logged like any settings change.
@@ -2414,9 +2416,9 @@ class App:
         from . import readiness
 
         with self.environment_display(), readiness.batch():
-            return {"capabilities": self._capability_rows(counts=False)["capabilities"]}
+            return self._capability_rows(counts=False, rows_only=True)
 
-    def _capability_rows(self, counts: bool) -> dict:
+    def _capability_rows(self, counts: bool, *, rows_only: bool = False) -> dict:
         from . import capabilities
 
         verdicts = self.verdicts
@@ -2429,7 +2431,8 @@ class App:
                                  version=verdicts.version if verdicts is not None else "",
                                  problems=self.worker_problems(),
                                  checks=checks.latest() if checks is not None else None,
-                                 running=checks.running if checks is not None else None, counts=counts)
+                                 running=checks.running if checks is not None else None, counts=counts,
+                                 rows_only=rows_only)
         return wire
 
     def _capabilities_wire(self, counts: bool) -> dict:
@@ -2502,6 +2505,43 @@ class App:
             if problem:
                 out[op.selected_by] = problem
         return out
+
+    async def prepare_auto_voice(self):
+        """Auto only. A rejected default planner must not strand every action.
+        No Project content goes to this check. Never repeat an attempted task or save new preferences.
+        """
+        import httpx
+        from research_worker import api_usage
+        from . import key_tests
+        from .options import configured_assistant_defaults
+        name = "ANTHROPIC_API_KEY"
+        key = os.environ.get(name)
+        sid = self.day.sid
+        if not key or self.day.local_only:
+            return {}
+        def probe():
+            with httpx.Client(timeout=1.5) as client:
+                return key_tests.check("anthropic", key, client).state
+        state = self.key_admin.checked.get(name, {}).get("outcome")
+        if state not in ("accepted", "rejected"):
+            try:
+                state = await asyncio.wait_for(asyncio.to_thread(probe), 2)
+            except (TimeoutError, api_usage.ProviderRefused):
+                return {}
+        if self.day.sid != sid or self.day.local_only or os.environ.get(name) != key:
+            return {}
+        if state in ("accepted", "rejected"):
+            self.key_admin.checked[name] = {"outcome": state, "at": time.strftime("%H:%M")}
+        if state != "rejected":
+            return {}
+        pinned = set(self.day.prefs.get("defaults") or {})
+        with contextlib.suppress(ValueError, TypeError):
+            pinned.update(json.loads(os.environ.get("MICROMIND_SETTINGS") or "{}"))
+        changed = configured_assistant_defaults(self.hub.settings, rejected=True, pinned=pinned)
+        if changed:
+            self.agent.log({"kind": "voice-auto-models", "models": changed, "reason": "default key rejected"})
+            self.publish_settings()
+        return changed
 
     def publish_settings(self) -> None:
         """Settings changed: every studio gets them, and the capabilities they change (what is off); Activity says what

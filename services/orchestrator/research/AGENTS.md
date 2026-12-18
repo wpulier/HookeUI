@@ -1,5 +1,20 @@
 # Researchers
 
+On direct voice readiness, prepare the local research process with a ping
+if the Project and configured engine allow it. A concurrent start shares
+that worker. No research, provider calls or spending begin during warmup.
+Set MICROMIND_RESEARCH_PREWARM=off for launch on demand.
+
+Voice admission freezes the request, learner context, frame and crop, reserves
+the allowance and saves the queued attempt before returning the researcher ID.
+The file-backed list of live capabilities is read in a thread alongside worker
+startup. It belongs to dispatch, including after a restart. Never trust a
+saved model list. A retained-input handoff keeps its own scope. The loop
+checks the same active attempt after discovery and before saving dispatch.
+Stop during discovery cancels locally while the attempt is still queued.
+An admitted researcher and a worker that has acknowledged spawn have distinct
+timestamps. Measure both when diagnosing latency.
+
 Workflow capability discovery includes installed file execution profiles without
 operator Project allowlists. Researchers must pin an admitted profile generation
 on a frozen matrix step; the original workflow attempt owns external recovery.
@@ -346,7 +361,9 @@ other files.
   `research/policy.py`; "report" is no longer offered and reads as research). "quote", the default: the
   model judges it and quotes the user's words (`asked_with` on start_researcher, revise_work and a
   continue; never filled from a paraphrase). Refused for want of their words, the request becomes a
-  proposal (`p1`) the user can say yes to (start_researcher `confirms`), which starts exactly it. The app checks
+  proposal (`p1`) the user can say yes to (start_researcher `confirms`), which starts exactly it. The one-use proposal pins the Project,
+  conversation, brief, deliverable, effort, outline and dependencies for 180 seconds.
+  A changed version of an input requires a new review. The app checks
   the quote is in what the user said in the last 30 s (`quoted`; by voice, what they were heard saying or
   typed in that half minute, never a hand-off's own text: `Conversation.heard`); the same quote marks research the
   user asked for, whose result is spoken. No word list decides which deliverable a request wants or admits one: the
@@ -601,3 +618,39 @@ Scientific admission first reserves the assignment in the same revision boundary
 Assignment recovery and owner-reviewed plan amendments follow `docs/architecture/research-navigation.md`: reconcile original receipts before releasing ownership; never replay uncertain admissions. Collaboration counts are separate from scientific/provider execution and charges.
 
 A two-method Study pins two distinct local workflow revisions and identical material references in its reviewed research plan. Each candidate is one ordinary Study workflow admission. The challenger requires an assignment citing an output of the completed baseline. Connected-agent handoff creates a shared assignment without launching a model session.
+
+### Local Study launch recovery
+
+A fresh refusal before a reservation, or a policy refusal before any registration
+with its reservation released, returns `dispatched: false`. The cancelled receipt
+stays in the ledger. A lost reply with a possible original execution keeps its hold.
+Retry the same request and specification to reconcile that original. A new id is
+appropriate only for a deliberate new launch. Study creation and plan review spend
+nothing. Readiness and ledger I/O during launch run off the event loop.
+
+## Recovery after process loss
+
+Loading a Project never re-dispatches interrupted work. For eligible research,
+the user may keep it stopped or approve a new bounded attempt on the same
+researcher. The recovery endpoint checks the active Project, prior run and cap.
+A repeated Resume returns the receipt for that run. Study resumes reserve a new
+allowance against the original Study. A possibly dispatched charge stays unknown.
+Use the saved brief, retained findings and original input files. Ignore obsolete
+scene IDs, inherited file paths and model lists. Never substitute today's camera
+frame for a missing original. Mission recovery remains a separate workflow.
+
+## Voice requests and page reads
+
+The one-brief quick shortcut still requires the original words. For separate
+requests in one turn give each a full brief and quote and mark the additional
+ones distinct_from. Repeats of an existing brief join it even when the quote
+contains several requests. The live tool accepts at most three distinct starts
+per turn. Preserve each job ID across Activity, corrections, cancellation,
+findings and reopening. Use the saved day with the ID for historical reads.
+The simulated worker can script the computation after normal admission for
+restart tests. Sessions explicitly stored with engine fake stay excluded.
+
+A topic lookup may try up to three ranked results within the same deadline
+after a transient or unreadable first result. An explicit URL and a safety
+refusal end the attempt. Keep web text untrusted and use only the actual
+window output to verify display.

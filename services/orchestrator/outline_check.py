@@ -464,7 +464,7 @@ class OutlineCheck:
         from .activity import activity
 
         what = f"the {current.label} outline" if current.label and not current.label.lower().startswith("not sure") else "an outline"
-        activity(self.hub, "outline-check", f"The check says {what} may not fit: {checked.get('why') or POOR_FIT[checked['fits']]}",
+        activity(self.hub, "model", f"The check says {what} may not fit: {checked.get('why') or POOR_FIT[checked['fits']]}",
                  details={"ids": {"object": oid}, "fits": checked["fits"], "kept": kept})
 
     def _covers(self, oid: str, capture, polygons, record: dict, drawn=None) -> bool:

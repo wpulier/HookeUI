@@ -7,6 +7,7 @@ test('workspace grant is sent before audio negotiation and never put in the URL'
   class Socket {
     static OPEN = 1;
     static made: Socket[] = [];
+    bufferedAmount = 0;
     readyState = 1;
     onopen: (() => void) | null = null;
     sent: string[] = [];
@@ -83,6 +84,7 @@ function audioHarness() {
   class Socket {
     static OPEN = 1;
     static made: Socket[] = [];
+    bufferedAmount = 0;
     readyState = 1;
     onopen: (() => void) | null = null;
     onmessage: ((event: {data: string | ArrayBuffer}) => void) | null = null;
@@ -161,6 +163,9 @@ test('microphone audio waits for provider readiness and is never buffered for a 
   expect(audio.sockets[0].send.mock.calls.filter(([value]) => value instanceof ArrayBuffer)).toHaveLength(0);
   audio.sockets[0].onmessage!({data: JSON.stringify({type:'voice',kind:'ready'})});
   expect(audio.sockets[0].send.mock.calls.filter(([value]) => value instanceof ArrayBuffer)).toHaveLength(0);
+  audio.captures[0].port.onmessage!({data:{pcm,level:0.1}});
+  expect(audio.sockets[0].send.mock.calls.filter(([value]) => value instanceof ArrayBuffer)).toHaveLength(1);
+  audio.sockets[0].bufferedAmount = 24000;
   audio.captures[0].port.onmessage!({data:{pcm,level:0.1}});
   expect(audio.sockets[0].send.mock.calls.filter(([value]) => value instanceof ArrayBuffer)).toHaveLength(1);
   voice.stop();
@@ -266,6 +271,7 @@ test('the one-brain voice goes over WebRTC whatever the saved link, and its offe
   await voice.start({ model: 'gpt-realtime-2.1' });
   h.sockets[0].onopen?.();
   expect(h.peers).toHaveLength(1);
+  expect(h.track.enabled).toBe(false); // no open mic before the server announces open or hold
   expect(h.sockets[0].send.mock.calls.map(([v]) => JSON.parse(v))).toEqual([{ type: 'offer', sdp: 'offer-1' }]);
   voice.stop();
 });
@@ -570,4 +576,27 @@ test('a headset unplugged mid-Talk: the Mac’s own takes over on the call’s s
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(t.asked).toHaveLength(2);
   voice.stop();
+});
+
+test('local activity is immediate after two chunks and clears on mute and stop', async () => {
+  const audio = audioHarness();
+  const voice = new VoiceClient(vi.fn(), vi.fn(), vi.fn());
+  const signal = vi.fn();
+  voice.onInput = signal;
+  await voice.start();
+  const pcm = new Int16Array(960).fill(4000).buffer;
+  const send = () => audio.captures[0].port.onmessage!({data:{pcm,level:0.1}});
+  send(); send();
+  expect(signal).not.toHaveBeenCalled();
+  audio.sockets[0].onmessage!({data: JSON.stringify({type:'voice',kind:'ready'})});
+  send();
+  expect(signal).not.toHaveBeenCalled();
+  send(); send();
+  expect(signal.mock.calls).toEqual([[true]]);
+  voice.setMuted(true);
+  expect(signal).toHaveBeenLastCalledWith(false);
+  voice.setMuted(false);
+  send(); send();
+  voice.stop();
+  expect(signal.mock.calls).toEqual([[true],[false],[true],[false]]);
 });

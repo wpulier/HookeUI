@@ -47,8 +47,14 @@ async def open_web(services, ctx, *, shown: dict, title: str, entry: str, placem
     def guard():
         require_current(ctx, day)
 
-    return await show(services, ctx, studio, shown=shown, title=title, entry=entry,
-                      placement=placement or default(shown["kind"]), tab=tab, guard=guard)
+    from ..effects import visible_write
+
+    async with visible_write() as stale:
+        if stale:
+            raise ToolFailed(f"{stale} Kept in Data as {entry}. No window opened.", next=None)  # no next: the user changed context
+        guard()
+        return await show(services, ctx, studio, shown=shown, title=title, entry=entry,
+                          placement=placement or default(shown["kind"]), tab=tab, guard=guard)
 
 
 def add_web_tools(registry: Registry, services) -> None:

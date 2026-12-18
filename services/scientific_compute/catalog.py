@@ -39,6 +39,11 @@ def _folder_manifest(capability):
     return m
 
 
+def contains(capability: str) -> bool:
+    """Same admission as ids(), without touching every other folder for one lookup."""
+    return capability in IDS or _folder_manifest(capability) is not None
+
+
 def ids():
     """Every matrix capability: the engine operations, then reviewed folder capabilities by id."""
     from gpu_worker import manifests

@@ -1,5 +1,5 @@
+import CryptoKit
 import Foundation
-import Security
 
 // What the Mac app and the `hooke` command share (ADR 0026; services/orchestrator/door/AGENTS.md): the state file the
 // app writes as it starts, the pages an agent may open in Hooke, and the "Open in Hooke" links. Compiled into both.
@@ -111,25 +111,17 @@ enum AgentLinks {
 /// A P-256 key pair made in memory each time the app launches, never written anywhere. The server gets only the public
 /// half (HOOKE_CONFIRM_KEY, in the environment it is started with), and only this app can sign an answer.
 final class AgentConfirmKey {
-    private let privateKey: SecKey
+    // This per-launch key needs no storage. SecKeyCreateRandomKey can block startup waiting for
+    // the system security database even with kSecAttrIsPermanent set to false.
+    private let privateKey = P256.Signing.PrivateKey()
 
-    init?() {
-        let attributes: [String: Any] = [kSecAttrKeyType as String: kSecAttrKeyTypeECSECPrimeRandom,
-                                         kSecAttrKeySizeInBits as String: 256,
-                                         kSecPrivateKeyAttrs as String: [kSecAttrIsPermanent as String: false]]
-        guard let key = SecKeyCreateRandomKey(attributes as CFDictionary, nil) else { return nil }
-        privateKey = key
-    }
-
-    /// The raw X9.63 public point, base64: what the server reads.
-    var publicBase64: String? {
-        guard let publicKey = SecKeyCopyPublicKey(privateKey),
-              let raw = SecKeyCopyExternalRepresentation(publicKey, nil) as Data? else { return nil }
-        return raw.base64EncodedString()
+    var publicBase64: String {
+        privateKey.publicKey.x963Representation.base64EncodedString()
     }
 
     func sign(_ message: Data) -> String? {
-        (SecKeyCreateSignature(privateKey, .ecdsaSignatureMessageX962SHA256, message as CFData, nil) as Data?)?.base64EncodedString()
+        // The verifier expects ECDSA over SHA-256 and an ASN.1 DER signature.
+        try? privateKey.signature(for: message).derRepresentation.base64EncodedString()
     }
 
     static func projectGrant(id: String, session: String, connection: String, role: String, cancel: Bool = false) -> Data {

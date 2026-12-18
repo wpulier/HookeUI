@@ -1,0 +1,17 @@
+{
+  "id":"live-recovery",
+  "about":"Scripted microphone, bundled sample and a fresh Project. Interrupt a spoken answer, change the view, request one bounded investigation, and check its identity after reopening.",
+  "minMs":7000, "quietMs":4500,
+  "voices":{"user":"Samantha"},
+  "camera":{"still":"assets/examples/human_mitosis.png","footage":"human_mitosis-noise.mp4"},
+  "steps":[
+    {"id":"explain","kind":"view","say":"Explain in detail what this picture shows and what the bright structures might be.",
+      "expect":{"toolRequired":false,"judge":"describes the sample cautiously"}},
+    {"id":"interrupt","kind":"act","say":"Wait, zoom in to two times on the center of the picture.",
+      "interrupt":{"afterMs":850},"expect":{"tools":["zoom","present","do_in_hooke"],"visible":"the center is magnified", "outcome":true}},
+    {"id":"investigate","kind":"act","say":"Start one quick background researcher now to explain in two sentences why these nuclei look bright. Use this image. No generated pictures.",
+      "waitFor":{"researcher":"done"},"wait":200,
+      "expect":{"tools":["start_researcher","do_in_hooke"],"researchers":1,"visible":"one researcher", "outcome":true}},
+    {"id":"reopen","kind":"restart","checks":["researcher:latest"],"expect":{"silent":true}}
+  ]
+}

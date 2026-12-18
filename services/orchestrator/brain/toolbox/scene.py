@@ -86,6 +86,13 @@ def add_scene_tools(registry: Registry, services) -> None:
 
         original = bool(population.view.get("sourceImage"))
         on_stage = shown and drawn_on_stage(hub, population)
+        from ..effects import visible_write
+        visibility = ""
+        if on_stage:
+            async with visible_write() as stale:
+                if stale:
+                    return f"{population.title} ({population.id}) kept. {stale} Display not confirmed."
+                visibility = await live_in_sight(hub, ctx)
         return (f"{population.title} ({population.id}): {population.count_words()}, measured; "
                 + ("kept on the original image; open the saved result in Made" if shown and not on_stage
                    # What the user sees, not how each outline is placed (will-display, 29 Oct: "142 verified outlines
@@ -94,7 +101,7 @@ def add_scene_tools(registry: Registry, services) -> None:
                    else "the layer is on the live view" if shown
                    else "kept, not shown (the request was superseded)")
                 # Drawn on the specimen: in sight, Main brought forward when the Tab in front hides it (placement.py).
-                + (await live_in_sight(hub, ctx) if on_stage else ""))
+                + visibility)
 
     async def name_outline(ctx: ToolContext, args: dict) -> str:
         from ...labels import label_key
