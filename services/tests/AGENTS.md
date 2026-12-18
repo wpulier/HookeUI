@@ -393,6 +393,10 @@ The production worker's thread guard is unchanged and native tests do not use
 this fixture. Synthetic catalog suppliers must declare real input ports when
 testing cards, including each active generation's own input contract.
 
+When a matrix row starts research, wait for the stand-in worker to receive the matching attempt's
+spawn request or the attempt to end. Chat admission can return before the worker is ready. The row
+still fails if dispatch never happened or named the wrong model.
+
 The capability matrix (`services/tests/test_capability_matrix.py`, the user's Q13 and Q20) runs every capability of
 `contract/capabilities.json`, by every actor that can ask for it (chat through `Brain.turn`, the voice's hand-off through
 the spoken-request handling, a researcher through its hands' `run`), with every model option of its roles, through the
