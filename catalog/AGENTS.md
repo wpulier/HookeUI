@@ -253,8 +253,8 @@ said, measured and kept within memory" in `services/gpu_worker/AGENTS.md`.
     kind: a tool is an algorithm or a Fiji function; will-workspace 30 Oct had Analyze Particles answered as a model), each
     by where it stands (working here, installed but not run yet, can be added with where it runs and every step: a
     download's size, or that its manifest gives none, never readiness's "1 MB" floor; a key by its service; its setup;
-    can't run here), then what is new, how one not in the catalog is added
-    (the reviewed templates' links, a Cellpose file, Have an AI build it) and the other kinds; a job named is answered
+    can't run here), then what is new, the other kinds and how to add an entry
+    (the reviewed templates' links, a Cellpose file, Have an AI build it); a job named is answered
     the same way, and `capabilities` by operation says the entries not set up. It is compact, most needed first: the
     round that answers from a query reads about 1,900 characters of its text (`brain/claims.py` `answer_facts`).
   - **`get_model` (effect):** starts exactly that download on the user's own yes (`confirms`, `asked_with` checked by

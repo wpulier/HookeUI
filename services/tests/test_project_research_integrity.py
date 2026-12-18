@@ -124,10 +124,10 @@ def test_directory_review_stops_streaming_before_reading_the_rest(tmp_path, monk
                 seen.append(number)
                 yield SimpleNamespace(name=f'entry-{number}')
         yield stream()
-    # Restore process-wide filesystem calls before pytest removes its temporary directory.
-    with monkeypatch.context() as patch:
-        patch.setattr(module.os, 'scandir', entries)
-        patch.setattr(module, 'MAX_RECORDS', 2)
+    # Restore process-wide filesystem calls before pytest removes the temporary tree.
+    with monkeypatch.context() as local:
+        local.setattr(module.os, 'scandir', entries)
+        local.setattr(module, 'MAX_RECORDS', 2)
         with pytest.raises(ProjectLocationError, match='directory allowance'):
             list(module._children(tmp_path, lambda: None))
         assert seen == [0, 1, 2]

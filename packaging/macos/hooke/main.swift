@@ -9,15 +9,15 @@ import Foundation
 import Security
 
 let interfaceVersion = 1  // the door's interface this command speaks (door/api.py INTERFACE)
-let cliVersion = 2        // named connections; the door wire contract is unchanged
+let cliVersion = 3        // repository commands on the existing door interface
 
 // MARK: - Arguments: options anywhere, then the command and its words
 
 var words: [String] = []
 var options: [String: String] = [:]
 var flags: Set<String> = []
-let valued: Set<String> = ["agent", "channel", "connection", "key", "label", "project", "output"]
-let switches: Set<String> = ["json", "wait", "follow", "no-skill", "help"]
+let valued: Set<String> = ["agent", "channel", "connection", "key", "label", "project", "output", "for", "params"]
+let switches: Set<String> = ["json", "wait", "follow", "no-skill", "help", "cloud", "example"]
 do {
     // An option it doesn't know is refused, never ignored: a mistyped --key would otherwise start a fresh request.
     func refuse(_ says: String) -> Never { FileHandle.standardError.write("hooke: \(says)\n  Next: hooke help\n".data(using: .utf8)!); exit(2) }
@@ -122,7 +122,7 @@ func executable(of pid: Int32) -> String? {
 func state() -> AgentState? {
     guard let bundle = app.bundle, let s = AgentState.read(from: app.support) else { return nil }
     if s.phase == "stopped" || s.phase == "updating" { return s }
-    guard let running = executable(of: s.pid), running.hasPrefix(bundle.resolvingSymlinksInPath().path + "/") else { return nil }
+    guard let running = executable(of: s.pid), AgentState.ownsProcess(executable: running, bundle: bundle) else { return nil }
     return s
 }
 
@@ -179,7 +179,10 @@ func waitUntilReady(timeout: TimeInterval = 1800) -> URL {
             launchedAt = Date()
             tries += 1
         }
-        if let s, s.says != last {
+        if let s, s.says == RepositoryConsent.declined, s.at >= started.timeIntervalSince1970 {
+            fail(RepositoryConsent.declined)
+        }
+        if let s, s.says != last, s.says != RepositoryConsent.declined {
             last = s.says
             say(s.phase == "asking" ? "Waiting for you: \(s.says)" : s.says)
             if s.phase == "failed" { fail("Hooke couldn't open: \(s.says)", next: "use Try again in the Hooke window, then run this again") }
@@ -231,7 +234,7 @@ func door(_ method: String, _ path: String, query: [URLQueryItem] = [], body: [S
         if !warned && !jsonOutput { say("Hooke isn't answering (it may be restarting or updating); waiting…"); warned = true }
         Thread.sleep(forTimeInterval: 2)
     }
-    return Reply(status: 0, body: ["says": "Hooke didn't answer.", "next": "check the Hooke window, then run this again"])
+    return Reply(status: 0, body: ["says": "Hooke didn't answer.", "next": "Check that Hooke is running. " + permissionNext])
 }
 
 func refused(_ reply: Reply) -> Never {
@@ -259,8 +262,9 @@ func keychain(_ query: [String: Any]) -> [String: Any] {
 
 /// A session that can't reach the login Keychain (it is locked there, as over SSH): said as that, never as "not
 /// connected" (found on a fresh Mac: connect over SSH lost its one-time claim).
-let keychainLocked = "This session can't reach your Keychain (it is locked here, as in an SSH session)."
-let keychainLockedNext = "run hooke in Terminal on this Mac, signed in at its screen"
+let keychainLocked = "This session cannot access the Mac Keychain. A sandbox or locked login can cause this."
+let permissionNext = "If sandboxed, request normal approval for this exact bundled hooke command to access the Mac Keychain and loopback. Keep the sandbox enabled. Otherwise use a signed-in Mac session."
+let keychainLockedNext = permissionNext
 
 func saveToken(_ token: String, agent: String, label: String) {
     let account = connectionAccount(agent)
@@ -303,7 +307,9 @@ func tokenLookup(agent: String) -> (token: String?, locked: Bool) {
     var found: CFTypeRef?
     let one = keychain([kSecAttrAccount as String: connectionAccount(agent), kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne])
     let status = SecItemCopyMatching(one as CFDictionary, &found)
-    guard status == errSecSuccess, let data = found as? Data else { return (nil, status == errSecInteractionNotAllowed) }
+    guard status == errSecSuccess, let data = found as? Data else {
+        return (nil, status != errSecItemNotFound)
+    }
     return (String(decoding: data, as: UTF8.self), false)
 }
 
@@ -315,7 +321,7 @@ func connected() -> String {
     if found.locked { fail(keychainLocked, next: keychainLockedNext) }
     guard let token = found.token else {
         let who = labels[me]! + (connectionName.map { " (\($0))" } ?? "")
-        fail("\(who) isn't connected to Hooke.", next: "run hooke connect --agent \(me)\(connectionOption())")
+        fail("\(who) isn't connected to Hooke.", next: "use your existing connection with normal command approval if sandboxed. Otherwise run hooke connect --agent \(me)\(connectionOption())")
     }
     return token
 }
@@ -364,7 +370,7 @@ func installSkill(agent: String) -> String {
 
 // MARK: - Commands
 
-func connect() {
+func connect(continuing: Bool = false, repo: [String: Any]? = nil) {
     if connectionFile != nil {
         fail("This agent was started by Hooke and already has its own connection.", next: "run hooke status")
     }
@@ -374,16 +380,35 @@ func connect() {
     guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else { fail("No randomness for the secret.") }
     let secret = bytes.map { String(format: "%02x", $0) }.joined()
     checkKeychainWritable()
-    let asked = door("POST", "api/agent/v1/connect", body: ["label": label, "kind": me, "secretSha256": Data(secret.utf8).sha256Hex], token: nil)
+    let digest = Data(secret.utf8).sha256Hex
+    var initialScope: String?
+    var request: [String: Any] = ["label":label, "kind":me, "secretSha256":digest]
+    if let repo, app.bundle != nil {
+        request["repository"] = repo
+        if let checkout = repo["checkout"] as? String, let name = repo["name"] as? String,
+           ["stopped", "asking"].contains(state()?.phase ?? "stopped") {
+            let text = ["repo-v1", me, digest, checkout, name, "new", Data(label.utf8).base64EncodedString()].joined(separator: "|")
+            if let consent = RepositoryConsent(text) {
+                try? FileManager.default.createDirectory(at: app.support, withIntermediateDirectories: true)
+                try? Data(text.utf8).write(to: app.support.appendingPathComponent(RepositoryConsent.file), options: .atomic)
+                initialScope = text
+                if !jsonOutput { say("In Hooke, confirm \(name) · \(consent.checkCode) to connect and set up local tools.") }
+            }
+        }
+    }
+    let asked = door("POST", "api/agent/v1/connect", body: request, token: nil)
     guard asked.status == 202, let pending = asked.body["pending"] as? [String: Any], let pid = pending["id"] as? String,
           let code = pending["code"] as? String else { refused(asked) }
-    say("Confirm \(label) in Hooke's dialog. It shows the code \(code).")
     let started = Date()
+    // Give a matching first-launch decision time to arrive before prompting for a second code.
+    var notified = false
+    let delay = initialScope != nil && initialScope == (pending["repoScope"] as? String) ? 5.0 : 0.0
     while Date().timeIntervalSince(started) < 600 {
         let claim = door("POST", "api/agent/v1/connect/\(pid)/claim", body: ["secret": secret], token: nil)
         if claim.status == 200, let token = claim.body["token"] as? String, let connection = claim.body["connection"] as? [String: Any] {
             saveToken(token, agent: me, label: label)
             let skill = flags.contains("no-skill") ? nil : installSkill(agent: me)
+            if continuing { return }
             if jsonOutput { printJSON(["ok": true, "connection": connection, "skill": skill as Any]); return }
             say("Connected: \(label) can use Hooke (\(connection["id"] ?? "")).")
             if let skill { say("The Hooke skill is installed at \(skill); new sessions of \(label) will know how to use Hooke.") }
@@ -391,6 +416,11 @@ func connect() {
             return
         }
         if claim.status != 202 { refused(claim) }
+        if !notified && Date().timeIntervalSince(started) >= delay {
+            notified = true
+            if !jsonOutput { say("If Hooke asks, confirm \(label) with code \(code).") }
+            else { FileHandle.standardError.write(Data("Confirm \(label) in Hooke. Code \(code).\n".utf8)) }
+        }
         Thread.sleep(forTimeInterval: 1)
     }
     fail("Nobody confirmed the connection in Hooke in ten minutes.", next: "run hooke connect --agent \(me)\(connectionOption()) again")
@@ -413,7 +443,7 @@ func status() {
     guard let me, let token = found?.token else {
         _ = waitUntilReady()
         if found?.locked == true {
-            if jsonOutput { printJSON(["ok": true, "phase": "ready", "connected": NSNull(), "says": keychainLocked]); return }
+            if jsonOutput { printJSON(["ok": true, "phase": "ready", "connected": NSNull(), "says": keychainLocked, "next": permissionNext]); return }
             say("Hooke is open. \(keychainLocked) Next: \(keychainLockedNext).")
             return
         }
@@ -447,6 +477,11 @@ func tools() {
                      query: [URLQueryItem(name: "perPage", value: "100")] + (query.isEmpty ? [] : [URLQueryItem(name: "q", value: query)]),
                      token: token)
     guard reply.status == 200 else { refused(reply) }
+    if !query.isEmpty, (reply.body["tools"] as? [[String: Any]])?.isEmpty == true {
+        if jsonOutput { var empty = reply.body; empty["next"] = "Run hooke doctor in your linked checkout for repository tools."; printJSON(empty) }
+        else { say("No matches in the live catalog. Run hooke doctor in your linked checkout for repository tools.") }
+        return
+    }
     if jsonOutput { printJSON(reply.body); return }
     for tool in reply.body["tools"] as? [[String: Any]] ?? [] {
         let next = tool["next"] as? String
@@ -455,17 +490,21 @@ func tools() {
 }
 
 /// Follows work to its end, through restarts: every poll finds Hooke again, and a restart's `interrupted` is said.
-func follow(_ operation: [String: Any], token: String) -> [String: Any] {
+func follow(_ operation: [String: Any], token: String, importing: Bool = false) -> [String: Any] {
     guard let id = operation["id"] as? String else { return operation }
     var last = ""
     var current = operation
+    var delay = importing ? 0.05 : 0.25
     while true {
         let progress = (current["progress"] as? [String: Any])?["says"] as? String ?? ""
         let stateNow = current["state"] as? String ?? ""
         let line = progress.isEmpty ? stateNow : progress
-        if line != last && !jsonOutput { say("… \(line)"); last = line }
+        if line != last && !jsonOutput && !importing && line != "admitted" && line != "Retained result ready" {
+            say("… \(line)"); last = line
+        }
         if ["succeeded", "failed", "cancelled", "interrupted"].contains(stateNow) { return current }
-        Thread.sleep(forTimeInterval: 0.5)
+        Thread.sleep(forTimeInterval: delay)
+        delay = min(0.5, delay * 2)
         let reply = door("GET", "api/agent/v1/operations/\(id)", token: token)
         guard reply.status == 200, let next = reply.body["operation"] as? [String: Any] else { refused(reply) }
         current = next
@@ -481,6 +520,10 @@ func report(_ operation: [String: Any]) -> Never {
         printJSON(["ok": operation["state"] as? String == "succeeded", "operation": out])
     } else {
         say("\(operation["state"] ?? ""): \(outcome["says"] as? String ?? "")")
+        if let markdown = outcome["markdown"] as? String { say(markdown) }
+        if let path = outcome["previewDownload"] as? String {
+            say("Outline preview — hooke download '\(path)' --output preview.png --agent \(agent())\(connectionOption())")
+        }
         if let next = outcome["next"] as? String { say("Next: \(next)") }
         if let shown = outcome["shownInHooke"] as? Bool { say(shown ? "Hooke shows it." : "It's saved, but no Hooke window showed it yet.") }
         if let link { say("Open in Hooke: \(link)") }
@@ -495,12 +538,271 @@ func report(_ operation: [String: Any]) -> Never {
 func call(_ tool: String, arguments: [String: Any]) -> Never {
     let token = connected()
     let key = options["key"] ?? "\(tool)-\(UUID().uuidString.lowercased())"
+    report(submit(tool, arguments: arguments, token: token, key: key))
+}
+
+func submit(_ tool: String, arguments: [String: Any], token: String, key: String) -> [String: Any] {
     var body: [String: Any] = ["tool": tool, "args": arguments, "requestKey": key]
     if let project = options["project"] { body["project"] = project }
     let reply = door("POST", "api/agent/v1/operations", body: body, token: token)
     guard reply.status == 200 || reply.status == 202, let operation = reply.body["operation"] as? [String: Any] else { refused(reply) }
     if reply.body["made"] as? Bool == false && !jsonOutput { say("That request key was already used for this request: following it, not running it again.") }
-    report(follow(operation, token: token))
+    return follow(operation, token: token)
+}
+
+
+// Only the locator and code context reach Hooke. Never send raw remote URLs.
+func git(_ args: String...) -> String? {
+    let p = Process(), pipe = Pipe()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+    p.arguments = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"] + args
+    p.environment = ["PATH": "/usr/bin:/bin", "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null"]
+    p.standardOutput = pipe
+    p.standardError = FileHandle.nullDevice
+    do { try p.run() } catch { return nil }
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    p.waitUntilExit()
+    return p.terminationStatus == 0 ? String(decoding: data, as: UTF8.self).trimmingCharacters(in: .newlines) : nil
+}
+
+func checkout() -> [String: Any] {
+    guard let root = git("rev-parse", "--show-toplevel"),
+          let common = git("rev-parse", "--path-format=absolute", "--git-common-dir"),
+          let status = git("status", "--porcelain", "--ignore-submodules=all") else {
+        fail("Open a Git checkout first.", next: "run this from your research repository on this Mac")
+    }
+    var name = String(URL(fileURLWithPath: common).deletingLastPathComponent().lastPathComponent
+        .replacingOccurrences(of: "[^A-Za-z0-9_.-]", with: "-", options: .regularExpression).prefix(100))
+    if let origin = git("config", "--local", "--get", "remote.origin.url"),
+       origin.range(of: #"^(?:https://github\.com/|git@github\.com:|ssh://git@github\.com/)[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/?$"#, options: [.regularExpression, .caseInsensitive]) != nil {
+        name = origin.replacingOccurrences(of: ":", with: "/").split(separator: "/").suffix(2).joined(separator: "/")
+        if name.hasSuffix(".git") { name.removeLast(4) }
+    }
+    func locator(_ path: String) -> String { Data(URL(fileURLWithPath: path).resolvingSymlinksInPath().path.utf8).sha256Hex }
+    return ["name": name, "checkout": locator(common), "worktree": locator(root),
+            "branch": git("symbolic-ref", "--quiet", "--short", "HEAD") ?? "detached",
+            "revision": git("rev-parse", "--verify", "HEAD") ?? "unborn", "dirty": !status.isEmpty]
+}
+
+/// Only the three reviewed report files may be selected via a directory shortcut.
+func researchInputs(_ arguments: [String], scoreReview: Bool) -> [(String, String)] {
+    var ports: Set<String> = []
+    var inputs: [(String, String)] = []
+    func add(_ port: String, _ value: String) {
+        guard ports.insert(port).inserted, !value.isEmpty, value != "@" else {
+            fail("Use a distinct port=filename or port=@operation for each input.")
+        }
+        inputs.append((port, value))
+    }
+    for input in arguments {
+        let pair = input.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+        guard pair.count == 2, !pair[0].isEmpty, !pair[1].isEmpty else {
+            fail("Use port=filename or port=@operation for each input.")
+        }
+        let port = String(pair[0]), value = String(pair[1])
+        if scoreReview && ["baseline", "candidate"].contains(port) && !value.hasPrefix("@") {
+            let folder = URL(fileURLWithPath: value, isDirectory: true).standardizedFileURL
+            for (suffix, file) in [("aggregate", "agg_results.csv"), ("targets", "results.csv"), ("meta", "run_meta.json")] {
+                let path = folder.appendingPathComponent(file)
+                guard let info = try? path.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+                      info.isRegularFile == true, info.isSymbolicLink == false else {
+                    fail("Expected a regular \(file) in the \(port) results directory.")
+                }
+                add(port + "_" + suffix, path.path)
+            }
+        } else { add(port, value) }
+    }
+    if scoreReview && ports != ["baseline", "candidate"] &&
+        ports != ["baseline_aggregate", "baseline_targets", "baseline_meta", "candidate_aggregate", "candidate_targets", "candidate_meta"] {
+        fail("Choose two score operations or two report directories.", next: "hooke compare cell-eval2 baseline=run-a candidate=run-b")
+    }
+    return inputs
+}
+
+/// A saved score review can be read across authorized connections without another six imports.
+/// The server verifies the hashes of what was actually retained. No image, matrix or paid call is cached here.
+func reviewDigests(_ inputs: [(String, String)]) -> [String: String] {
+    var result: [String: String] = [:]
+    for (port, value) in inputs {
+        guard let file = FileHandle(forReadingAtPath: value) else { fail("Cannot read \(port).") }
+        defer { try? file.close() }
+        let limit = 16 << 20
+        guard let data = try? file.read(upToCount: limit + 1), !data.isEmpty, data.count <= limit else {
+            fail("Choose a nonempty report up to 16 MiB for \(port).")
+        }
+        result[port] = data.sha256Hex
+    }
+    return result
+}
+
+// One authorized helper invocation. Keep the original link and science checks and
+// independent request keys, including when a caller retries a named analysis.
+func repoCommand(_ command: String) {
+    let starting = command == "start"
+    var name = command
+    if starting {
+        guard !flags.contains("cloud"), options["project"] == nil else {
+            fail("Start uses the default local setup. For a specific Project or cloud, use hooke init separately.")
+        }
+        if words.isEmpty {
+            words = ["instanseg-brightfield"]
+            flags.insert("example")
+            name = "analyze"
+        } else {
+            name = words.removeFirst()
+            guard ["compare", "analyze"].contains(name), !words.isEmpty else {
+                fail("Use hooke start alone for the included image or follow start with analyze or compare and its inputs.")
+            }
+        }
+    }
+    if flags.contains("cloud") && name != "init" { fail("--cloud only applies to a new Project at init.") }
+    let demo = flags.contains("example")
+    let reviewDemo = demo && name == "compare" && words.first == "cell-eval2"
+    if demo && ((!reviewDemo && name != "analyze") || words.count != 1 || options["params"] != nil) {
+        fail("Use hooke analyze TOOL --example or hooke compare cell-eval2 --example without other inputs.")
+    }
+    let repo = checkout()
+    if name == "init" || starting {
+        let existing = tokenLookup(agent: agent())
+        if existing.locked { fail(keychainLocked, next: keychainLockedNext) }
+        if existing.token == nil {
+            connect(continuing: true, repo: !flags.contains("cloud") && options["project"] == nil ? repo : nil)
+        }
+        var args: [String: Any] = ["repo": repo, "cloud": flags.contains("cloud")]
+        if let project = options.removeValue(forKey: "project") { args["session"] = project }
+        if !starting { call("repository.link", arguments: args) }
+        let link = submit("repository.link", arguments: args, token: connected(),
+                          key: "repository.link-" + UUID().uuidString.lowercased())
+        guard link["state"] as? String == "succeeded" else { report(link) }
+        guard let result = link["outcome"] as? [String: Any], let project = result["project"] as? String else {
+            fail("The link did not identify its Project. Nothing was analyzed.")
+        }
+        // Pin resolution to the approved Project, even if the repo is relinked during setup.
+        options["project"] = project
+        if !jsonOutput {
+            say("Connected \(repo["name"] ?? "") · Project \(project)")
+            if demo && words.first == "instanseg-brightfield" {
+                say("Running InstanSeg locally on the included CC0 microscopy image. First setup can take several minutes.")
+            }
+        }
+    }
+    let scoreReview = name == "compare" && words.first == "cell-eval2"
+    var raw = Array(words.dropFirst())
+    if reviewDemo {
+        // Import the same six immutable inputs as a real review. Never search the user's checkout for examples.
+        guard let root = app.bundle?.appendingPathComponent("Contents/Resources/app/assets/examples/eval") else {
+            fail("The score example needs the bundled Mac command.")
+        }
+        raw = ["baseline=" + root.appendingPathComponent("baseline").path,
+               "candidate=" + root.appendingPathComponent("challenger").path]
+    }
+    let scorePair = scoreReview && raw.contains { $0.hasPrefix("real=") }
+    let imagePair = name == "compare" && words.first == "segmentation" && raw.contains { $0.hasPrefix("image=") }
+    let selected = researchInputs(raw, scoreReview: scoreReview && !scorePair)
+    if scorePair || imagePair {
+        let ports = Set(selected.map { $0.0 })
+        let expected: Set<String> = scorePair ? ["real", "baseline", "candidate"] : ["image"]
+        guard ports == expected && selected.allSatisfy({ !$0.1.hasPrefix("@") }) else {
+            fail("Use a file for each input: " + expected.sorted().joined(separator: ", "))
+        }
+    }
+    let token = connected()
+    let action = ["history", "report"].contains(name) ? "history" : (["doctor", "tools"].contains(name) ? "doctor" : "resolve")
+    var body: [String: Any] = ["repo": repo, "action": action]
+    if let file = options["for"] { body["extension"] = URL(fileURLWithPath: file).pathExtension.lowercased() }
+    if let id = words.first, action == "history" { body["operation"] = id }
+    if scoreReview && selected.count == 6 && options["key"] == nil && options["params"] == nil {
+        body["reportSha256"] = reviewDigests(selected)
+    }
+    let response = door("POST", "api/agent/v1/repository", body: body, token: token)
+    guard response.status == 200, let sid = response.body["project"] as? String else { refused(response) }
+    if let selected = options["project"], selected != sid { fail("That Project does not match this repository.") }
+    if let saved = response.body["savedReview"] as? [String: Any],
+       let outcome = saved["outcome"] as? [String: Any], let id = saved["id"] as? String {
+        if jsonOutput { printJSON(["ok":true, "reused":true, "operation":saved]) }
+        else {
+            say("Reused \(id) by \(saved["byLabel"] ?? "a Project contributor"). All six reports match.")
+            say(outcome["markdown"] as? String ?? "")
+        }
+        return
+    }
+    if action != "resolve" {
+        if !jsonOutput, let markdown = response.body["markdown"] as? String { say(markdown) }
+        else if !jsonOutput, let rows = response.body["tools"] as? [[String: Any]] {
+            let policy = response.body["localOnly"] as? Bool == true ? "local-only" : "cloud requires approval"
+            say("\(repo["name"] ?? "") · Project \(sid) · \(response.body["access"] ?? "") · \(policy)")
+            for row in rows {
+                let ready = row["ready"] as? Bool == true
+                let setup = ready ? "ready" : (row["why"] as? String ?? "needs setup")
+                let ports = (row["inputs"] as? [String] ?? []).map { $0 + "=…" }.joined(separator: " ")
+                let parameters = row["parameters"] as? [String: Any] ?? [:]
+                let keys = (parameters["properties"] as? [String: Any] ?? parameters).keys.sorted()
+                let settings = keys.isEmpty ? "" : " · --params JSON (\(keys.joined(separator: ", ")))"
+                say("  \(setup) · hooke \(row["command"] ?? "") \(row["id"] ?? "") \(ports)\(settings)")
+            }
+            say(response.body["says"] as? String ?? "")
+        } else { printJSON(response.body) }
+        return
+    }
+    options["project"] = sid
+    guard let capability = words.first else { fail("Choose a capability.", next: "hooke doctor") }
+    if name == "prepare" { call("science.prepare", arguments: ["repo": repo, "capability": capability]) }
+    var inputs = [String: Any]()
+    let key = options["key"] ?? "repo-" + UUID().uuidString
+    options["key"] = key
+    guard let params = try? JSONSerialization.jsonObject(with: Data((options["params"] ?? "{}").utf8)) as? [String: Any] else {
+        fail("--params requires a JSON object")
+    }
+    if imagePair && params.isEmpty {
+        fail("Provide candidate settings to compare with the default.", next: "hooke compare segmentation image=FILE --params '{\"pixel_size\":0.8}'")
+    }
+    if scorePair && !params.isEmpty { fail("Use two analyze commands to score with custom parameters.") }
+    for (port, value) in selected {
+        if value.hasPrefix("@") { inputs[port] = String(value.dropFirst()); continue }
+        let file = URL(fileURLWithPath: value).standardizedFileURL.path
+        let childKey = "file-" + Data((key + "\u{0}" + port).utf8).sha256Hex
+        let imported = door("POST", "api/agent/v1/operations",
+            body: ["tool": "project.import", "args": ["file": file], "project": sid, "requestKey": childKey], token: token)
+        guard let op = imported.body["operation"] as? [String: Any] else { refused(imported) }
+        let done = follow(op, token: token, importing: true)
+        guard done["state"] as? String == "succeeded", let result = done["outcome"] as? [String: Any],
+              let ref = result["artifact"] else { report(done) }
+        inputs[port] = ref
+    }
+    // One client invocation, two independent local runs. Both consume the same retained
+    // reference, even if a training script replaces the original while the first run is in flight.
+    if scorePair || imagePair {
+        var pair = [String: String]()
+        var previews = [String: String]()
+        for side in ["baseline", "candidate"] {
+            let files: [String: Any] = scorePair ? ["real": inputs["real"]!, "prediction": inputs[side]!] : inputs
+            let settings: [String: Any] = imagePair && side == "candidate" ? params : [:]
+            let args: [String: Any] = ["repo": repo, "inputs": files, "params": settings,
+                "capability": scorePair ? "vcc-fold-score" : "instanseg-brightfield", "prepareIfNeeded": true]
+            let childKey = "analyze-" + Data((key + "\u{0}" + side).utf8).sha256Hex
+            if !jsonOutput { say("Running \(side)…") }
+            let run = submit("science.analyze", arguments: args, token: token, key: childKey)
+            guard run["state"] as? String == "succeeded", let id = run["id"] as? String else { report(run) }
+            pair[side] = id
+            if !jsonOutput { say("\(side) · \(id)") }
+            previews[side] = (run["outcome"] as? [String: Any])?["previewDownload"] as? String
+        }
+        let review: [String: Any] = ["repo": repo, "capability": capability, "inputs": pair, "params": [String: Any]()]
+        var done = submit("science.compare", arguments: review, token: token, key: key)
+        if !previews.isEmpty {
+            if jsonOutput { done["previewDownloads"] = previews }
+            else {
+                for side in previews.keys.sorted() {
+                    say("\(side) outline — hooke download '\(previews[side]!)' --output \(side).png --agent \(agent())\(connectionOption())")
+                }
+            }
+        }
+        report(done)
+    }
+    var request: [String: Any] = ["repo": repo, "capability": capability, "inputs": inputs, "params": params]
+    if demo && !reviewDemo { request["example"] = true }
+    if name == "analyze" { request["prepareIfNeeded"] = true }
+    call("science." + name, arguments: request)
 }
 
 func operationCommand() -> Never {
@@ -612,6 +914,24 @@ Omit it to keep using your existing unnamed connection; --label only changes the
 
   hooke api GET|POST <path> [json]        Call a discovered agent-door resource.
   hooke download <path> --output FILE    Stream an authorized output into a new file.
+  hooke start                            Link this checkout and segment the included CC0 image locally.
+  hooke start analyze|compare ...        Link and run the named local task instead, using its normal inputs.
+  hooke init [--project ID] [--cloud]    Link this checkout. New Projects are local-only unless --cloud is requested.
+  hooke doctor | tools --for FILE        Inspect supported analyses and preparation requirements.
+  hooke prepare TOOL                     Ask the owner to prepare this tool.
+  hooke analyze TOOL port=FILE ...       Run locally. Hooke asks on the Mac before required setup.
+                                          --params takes JSON, for example '{"pixel_size":0.5}'.
+  hooke analyze TOOL --example           Run with the included demonstration inputs.
+  hooke compare cell-eval2 --example     Review bundled synthetic reports, without installing a model.
+  hooke compare TOOL port=@OP ...        Compare earlier operations or explicitly named score files.
+  hooke compare cell-eval2 real=FILE baseline=FILE candidate=FILE
+                                         Score two predictions locally on one held-out fold.
+  hooke compare segmentation image=FILE --params '{"pixel_size":0.8}'
+                                         Compare local InstanSeg defaults with the requested settings.
+  hooke compare cell-eval2 baseline=DIR candidate=DIR
+                                         Review two saved cell-eval2 reports.
+  hooke cloud TOOL image=FILE            Ask for one approved provider call.
+  hooke history | report [OP]            Get evidence in Markdown or --json.
   hooke status [--wait]                  Is Hooke open, and are you connected? --wait opens it and waits.
   hooke connect                          Connect; the researcher confirms once in Hooke's dialog.
   hooke skill update                     Refresh the Hooke skill; changes no connection.
@@ -635,7 +955,8 @@ case "skill":
     guard words.first == "update" else { fail("Did you mean hooke skill update --agent <kind>?") }
     let path = installSkill(agent: agent())
     if jsonOutput { printJSON(["ok": true, "skill": path]) } else { say("The Hooke skill is up to date at \(path).") }
-case "tools": tools()
+case "tools": if options["for"] != nil { repoCommand(command) } else { tools() }
+case "start", "init", "doctor", "prepare", "analyze", "compare", "history", "report", "cloud": repoCommand(command)
 case "example": call("example", arguments: [:])
 case "call", "run":
     guard let tool = words.first else { fail("Say which tool.", next: "hooke tools lists them") }

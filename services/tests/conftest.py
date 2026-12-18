@@ -58,16 +58,11 @@ def _isolated_provider_credentials(monkeypatch):
 
 
 @pytest.fixture
-def microsam_available(monkeypatch, tmp_path):
-    """A local adapter path for tests with a stand-in GPU. No interpreter is launched.
+def microsam_ready(monkeypatch):
+    """Exercise selection with a scripted worker, independent of the developer's optional environment."""
+    from orchestrator import operations
 
-    Without this fixture the same catalog depends on a retired environment in the
-    developer's home. Missing installations and actual adapter startup have their own tests.
-    """
-    path = tmp_path / "microsam" / "bin" / "python"
-    path.parent.mkdir(parents=True)
-    path.touch()
-    monkeypatch.setenv("MICROMIND_MICROSAM_PYTHON", str(path))
+    monkeypatch.setitem(operations.INSTALLED, "micro-sam", lambda: "")
 
 
 @pytest.fixture

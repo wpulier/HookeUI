@@ -20,3 +20,11 @@ https://github.com/CellProfiler/examples/issues/41
 
 SHA-256 of original: `2751ba667c4067c5d30817cff004aa06f6f6287f1cdbb5b8c9c6a500308cb456`.
 This specimen is an example input, not annotated biological ground truth.
+
+# Synthetic coverage example
+
+`coverage.h5ad` is a Hooke-generated test matrix with four observations and two features. It contains synthetic labels only. The matching target list is generated in `door/science.py` with T1, T2 and T3. T3 is deliberately absent. No experimental data or patient identifiers are included.
+
+# Synthetic report pair
+
+The cell-eval2-shaped reports in `eval/` are invented test values for 120 fictional targets. They illustrate mixed metric directions and changed coverage. No participant data, official scores or training runs are included.

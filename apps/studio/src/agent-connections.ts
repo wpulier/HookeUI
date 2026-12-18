@@ -1,4 +1,5 @@
 import './agent-connections.css';
+import { reviewRequests } from './repository';
 import { mountProjectAccess } from './agent-project-access';
 import { StudioSheet } from './sheet';
 
@@ -6,7 +7,7 @@ import { StudioSheet } from './sheet';
  *  confirm an agent the `hooke` command is connecting, and Settings' list of connected agents with Disconnect. The
  *  server tells open studios about every change (`agent-connections`); the studio also reads the list when it mounts. */
 
-export interface PendingAgent { id: string; label: string; kind: string; code: string; at: number; expiresAt: number; state: string }
+export interface PendingAgent { repoScope?: string; id: string; label: string; kind: string; code: string; at: number; expiresAt: number; state: string }
 export interface AgentConnection { id: string; label: string; kind: string; at: number; revokedAt: number | null }
 export interface AgentConnectionsState { pending: PendingAgent[]; connections: AgentConnection[]; playbook?: string; channel?: string }
 export interface AgentConnectionsMessage extends AgentConnectionsState { type: 'agent-connections' }
@@ -42,7 +43,7 @@ export function parseAgentConnections(value: unknown): AgentConnectionsState {
   if (!isObject(value) || !Array.isArray(value.pending) || !Array.isArray(value.connections)) throw new Error('Connected agents could not be read.');
   const pending = value.pending.map(p => {
     if (!isObject(p) || !str(p.id) || !str(p.label) || !str(p.kind) || !str(p.code) || !num(p.at) || !num(p.expiresAt) || !str(p.state)) throw new Error('Connected agents could not be read.');
-    return { id: p.id, label: p.label, kind: p.kind, code: p.code, at: p.at, expiresAt: p.expiresAt, state: p.state } as PendingAgent;
+    return { ...(str(p.repoScope) ? {repoScope:p.repoScope} : {}), id: p.id, label: p.label, kind: p.kind, code: p.code, at: p.at, expiresAt: p.expiresAt, state: p.state } as PendingAgent;
   });
   const connections = value.connections.map(c => {
     if (!isObject(c) || !str(c.id) || !str(c.label) || !str(c.kind) || !num(c.at) || !(c.revokedAt === null || num(c.revokedAt))) throw new Error('Connected agents could not be read.');
@@ -51,6 +52,7 @@ export function parseAgentConnections(value: unknown): AgentConnectionsState {
   // The page an agent follows to connect to this app's channel (door api.playbook); only a hookeui.org page is shown.
   const playbook = str(value.playbook) && /^https:\/\/hookeui\.org\/[\w./-]+\.md$/.test(value.playbook as string)
     ? value.playbook as string : undefined;
+  if (value.reviews === true) void reviewRequests();
   return { pending, connections, ...(playbook ? { playbook } : {}), ...(str(value.channel) ? { channel: value.channel as string } : {}) };
 }
 
@@ -161,7 +163,7 @@ export class AgentConnections {
     if (native) {
       // The Mac app's own dialog asks and answers; the workspace shows nothing of its own.
       this.answered.add(p.id);
-      void native.postMessage({ id: p.id, label: p.label, code: p.code }).catch(() => { this.answered.delete(p.id); });
+      void native.postMessage({ id: p.id, label: p.label, code: p.code, ...(p.repoScope ? {repoScope:p.repoScope} : {}) }).catch(() => { this.answered.delete(p.id); });
       return;
     }
     const words = confirmWords(p);
@@ -308,8 +310,8 @@ export class AgentConnections {
       prompt.value = (channel === 'development'
         ? 'Connect me to this running Hooke development checkout. Read docs/testing/agent-connection.md and .agents/skills/hooke/SKILL.md in the checkout. Use its development CLI and configured HOOKE_DOOR_URL. Do not install or switch to Stable or Beta. If the checkout or CLI location is missing, ask for it.'
         : `Connect me to Hooke. Fetch ${playbook} and follow it.`)
-        + (id ? ` Continue in my existing Project ${id}. Check your access first; if access is missing, explain what is needed. Do not create a replacement Project.` : '')
-        + ' Discover the available capabilities through Hooke and keep work and results in the Project.';
+        + (id ? ` Continue in my existing Project ${id}. From a research checkout, use hooke init --project ${id} with your own agent selector. Use hooke history to resume. Otherwise check Project access first. Do not create a replacement Project.` : '')
+        + ' If I named a task, go straight to it. Otherwise show what I can run locally. Keep results in the Project.';
       try { await navigator.clipboard.writeText(prompt.value); status.textContent = 'Copied. Paste into your agent; nothing has been sent.'; }
       catch { prompt.hidden = false; prompt.focus(); prompt.select(); status.textContent = 'Copy the selected prompt and paste it into your agent.'; }
     };

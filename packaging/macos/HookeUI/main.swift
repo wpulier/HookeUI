@@ -527,11 +527,13 @@ final class Studio: NSObject, WKUIDelegate, WKNavigationDelegate, WKDownloadDele
         configuration.userContentController.add(AgentAttention(origin: url), contentWorld: .page, name: "hookeAttention")
         configuration.userContentController.addScriptMessageHandler(AgentConnect(origin: url), contentWorld: .page,
                                                                     name: "hookeConnect")
+        configuration.userContentController.addScriptMessageHandler(RepositoryReview(origin: url), contentWorld: .page,
+                                                                    name: "hookeReview")
         configuration.userContentController.addScriptMessageHandler(AgentProjectGrant(origin: url), contentWorld: .page,
                                                                     name: "hookeProjectGrant")
         // The studio token, for this window's page only (main frame, before its scripts run).
         configuration.userContentController.addUserScript(WKUserScript(
-            source: "window.hookeStudioToken = \(String(reflecting: studioToken));",
+            source: "window.hookeStudioToken = \(String(reflecting: studioToken)); window.hookeAgentChannel = \(String(reflecting: channel.id));",
             injectionTime: .atDocumentStart, forMainFrameOnly: true))
         configuration.preferences.isElementFullscreenEnabled = true
         configuration.mediaTypesRequiringUserActionForPlayback = []
@@ -856,11 +858,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if plan.asksFirst && !consented {
             setup.ask(SetupWords.consent(services.runtimeDownload), target: self, accept: #selector(downloadAndOpen))
             Log.shared.line("asking before the first download")
-            agentState("asking", "Hooke is asking before its first download. Click Download and Open in the Hooke window.")
+            agentState("asking", "Review the request in the Hooke window.")
+            reviewStartup()
             return
         }
         setup.show(heading, text, SetupPhase(plan.stages.first ?? .open))
         run()
+    }
+
+    // No service runs before the first download. Only an untrusted request crosses the filesystem.
+    // The decision lives in this process and only signs the exact request after startup.
+    private func reviewStartup() {
+        guard !consented, !quitting else { return }
+        let url = places.support.appendingPathComponent(RepositoryConsent.file)
+        if let meta = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey, .isSymbolicLinkKey]),
+           meta.isRegularFile == true, meta.isSymbolicLink != true, (meta.fileSize ?? 2049) <= 2048,
+           let date = meta.contentModificationDate, abs(date.timeIntervalSinceNow) < 120,
+           let text = try? String(contentsOf: url, encoding: .utf8),
+           let request = RepositoryConsent(text), request.target == "new" {
+            try? fm.removeItem(at: url)
+            let alert = NSAlert()
+            alert.messageText = "Connect \(request.label) to \(request.name)?"
+            alert.informativeText = "Only connect if you asked your agent. Check \(request.checkCode).\n\n"
+                + request.explanation + "\n\n" + SetupWords.consent(services.runtimeDownload, withAgent: true).text
+            alert.addButton(withTitle: "Don’t connect")
+            alert.addButton(withTitle: "Connect").keyEquivalent = ""
+            NSApp.activate(ignoringOtherApps: true)
+            if alert.runModal() == .alertSecondButtonReturn {
+                AgentConnect.acceptedStart = (request.scope, Date().addingTimeInterval(1800))
+                downloadAndOpen()
+                return
+            }
+            agentState("asking", RepositoryConsent.declined)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.reviewStartup() }
     }
 
     @objc func downloadAndOpen() {
@@ -1171,6 +1202,7 @@ final class AgentAttention: NSObject, WKScriptMessageHandler {
 /// sent to the server signed with this launch's key (door/native.py). The workspace only says a request is waiting.
 final class AgentConnect: NSObject, WKScriptMessageHandlerWithReply {
     let origin: URL
+    static var acceptedStart: (scope: String, until: Date)?
     private var asking: Set<String> = []
     init(origin: URL) { self.origin = origin }
 
@@ -1180,23 +1212,37 @@ final class AgentConnect: NSObject, WKScriptMessageHandlerWithReply {
         guard message.frameInfo.isMainFrame, source?.scheme == origin.scheme, source?.host == origin.host,
               source?.port == origin.port, let body = message.body as? [String: Any],
               let id = body["id"] as? String, let label = body["label"] as? String, let code = body["code"] as? String,
-              id.range(of: #"^pc_[0-9a-f]{24}$"#, options: .regularExpression) != nil
+              code.range(of: #"\A[A-Z0-9]{3}-[A-Z0-9]{3}\z"#, options: .regularExpression) != nil,
+              id.range(of: #"\Apc_[0-9a-f]{24}\z"#, options: .regularExpression) != nil
         else { reply(nil, "Not a connection request from this workspace."); return }
         guard !asking.contains(id) else { reply(["state": "asking"], nil); return }
         guard let key = agentConfirmKey else { reply(nil, "This Hooke has no confirm key; restart Hooke."); return }
+        let request = (body["repoScope"] as? String).flatMap(RepositoryConsent.init)
+        guard body["repoScope"] == nil || request?.label == label else { reply(nil, "Invalid repository request."); return }
+        let proofCode = request.map { code + "\n" + $0.scope } ?? code
         asking.insert(id)
         DispatchQueue.main.async { [self] in
             NSApp.activate(ignoringOtherApps: true)
             let window = NSApp.windows.first { $0.contentView is WKWebView }
             window?.makeKeyAndOrderFront(nil)
             let alert = NSAlert()
-            alert.messageText = "Connect \(label) to Hooke?"
-            alert.informativeText = Self.words(label: label, code: code)
+            if let request, let accepted = Self.acceptedStart,
+               accepted.scope == request.scope, accepted.until > Date() {
+                Self.acceptedStart = nil
+                self.send(id: id, code: proofCode, answer: "connect", key: key) { ok, says in
+                    self.asking.remove(id)
+                    reply(["answer": "connect", "ok": ok, "says": says], nil)
+                }
+                return
+            }
+            alert.messageText = "Connect \(label) to \(request?.name ?? "Hooke")?"
+            alert.informativeText = request.map { "Only connect if you asked your agent. Check \(code).\n\n" + $0.explanation }
+                ?? Self.words(label: label, code: code)
             alert.addButton(withTitle: "Don’t connect")  // the default: a stray Return never connects an agent
             alert.addButton(withTitle: "Connect").keyEquivalent = ""
             let answered: (NSApplication.ModalResponse) -> Void = { [self] response in
                 let answer = response == .alertSecondButtonReturn ? "connect" : "decline"
-                self.send(id: id, code: code, answer: answer, key: key) { ok, says in
+                self.send(id: id, code: proofCode, answer: answer, key: key) { ok, says in
                     self.asking.remove(id)
                     reply(["answer": answer, "ok": ok, "says": says], nil)
                 }
@@ -1234,6 +1280,36 @@ final class AgentConnect: NSObject, WKScriptMessageHandlerWithReply {
     }
 }
 
+
+/// Only the exact words presented natively can authorize a repository link, setup or one provider call.
+final class RepositoryReview: NSObject, WKScriptMessageHandlerWithReply {
+    let origin: URL
+    private var asking = false
+    init(origin: URL) { self.origin = origin }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler reply: @escaping (Any?, String?) -> Void) {
+        let source = message.frameInfo.request.url
+        guard !asking, message.frameInfo.isMainFrame, source?.scheme == origin.scheme, source?.host == origin.host,
+              source?.port == origin.port, let body = message.body as? [String: Any],
+              let id = body["id"] as? String, id.range(of: #"^[a-f0-9]{32}$"#, options: .regularExpression) != nil,
+              let text = body["text"] as? String, text.utf8.count <= 4096,
+              let key = agentConfirmKey else { reply(nil, "Invalid Hooke request."); return }
+        asking = true
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Allow this agent request?"
+        alert.informativeText = text
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Allow once").keyEquivalent = ""
+        let answer = alert.runModal() == .alertSecondButtonReturn ? "allow" : "decline"
+        asking = false
+        guard let signature = key.sign(Data("hooke-repository-v1\n\(id)\n\(answer)\n\(text)".utf8)) else {
+            reply(nil, "Couldn't sign this answer."); return
+        }
+        reply(["id": id, "answer": answer, "signature": signature], nil)
+    }
+}
 
 /// Grants belong to the owner, never an agent token. The server supplies the exact
 /// current choice; a one-use signature binds this dialog to that Project and connection.

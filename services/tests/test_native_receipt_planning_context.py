@@ -156,6 +156,20 @@ def test_verbose_native_receipts_keep_later_original_outputs_args_and_failures_i
             assert RETAINED in captured[-1]['summary']
             assert rig.app.hub.resources.picture(first.id, 0, first.day)[0] == first_pixels
             assert rig.app.hub.resources.picture(second.id, 0, second.day)[0] == second_pixels
+            # The final provider ticket closes before the answer is journaled.
+            # Wait for the actual on-disk record, then verify all original receipts.
+            def answer_recorded():
+                path = rig.app.agent.interaction_log
+                if not path.exists():
+                    return False
+                for line in path.read_bytes().splitlines(keepends=True):
+                    if line.endswith(b'\n') and b'query-answer' in line:
+                        row = json.loads(line)
+                        if row.get('kind') == 'query-answer' and row.get('turnId') == initial['turnId']:
+                            return True
+                return False
+
+            await eventually(answer_recorded, 'SETUP: original query answer must reach its interaction log')
             full = assert_original_journals(rig, original, captured, initial['turnId'], initial['actions'])
             assert all(run.wire(full=True) == wire for run, _, wire in owned)
             windows = [full[index]['outputs'][0] for index in (0, 3)]

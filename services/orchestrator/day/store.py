@@ -345,13 +345,13 @@ class SessionStore:
                                       **({"researchStarter": research_starter} if research_starter else {})})
         return sid
 
-    def create_retained(self, name: str, *, actor: str) -> "SessionStore":
-        """Create a local-only Project without changing active session, stage or preferences."""
+    def create_retained(self, name: str, *, actor: str, local_only: bool = True) -> "SessionStore":
+        """Create a retained Project (local-only by default) without changing active session, stage or preferences."""
         from .ownership import namespace
         if self.locations is not None:
             with self._switching:
                 root = self.locations.create(name, date=self.date, preferences=self.user_prefs,
-                    actor=actor, clock=self.clock)
+                    actor=actor, clock=self.clock, local_only=local_only)
                 store = SessionStore(self.root, self.clock, session=root.session, prefs=self.user_prefs,
                     catalogue=self.catalogue, locations=self.locations)
                 self._elsewhere[root.session] = store
@@ -359,7 +359,7 @@ class SessionStore:
         with self._switching, namespace(self.journal.root):
             sid = sids.next_sid(self.journal.root, self.date)
             header = {"type": "session-started", "session": sid, "name": " ".join(name.split())[:80],
-                      "created": round(self.clock(), 3), "from": None, "by": actor, "localOnly": True}
+                      "created": round(self.clock(), 3), "from": None, "by": actor, "localOnly": local_only}
             store = SessionStore(self.root, self.clock, session=sid, prefs=self.user_prefs,
                                  catalogue=self.catalogue, _header=header)
             self._elsewhere[sid] = store

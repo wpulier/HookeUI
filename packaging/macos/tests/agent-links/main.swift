@@ -7,6 +7,27 @@ func check(_ ok: Bool, _ what: String) {
     if ok { print("ok: \(what)") } else { print("FAIL: \(what)"); failures += 1 }
 }
 
+let digest = String(repeating: "a", count: 64)
+let scoped = "repo-v1|codex|\(digest)|\(digest)|lab/field|new|Q29kZXg="
+check(RepositoryConsent(scoped)?.label == "Codex", "the first launch can show the signed scope")
+for bad in ["extra|" + scoped, scoped + "|more", scoped.replacingOccurrences(of: "lab/field", with: "lab\nfield"),
+            scoped.replacingOccurrences(of: digest, with: "short")] {
+    check(RepositoryConsent(bad) == nil, "reject malformed connection intent")
+}
+// Foundation resolves aliases on disk. A fictional URL without a file cannot stand in for a process.
+let qaName = "Signed Hooke-\(UUID().uuidString).app"
+let qaBundle = URL(fileURLWithPath: "/tmp/\(qaName)")
+let qaExecutable = qaBundle.appendingPathComponent("Contents/MacOS/HookeUI")
+try FileManager.default.createDirectory(at: qaExecutable.deletingLastPathComponent(), withIntermediateDirectories: true)
+try Data().write(to: qaExecutable)
+check(AgentState.ownsProcess(executable: "/private/tmp/\(qaName)/Contents/MacOS/HookeUI", bundle: qaBundle),
+      "the same running application is found through both temporary path spellings")
+check(!AgentState.ownsProcess(executable: "/tmp/Other.app/Contents/MacOS/HookeUI", bundle: qaBundle),
+      "a different copy cannot claim this state file")
+check(!AgentState.ownsProcess(executable: qaBundle.appendingPathComponent("Contents/Helpers/hooke").path, bundle: qaBundle),
+      "a helper process cannot claim to be the running app")
+try FileManager.default.removeItem(at: qaBundle)
+
 let page = "#measurements/e1?session=2026-10-28.2&revision=0"
 check(AgentLinks.isPage(page), "a result's measurements page may open")
 for bad in ["javascript:alert(1)", "#settings", "#measurements/e1<script>", "https://evil.example/#measurements/e1", ""] {

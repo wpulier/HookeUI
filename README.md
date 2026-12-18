@@ -8,6 +8,8 @@ results in Projects so you can return to your work.
 
 HookeUI runs locally and **requires no Hooke account**.
 
+**Working in Claude Code or Codex?** In a build with [repository support](docs/adr/0032-repository-science-on-the-agent-door.md), use the [bundled command](.agents/skills/hooke/SKILL.md) from your checkout. Use `hooke start` for a real InstanSeg run on the included CC0 field. For your own inputs use `hooke start analyze …` or `hooke start compare …` instead. For a new local connection, one **Connect** on your Mac links the checkout and approves on-demand setup of the listed local tools. Go straight to your task. Compare prediction scores or segment a microscope image. The next authorized agent can resume with `hooke history`. GitHub access is optional.
+
 [Download Stable](https://github.com/wpulier/hookeui.org/releases/latest) ·
 [Download Beta](https://github.com/wpulier/hookeui-beta/releases/latest) ·
 [User guide](https://hookeui.org/docs/) ·

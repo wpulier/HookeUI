@@ -6,6 +6,13 @@ import Security
 
 /// Where this copy of Hooke is, written by the app to its support folder (one per channel) and read by `hooke`.
 struct AgentState: Codable, Equatable {
+    // proc_pidpath and Foundation can spell the same app /private/tmp/... and /tmp/....
+    static func ownsProcess(executable: String, bundle: URL) -> Bool {
+        let expected = bundle.appendingPathComponent("Contents/MacOS/HookeUI")
+        return URL(fileURLWithPath: executable).resolvingSymlinksInPath().path ==
+            expected.resolvingSymlinksInPath().path
+    }
+
     var format = 1
     var channel: String
     var bundleId: String
@@ -35,6 +42,41 @@ struct AgentState: Codable, Equatable {
               let state = try? JSONDecoder().decode(AgentState.self, from: data), state.format == 1,
               phases.contains(state.phase) else { return nil }
         return state
+    }
+}
+
+/// The early setup note is untrusted. It can only *ask* for the same consent as a
+/// live connection. No token, secret or approval is ever written here.
+struct RepositoryConsent {
+    static let file = "pending-repo-connect.txt"
+    static let declined = "Connection declined. Run hooke init again when ready."
+    let scope: String
+    let name: String
+    let label: String
+    let target: String
+    let checkCode: String
+
+    init?(_ scope: String) {
+        let f = scope.components(separatedBy: "|")
+        guard f.count == 7, f[0] == "repo-v1", ["claude-code","codex","cursor","other"].contains(f[1]),
+              f[2].range(of: #"\A[a-f0-9]{64}\z"#, options: .regularExpression) != nil,
+              f[3].range(of: #"\A[a-f0-9]{64}\z"#, options: .regularExpression) != nil,
+              f[4].range(of: #"\A[A-Za-z0-9_.-]{1,100}(/[A-Za-z0-9_.-]{1,100})?\z"#, options: .regularExpression) != nil,
+              f[5].range(of: #"\A(new|[0-9.-]{1,64})\z"#, options: .regularExpression) != nil,
+              let data = Data(base64Encoded: f[6]), let text = String(data: data, encoding: .utf8),
+              (1...40).contains(text.count), text.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+        self.scope = scope
+        name = f[4]
+        target = f[5]
+        label = text
+        checkCode = String(f[2].prefix(8)).uppercased()
+    }
+
+    var explanation: String {
+        let project = target == "new" ? "a new local Project" : "local Project \(target)"
+        return "Link \(name) to \(project). \(label) can read and contribute files and results. Hooke leaves your Git repo unchanged.\n\n"
+            + "When requested, Hooke can download and run target coverage, cell-eval2 and InstanSeg on this Mac. Downloads can take several minutes and gigabytes. No paid calls.\n\n"
+            + "Your agent may send what it reads to its provider. Disconnect in Settings → Connected agents."
     }
 }
 

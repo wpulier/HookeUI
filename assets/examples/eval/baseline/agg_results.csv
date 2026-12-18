@@ -1,0 +1,2 @@
+statistic,pds_cosine,expr_mse_unbiased_capped_norm,de_wilcoxon_lfc_nmae,de_wilcoxon_direction_fidelity_yield_raw,de_wilcoxon_direction_reach_raw,de_wilcoxon_sig_jaccard
+mean,0.602,1.04,0.9,0.531,0.45,0.103

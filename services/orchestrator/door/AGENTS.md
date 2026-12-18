@@ -374,3 +374,17 @@ connected one does, as itself:
   (`/api/agents`, window only), and `start_agent`, `agents`, `agent_note` and `stop_agent` are declared not runnable for
   agents in `agent_runnable.py`, as is `answer_agent`.
 
+
+## Repository science (ADR 0032)
+
+`repositories.py` keeps a host-local checkout → Project mapping and asks the native owner to sign exact single-use choices. The mapping confers no access. `science.py` routes a reviewed tool to the existing install, matrix and native execution paths. `score_review.py` checks compatible score evidence. `science_images.py` retains labels and preview bytes, with a separately signed single-image fal operation. The shared history endpoint returns only this Project's repository experiments. Generic live actions keep their local-only policy. When a local analysis requests setup, validate its ports first and require a signed installation decision unless the owner covered this tool in Connect below. Coverage includes a bounded excerpt of missing labels from the verified output. Imported cell-eval2 reviews are reusable within an authorized Project only when all six role-specific file hashes, reader version and retained review match. The result keeps the original actor and revision. Retry keys remain private. There is no automatic reuse of model executions or paid calls. Run `tests/test_repository_science.py` and `tests/test_repository_cli.py` for the server and Swift client contracts.
+
+## A local checkout with a new connection
+
+The native signature covers the short code plus the exact repo-v1 scope. This includes
+the agent kind and label, claim secret digest, checkout, repo name and target (new or
+a specific local Project). Only a successful token claim yields a one-use, two-minute
+link approval for that actor. Recheck the target while holding the link lock. No
+browser-only approval, explicit Project selection or cloud route gets this shortcut.
+Auto-preparation is stored per linked actor, applies only to a requested analysis
+with the three named local tools, and is lost on unlink. Explicit prepare still asks. Queued, approved downloads and installs tell the client to wait. Incompatible report evidence asks for matching references and settings.

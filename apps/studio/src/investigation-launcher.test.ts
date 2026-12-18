@@ -120,3 +120,11 @@ test('a local microscope reads its actual connection and requires an explicit Pr
   Array.from(dialog.querySelectorAll('button')).find(b=>b.textContent==='Start Project')!.dispatchEvent(new Event('click'));
   expect(actions.start).toHaveBeenCalledWith('microscope');
 });
+
+test('uses the exact bundled CLI for the open channel without requiring a blank Project', async () => {
+  const {repoPrompt} = await import('./investigation-launcher');
+  expect(repoPrompt('beta')).toContain('"/Applications/HookeUI Beta.app/Contents/Helpers/hooke"');
+  expect(repoPrompt('stable')).toContain('"/Applications/HookeUI.app/Contents/Helpers/hooke"');
+  expect(repoPrompt('beta')).toContain('Run start here once');
+  expect(repoPrompt('beta')).toContain('InstanSeg on the included CC0 image');
+});

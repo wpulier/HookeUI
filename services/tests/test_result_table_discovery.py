@@ -63,9 +63,9 @@ def test_new_table_routing_hint_is_small_and_never_reads_rows(tmp_path, monkeypa
     day, results, entry, values = retained(tmp_path)
     assert entry['tableDescriptor'] == {'format': 1, 'sha256': values['producer']['sha256']}
     assert len(json.dumps(entry['tableDescriptor'])) < 100
-    # Restore process-wide filesystem calls before pytest removes its temporary directory.
-    with monkeypatch.context() as patch:
-        patch.setattr('orchestrator.resources.os.open', lambda *a, **kw: pytest.fail('New index reread table rows'))
+    # Restore process-wide filesystem calls before pytest removes the temporary tree.
+    with monkeypatch.context() as local:
+        local.setattr('orchestrator.resources.os.open', lambda *a, **kw: pytest.fail('New index reread table rows'))
         assert results.table_candidate(entry, day.sid)
         assert not results.table_candidate(entry, '2026-10-21')
 

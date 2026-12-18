@@ -152,6 +152,15 @@ describe('Settings → Connected agents', () => {
 });
 
 describe('in the Mac app', () => {
+  it('passes the exact repository scope to the native signer', () => {
+    const { connections } = rig();
+    const postMessage = vi.fn().mockResolvedValue({ answer: 'connect', ok: true });
+    connections.native = () => ({ postMessage });
+    const request = pending({ repoScope: 'repo-v1|opaque' });
+    connections.apply(parseAgentConnections({ pending: [request], connections: [] }));
+    expect(postMessage).toHaveBeenCalledWith({ id: request.id, label: request.label, code: request.code, repoScope: request.repoScope });
+  });
+
   it('hands the request to the native dialog and shows no web sheet', async () => {
     const { connections, sheet, calls } = rig();
     const posted: unknown[] = [];
@@ -191,6 +200,7 @@ describe('Project connection entrance', () => {
     project = 'p2'; await buttons(host)[0].onclick();
     expect(writeText.mock.calls[0][0]).toContain('https://hookeui.org/get-started-beta.md');
     expect(writeText.mock.calls[0][0]).toContain('existing Project p2');
+    expect(writeText.mock.calls[0][0]).toContain('hooke init --project p2');
     expect(writeText.mock.calls[0][0]).toContain('Do not create a replacement Project');
     expect(calls).toHaveLength(1); expect(calls[0].init?.method).toBeUndefined();
     expect(host.textContent).toContain('nothing has been sent');

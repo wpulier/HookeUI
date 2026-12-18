@@ -1144,14 +1144,15 @@ def work_words(found: list[dict], asked: list[str], kinds: Mapping[str, str], *,
                   + (" (community, not reviewed here)" if n.get("badge") == "community" else "") for n in fresh[:6]]
     out = [head, block("\n".join(lines) or "None.", tag="catalog-facts", source="catalog manifests and local checks",
                        limit=8000)]
-    out.append("Adding one not in the catalog (the user, on the Toolbox's Add a capability): "
-               + (f"from a link to {', '.join(ways[:-1]) + ' or ' + ways[-1] if len(ways) > 1 else ways[0]}, each checked "
-                  "here first; for any other link, " if ways else "no reviewed code here runs one from a link for this work; ")
-               + "Have an AI build it drafts an adapter, used once the user reviews it.")
+    # Keep the inventory in the answer window ahead of instructions for adding new entries.
     shared = shared_kinds()
     others = {o: sum(o in (r.get("does") or []) for r in rows) for o in kinds if o not in asked and o in shared}
     if any(others.values()):
         out.append("Other kinds of work in the catalog (does): " + "; ".join(f"{o} ({n})" for o, n in others.items() if n) + ".")
+    out.append("Adding one not in the catalog (the user, on the Toolbox's Add a capability): "
+               + (f"from a link to {', '.join(ways[:-1]) + ' or ' + ways[-1] if len(ways) > 1 else ways[0]}, each checked "
+                  "here first; for any other link, " if ways else "no reviewed code here runs one from a link for this work; ")
+               + "Have an AI build it drafts an adapter, used once the user reviews it.")
     return "\n".join(out)
 
 

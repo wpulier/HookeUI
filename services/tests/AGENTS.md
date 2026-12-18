@@ -235,7 +235,7 @@ diagnostics after measurement; slow samples remain failures.
 `test_sim_admission.py` covers synthetic credential isolation and readiness refusals;
 those tests are not model-performance evidence.
 
-The `model-load` scenario retains its existing per-phase frame headers/receipt times, raw click times,
+The `model-load` scenario samples the selected model during the existing switch interval and records `healthDuringSwitch` in place of a redundant end poll. It retains the per-phase frame headers/receipt times, raw click times,
 before/after bridge counts and orchestrator health samples in `Outcome.observations`, including failed gates.
 These expose source sequence gaps, skipped/reconnect counters and analysis tails without extra polling,
 JPEG retention or changed workloads/thresholds. They do not identify internal analysis substep cost or
@@ -995,6 +995,10 @@ near-end/safe-position probes and full-sequence results are separate evidence.
 
 `test_matrix_projection.py` also checks version-2 complementary observation partitions: disjoint/full membership, exact counts and source identities, source-order/expression independence, bounded partition schema, sampling within a fold, explicit exclusions and refusal of empty declared groups. These are synthetic partition mechanics, not evidence of a sealed holdout or scientific validation.
 
+Scope process-wide filesystem mocks to the operation under test so pytest can clean up temporary trees. Wait for the original query-answer journal entry before checking its receipt contents. Closing a provider ticket can precede logging.
+
+The repository CLI tests require one start invocation to link before local analysis, pin the Project, keep retry keys independent and avoid reading unnamed checkout files.
+
 Research coordination regressions use synthetic inputs with real immutable stores and authenticated HTTP: concurrent claims, stale plans, dependencies, expiry, contributor/read/revocation boundaries, experiment allowance and cross-contributor operation reuse. Studio initiation tests use a synthetic DOM for draft/review safeguards. These are not actual agent continuation, browser quality or a budget-qualified scientific comparison.
 
 `test_agent_approved_diagnostic.py` checks imported diagnostic discovery, explicit
@@ -1026,14 +1030,14 @@ profiles, removal and recollection. Follow-clicks simulation sends each candidat
 with that candidate's observed frame and records refusals. Synthetic moving-frame tests protect
 that pairing and preserve slow samples; real model latency remains a separate measured gate.
 
+Tests that script the worker and require optional micro-sam availability declare the microsam_ready fixture. It replaces only the installation probe in those tests. Missing-environment and execution tests retain their own setup.
+
 ### Interaction regression checks
 
 Run `make test-interactions` for both sides of a request.
 `test_studio_processes.py` checks that restarting the dev server leaves Vitest
 and Vite builds running in the same checkout.
 
-The comparison, readiness, catalog and replay tests that assume an installed micro-sam adapter request the
-`microsam_available` fixture. It supplies only a presence marker for the stand-in GPU.
 Actual availability and real model execution are separate checks.
 
 The [live and research audit](../../docs/architecture/live-research-audit.md) lists

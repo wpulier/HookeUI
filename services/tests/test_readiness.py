@@ -42,7 +42,7 @@ def sam3_code(monkeypatch):
 
 
 @pytest.mark.parametrize("keys", [NO_KEYS, ALL_KEYS], ids=["no keys", "every key"])
-@pytest.mark.usefixtures("microsam_available")
+@pytest.mark.usefixtures("microsam_ready")
 def test_legacy_choices_are_unchanged_with_sam3_code_available(keys, sam3_code):
     # The pre-ADR-0019 oracle only knew installation needs of operation-selected roles.
     # It missed outline_repair's catalog requirement. Compare its historical code-present

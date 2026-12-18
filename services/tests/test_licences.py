@@ -40,7 +40,7 @@ def test_an_invalid_nonempty_edition_still_refuses_research_components(monkeypat
     assert licence_refusal({"op": "cells", "model": "cellpose-sam"})["licence"]
 
 
-@pytest.mark.usefixtures("microsam_available")
+@pytest.mark.usefixtures("microsam_ready")
 def test_the_default_catalogue_offers_research_models_but_not_unmade_weights(monkeypatch, tmp_path):
     monkeypatch.delenv("MICROMIND_EDITION", raising=False)
     monkeypatch.setenv("MICROMIND_MODELS_DIR", str(tmp_path / "models"))

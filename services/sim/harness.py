@@ -924,15 +924,22 @@ async def _model_load(stack: Stack, viewer: Viewer, spots: list[dict]) -> Outcom
         reply = await reply_to(request, 20)
         return (time.perf_counter() - start) * 1000 if reply and reply.get("ok") else None
 
-    async def measure(phase: str, seconds: float, clicks: int, watch=None) -> dict:
-        """The view, clicks, the loop and the follower over `seconds`; `watch(health)` sees health each second."""
+    async def measure(phase: str, seconds: float, clicks: int, watch=None, switch_sample=None) -> dict:
+        """Keep the boundary samples and one health poll per second of workload."""
         h0 = await stack.orch_health()
+        if watch is not None:
+            if switch_sample is not None:
+                watch(switch_sample)
+            watch(h0)
         t0 = time.time()
         times = []
         seen: list[dict] = []
 
         async def poll() -> None:
-            while time.time() - t0 < seconds:
+            # The cold click already spent one poll during the model switch.
+            # Keep the end boundary at t0 + seconds and all original timing gates.
+            duration = seconds - int(switch_sample is not None)
+            while time.time() - t0 < duration:
                 await asyncio.sleep(1.0)
                 try:
                     health = await stack.orch_health()
@@ -952,6 +959,8 @@ async def _model_load(stack: Stack, viewer: Viewer, spots: list[dict]) -> Outcom
         await asyncio.sleep(max(0.0, seconds - (time.time() - t0)))
         await polling
         h1 = await stack.orch_health()
+        if watch is not None:
+            watch(h1)
         b1, m1 = (await stack.bridge_health()).get("frameCount", 0), time.monotonic()
         got = viewer.frames_since(t0)
         arrivals = [t for t, _, _ in got]
@@ -966,6 +975,7 @@ async def _model_load(stack: Stack, viewer: Viewer, spots: list[dict]) -> Outcom
             "phase": phase, "startedAt": t0, "requestedSeconds": seconds,
             "monotonicBefore": m0, "monotonicAfter": m1,
             "bridgeFramesBefore": b0, "bridgeFramesAfter": b1,
+            **({"healthDuringSwitch": switch_sample} if switch_sample is not None else {}),
             "healthBefore": h0, "healthSamples": seen, "healthAfter": h1,
             "clickMs": list(times),
             "frames": [{"receivedAt": t, "header": h} for t, h, _ in got],
@@ -1021,10 +1031,10 @@ async def _model_load(stack: Stack, viewer: Viewer, spots: list[dict]) -> Outcom
         for p in processes:
             p.wait()
 
-    def watcher(found: list[str]):
+    def watcher(found: list[str], expected: str | None = None):
         def watch(health: dict) -> None:
             for w in (health.get("machine") or {}).get("ours") or []:
-                if w.get("loading"):
+                if w.get("loading") and (expected is None or expected in w["loading"]):
                     found.append(f"{w.get('name')} {w.get('cpu')}%")
         return watch
 
@@ -1078,34 +1088,31 @@ async def _model_load(stack: Stack, viewer: Viewer, spots: list[dict]) -> Outcom
         print(f"  (micro-sam is {why}: SAM 2.1 tiny instead)", flush=True)
     before = "edgetam"  # the default outline model (options.OUTLINE), which the sim's stack runs with
 
-    selection_health = []
-
-    async def cold_click(c: dict, observe=False) -> tuple[str, dict | None]:
+    async def cold_click(c: dict, *, observe=False) -> tuple[str, dict | None, dict | None]:
         """A click outlined by `model` (chosen in the settings for it, then put back)."""
-        if observe:
-            selection_health.append(await stack.orch_health())
         switched = await reply_to(await send({"type": "settings", "settings": {"outline": model}}), 10)
         _, header, _ = viewer.latest()
         request = await send({"type": "click", "frameId": header["id"], "x": c["x"], "y": c["y"], "identify": False})
-        # A short load can end inside this one-second switch. Keep the meter samples
-        # separately and finish polling before the timed click burst.
+        # A cold SAM 2.1 tiny load can finish in 300 ms. Observe the actual meter
+        # during the existing one-second switch, before the default is restored.
+        restore_at = time.monotonic() + 1.0
+        sample = None
         if observe:
-            sent = time.monotonic()
-            for i in range(4):
-                health = await stack.orch_health()
-                selection_health.append(health)
-                watcher(real_loading)(health)
-                await asyncio.sleep(max(0, sent + (i + 1) / 4 - time.monotonic()))
-        else:
-            await asyncio.sleep(1.0)  # the click has taken the model it was made with
+            await asyncio.sleep(0.2)
+            try:
+                sample = await asyncio.wait_for(stack.orch_health(), timeout=0.6)
+            except (TimeoutError, httpx.HTTPError):
+                pass
+        await asyncio.sleep(max(0.0, restore_at - time.monotonic()))
         await send({"type": "settings", "settings": {"outline": before}})
-        return request, switched
+        return request, switched, sample
 
+    from orchestrator.loads import model_name
     real_loading: list[str] = []
     cold_t0 = time.perf_counter()
-    request, switched = await cold_click(spots[1], observe=True)
-    cold = await measure(f"{model} loading", 10.0, CLICKS, watch=watcher(real_loading))
-    out.observations[-1]["selectionHealth"] = selection_health
+    request, switched, sample = await cold_click(spots[1], observe=True)
+    cold = await measure(f"{model} loading", 10.0, CLICKS, watch=watcher(real_loading, model_name(model)),
+                         switch_sample=sample)
     reply = await reply_to(request, 300)
     cold_s = time.perf_counter() - cold_t0
     # What this checks is that a cold model answers (loaded, ran, replied), never hung or timed out: the model's own
@@ -1125,7 +1132,7 @@ async def _model_load(stack: Stack, viewer: Viewer, spots: list[dict]) -> Outcom
     try:
         await asyncio.sleep(1.0)
         test = await send({"type": "gpu-test", "worker": "analysis", "sleep": 1.0, "seconds": 10.0})
-        request, _ = await cold_click(spots[0])
+        request, _, _ = await cold_click(spots[0])
         both = await measure("all at once", 12.0, CLICKS)
     finally:
         stop(outside_load)
