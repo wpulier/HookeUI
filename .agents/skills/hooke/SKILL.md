@@ -4,7 +4,7 @@ description: Use the researcher's Hooke app (HookeUI, a local microscopy and sci
 license: MIT
 compatibility: macOS 14+ on Apple silicon, with the Hooke app (HookeUI) installed from hookeui.org.
 metadata:
-  version: "1"
+  version: "3"
 ---
 
 # Working with Hooke
@@ -33,7 +33,11 @@ name displayed at connection time; it does not select credentials or grant acces
 Never retry a refused named connection using another connection's credentials.
 
 
-## Start every session the same way
+## Choose where to start
+
+For a research request from a Git checkout with the repository preview, **skip the general setup below** and start at Research from a Git checkout. For an assigned Study (`HOOKE_CONNECTION_FILE`), stay inside that assignment. Otherwise follow general setup.
+
+## General setup
 
 1. `hooke status --wait --json` opens Hooke if needed and says whether you're connected.
    - A first launch asks the researcher to click **Download and Open** in the Hooke window. Tell them, and wait.
@@ -49,7 +53,37 @@ Never retry a refused named connection using another connection's credentials.
    - `available` runs now. `setup` names its next step. Read this list rather than assuming what Hooke can do; it
      changes as the researcher adds capabilities.
 
-## Doing work
+## Research from a Git checkout
+
+Use the exact executable with your own selector. If sandboxed, request ordinary approval for that command if it needs Keychain or loopback access. Stop if denied. If this version lacks `init`, explain that a compatible build is required. Never substitute a different Project.
+
+1. From a new checkout, run **one command**. Use `hooke start` to run InstanSeg on the included real CC0 microscopy image when the user asks for a first result without files. For a named local task prefix the analyze or compare command below with `start`, e.g. `hooke start compare cell-eval2 baseline=old candidate=new`. Never choose an unrequested file. Skip status, standalone connect and prepare. Relay the request to click Connect. Let the download finish. Stop if denied. Keep Git untouched.
+2. To link only or choose a specific Project use `hooke init` with the optional `--project ID`. One Connect covers a new default local link and listed tools. An existing connection without a grant or an explicit Project may need separate permission. Once linked, omit start and run the requested task directly. Recover earlier evidence with `hooke history` and `hooke report OP`. Use `hooke tools --for FILE --json` for unfamiliar inputs.
+3. Report the measurement, limits and saved ID. Counts describe segmented objects, not identity or accuracy. Use `hooke compare cell-eval2 --example` for an explicitly requested synthetic report demonstration.
+   - `hooke analyze target-overlap matrix=study.h5ad targets=targets.csv` checks target coverage.
+   - `hooke compare cell-eval2 real=reference.h5ad baseline=a.h5ad candidate=b.h5ad` scores both predictions in one call.
+   - `hooke analyze vcc-fold-score real=reference.h5ad prediction=prediction.h5ad` produces a development score.
+     Compare two such results with `hooke compare cell-eval2 baseline=@OP1 candidate=@OP2`.
+     For existing cell-eval2 0.20.0 reports, pass `baseline=run-a candidate=run-b` instead. Each folder must
+     contain agg_results.csv, results.csv and run_meta.json. The same six reports reuse an existing review in this
+     Project. Preserve coverage warnings. Counting better metrics cannot decide a winner. The checkout revision
+     records the review, never proof of which code generated an imported score.
+   - `hooke compare segmentation image=field.png --params '{"pixel_size":0.8}'` compares defaults to a requested
+     calibration in one call. Substitute the requested µm per pixel. Both preview commands are returned.
+   - `hooke analyze instanseg-brightfield image=field.png` returns labels, pixel measurements and an outline preview.
+     With permission, use the returned `previewDownload` path in `hooke download 'PATH' --output preview.png` to inspect it.
+     Use a single grayscale 8-bit image up to 1,048,576 pixels and 8 MiB. Compare results on the same file with
+     `hooke compare segmentation baseline=@OP1 candidate=@OP2`. A segmentation cannot identify objects or prove accuracy.
+4. Return the operation ID, measured result and limitations. Use `hooke report OP` for Markdown or append `--json`
+   for inspectable evidence. Read earlier revisions and dirty checkouts as warnings. A second agent needs its own
+   approval. Use the same `--key` only to recover the same request after interruption.
+
+Default to local work. Only at the researcher's explicit request can a new link use `hooke init --cloud`.
+An existing local-only Project stays local. For one requested provider run, `hooke cloud sam3.1-cloud image=field.png
+--params '{"prompt":"nuclei"}'` asks for Mac approval to send a metadata-stripped JPEG and prompt to fal and charge
+their configured account. Never enter a key in chat. Do not retry a possible charge with a fresh request key.
+
+## Doing work with the general tool list
 
 What Hooke can do differs on every Mac: it is whatever this researcher has set up, built in or added, local or cloud.
 Never assume a capability exists. Read `hooke tools --json` and choose from it by its `task`, `inputs`, `outputs` and
@@ -62,8 +96,7 @@ Never assume a capability exists. Read `hooke tools --json` and choose from it b
     `inputSchema` lists.
   - It runs on what your Project has open, follows the work to its end and prints the outcome: what it found, a few
     preview rows when it measured something, and an **Open in Hooke** link.
-  - Through the door only work on this Mac runs. Capabilities that use cloud services (and the researcher's keys and
-    money) are listed with `runsOn` and refused here: the researcher can run those in Hooke.
+  - Live-stage runs through this command stay local. The separately approved repository cloud command above is limited to one provider and input.
   - If Hooke says your Project isn't open, open your file again with `hooke open`.
   - `hooke example` runs the guided example (Hooke's own sample, in its own Project).
 - **When Hooke says `hooke-busy`,** the researcher has their own work open in Hooke, or Talk is on. Hooke never

@@ -2238,3 +2238,9 @@ failure and retry. This is read-only refresh, never scientific execution.
 Compare two methods in the Study plan selects two saved workflow revisions and their shared inputs. The reviewed plan can prepare a connected-agent handoff; manual baseline admission uses ordinary Study workflows. Keep the unchanged inputs and experiment limit visible during review.
 
 Project overview covers all Studies and results in the selected Project. Specimen stage is the permanent work tab for camera, picture or video; its saved identity remains `main`. Opening a Study shows its saved question while current inputs and readiness load.
+
+## Repository link
+
+The Project front page's `repository.ts` section shows the last reported branch, revision and authorized agents. Up to three recent repository operations offer saved previews or reports and a prompt for the next agent. Setup prompts go straight to a named task. Use the handoff prompt to read history without rerunning work. Disconnect removes the shortcut only. The owner window relays pending reviews to the native `hookeReview` handler. Browser-only pages cannot sign approvals. Project access remains managed separately in Connected agents (ADR 0032).
+
+The signed Mac launcher offers Copy setup prompt directly in New Project. It uses the native app’s channel and does not make a blank Project. The prompt calls `start` once for a named local analysis or the included microscopy field. A web-only launcher has no local app identity.

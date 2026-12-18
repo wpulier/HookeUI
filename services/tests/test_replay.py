@@ -301,6 +301,7 @@ class Finders:
                 "count": int(len(np.unique(labels)) - 1), "ms": 700}
 
 
+@pytest.mark.usefixtures("microsam_ready")
 def test_the_replay_runs_each_finder_on_the_recorded_view_and_prompt_and_keeps_nothing(world, tmp_path, monkeypatch):
     paths, population, live = corrected_population(world, tmp_path)
     now = time.time()

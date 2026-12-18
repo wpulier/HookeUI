@@ -169,6 +169,11 @@ def runnable(tool_name: str) -> bool:
 # Door-native resources use the same deliberate, default-deny declaration boundary.
 # These are not Assistant stage tools: each has its own explicit Project contract.
 DOOR_RESOURCES = {
+    'repository.link': 'requests owner approval to link a checkout and contribute to its Project',
+    'science.prepare': 'requests owner-approved setup of a supported scientific tool',
+    'science.analyze': 'runs a supported analysis on exact retained inputs for a linked repository',
+    'science.compare': 'compares two retained runs or imported evaluation reports',
+    'science.cloud': 'requests a single owner-approved SAM 3.1 image call with an existing fal key',
     "study.coordination": "reads this Project’s retained research plan, assignments, claims and original experiment references",
     "study.coordinate": "prepares plans, coordinates assignments and retains capability proposals for owner review; starts no model, scientific operation or installation",
     "research.instructions": "reads versioned non-executable research instruction packages; grants no runtime authority",

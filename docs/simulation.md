@@ -47,7 +47,10 @@ models to be resident and no longer loading before seeding outlines. Following
 measurements also require a completed follower step after the final seed reply. Preparation time and the last
 observed state are retained separately; a timeout fails the scenario. Admission
 does not inspect latency or retry slow samples. Cold-model loads, concurrent load
-phases and their original latency thresholds remain part of the gate.
+phases and their original latency thresholds remain part of the gate. A cold model can load in 300 ms.
+One meter sample moves into the existing one-second model switch, 200 ms after the
+click. The harness saves it as `healthDuringSwitch` and requires the selected model
+name. The measured phase retains both boundary samples, click count and duration.
 
 Owned simulations also use a fresh catalog containing independent copies of the
 bundled models' available published weights and verification/device cache records.

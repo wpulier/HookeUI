@@ -4,6 +4,11 @@ import onionDiagram from './investigation-launcher-onion.svg';
 import rosetteDiagram from './investigation-launcher-rosette.svg';
 import cellsDiagram from './investigation-launcher-cells.svg';
 
+export function repoPrompt(channel: 'stable' | 'beta'): string {
+  const app = channel === 'beta' ? 'HookeUI Beta' : 'HookeUI';
+  return `Connect this checkout to the open ${app} app on my Mac. Use "/Applications/${app}.app/Contents/Helpers/hooke" with --agent claude-code or --agent codex for your own client. Run start here once. I will click Connect. Use normal command approval if needed. Stop if denied. Leave Git unchanged. If I named inputs, use start followed by the matching local analyze or compare command. Otherwise let start run InstanSeg on the included CC0 image. Report the measured result, limitations and saved operation ID.`;
+}
+
 export type ProjectStart = 'files' | 'library' | 'feed' | 'example' | 'blank' | 'microscope';
 type ActionResult = Promise<unknown> | void;
 export interface LauncherActions {
@@ -131,7 +136,28 @@ export class InvestigationLauncher {
     this.recent.setAttribute('aria-label', 'Recent Projects');
     this.recent.hidden = true;
     this.status.setAttribute('role', 'status');
-    this.root.append(header, this.recent, practical, this.status, this.assistantHost, explore, devices);
+    this.root.append(header, this.recent, practical);
+    const channel = typeof window !== 'undefined' && (window as Window & {hookeAgentChannel?: string}).hookeAgentChannel;
+    if (channel === 'beta' || channel === 'stable') {
+      const repo = element('section', '', 'inv-repository');
+      const info = element('div');
+      info.append(element('h2', 'Working in a Git repo?'),
+        element('p', 'Paste the prompt into Claude Code or Codex in your repo. Confirm the connection here. No blank Project needed.', 'inv-secondary'));
+      const copy = element('button', 'Copy setup prompt', 'inv-button');
+      copy.type = 'button';
+      const manual = element('textarea');
+      manual.readOnly = true;
+      manual.hidden = true;
+      manual.setAttribute('aria-label', 'Setup prompt for your agent');
+      manual.value = repoPrompt(channel);
+      copy.onclick = async () => {
+        try { await navigator.clipboard.writeText(manual.value); copy.textContent = 'Copied'; }
+        catch { manual.hidden = false; manual.focus(); manual.select(); copy.textContent = 'Select prompt'; }
+      };
+      repo.append(info, copy, manual);
+      this.root.append(repo);
+    }
+    this.root.append(this.status, this.assistantHost, explore, devices);
     this.root.addEventListener('dragover', event => {
       if (event.dataTransfer?.types.includes('Files')) {
         event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = 'copy';

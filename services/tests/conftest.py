@@ -58,6 +58,14 @@ def _isolated_provider_credentials(monkeypatch):
 
 
 @pytest.fixture
+def microsam_ready(monkeypatch):
+    """Exercise selection with a scripted worker, independent of the developer's optional environment."""
+    from orchestrator import operations
+
+    monkeypatch.setitem(operations.INSTALLED, "micro-sam", lambda: "")
+
+
+@pytest.fixture
 def research_key(_isolated_provider_credentials, monkeypatch):
     """A set-up app whose researchers' model (Claude Opus 5.5 by default since 30 Oct; GPT-6.1 Sol the other option) has
     its key, so starting a real-model researcher is not refused for want of it (research/manager.engine_key_refusal; the

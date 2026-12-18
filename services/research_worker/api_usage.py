@@ -76,6 +76,10 @@ def tokens_in(prompt: str, pictures: int = 0, per_picture: int = 2_000, extra: s
 CALL_PRICES = {"fal-ai/sam-3-1/image-rle": (0.01, "fal's pricing API", "2026-10-20")}  # 0.01 USD per unit (one call)
 
 
+def has_ledger() -> bool:
+    return _active is not None
+
+
 def call_price(model: str) -> float | None:
     """What one call to an endpoint billed per call costs at its list price (None: not billed per call)."""
     return CALL_PRICES[model][0] if model in CALL_PRICES else None

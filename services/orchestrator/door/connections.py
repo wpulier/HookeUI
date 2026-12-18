@@ -64,13 +64,19 @@ class Pending:
     at: float = 0.0
     state: str = "pending"  # pending | confirmed | declined | claimed
     connection: str | None = None
+    repo_scope: str = ""
+
+    @property
+    def signing_code(self):
+        return self.code + ("\n" + self.repo_scope if self.repo_scope else "")
 
     def expires(self) -> float:
         return self.at + PENDING_SECONDS
 
     def wire(self) -> dict:
         return {"id": self.id, "label": self.label, "kind": self.kind, "code": self.code, "at": self.at,
-                "expiresAt": self.expires(), "state": self.state}
+                "expiresAt": self.expires(), "state": self.state,
+                **({"repoScope": self.repo_scope} if self.repo_scope else {})}
 
 
 def sha256(text: str) -> str:

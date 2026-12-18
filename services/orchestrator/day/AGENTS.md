@@ -472,3 +472,7 @@ creations may use the same URL. Previewing a link never opens a session.
 The launcher's Recent Projects omits the implicit host session while its journal contains only startup
 events (including the background catalog check) and its input inventory is empty. Choosing Start blank
 creates an explicit Project, so it remains in Recents even without files or conversation.
+
+## Repository-linked Projects
+
+`create_retained` defaults to local-only. A native owner confirmation can request a new cloud-eligible Project through repository linking (ADR 0032). Neither path switches the active session or changes another Project's policy.

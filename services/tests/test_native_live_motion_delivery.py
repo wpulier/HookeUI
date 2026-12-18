@@ -35,12 +35,17 @@ from tests.waiting import HANG_S
 GRANT = 'X-Micromind-Workspace-Grant'
 
 
-def test_failed_live_producer_can_release_its_window_without_renewing_pixels(tmp_path):
+@pytest.mark.parametrize('after_midnight', [False, True])
+def test_failed_live_producer_can_release_its_window_without_renewing_pixels(tmp_path, after_midnight):
     async def go():
         web = create_app('http://127.0.0.1:1', use_gpu=False, paths=Paths.under(tmp_path))
         lease = closing = None
         try:
-            socket, origin, _, _, _, _, lease, context = await prepared(web)
+            if after_midnight:
+                web.state.app.day.clock = lambda: time.time() + 86400
+            socket, origin, item, entry, _, _, lease, context = await prepared(web)
+            if after_midnight:
+                assert item.day != item.session and entry.day == item.session
             store = web.state.app.services.prepared_sources
             web.state.hub.track_layer.retire_live()
             with pytest.raises(PresentationError):
@@ -93,8 +98,10 @@ async def prepared(web):
     source = SourceRef.from_wire(layer.live_source(item))
     assert source.kind == 'live' and source.to_wire()['digest'] is None
     assert source.identity['run'] == RUN
+    # The live descriptor addresses the owning session, even when the capture spans midnight.
+    assert entry.day == item.session
     assert dict(source.identity['resource']) == {
-        'day': item.day, 'id': item.id, 'version': None, 'picture': 0,
+        'day': entry.day, 'id': item.id, 'version': None, 'picture': 0,
     }
     assert source.identity['producerGeneration']
     assert source.to_wire()['provenance']['basis'] == 'current-camera'

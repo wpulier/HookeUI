@@ -2,6 +2,7 @@
 by subject, operation, implementation and policy; below the minimum, "too few runs to say"; never generalised
 across subjects; pulled by a tool, pushed into the brain's prompt only with option OUTCOME_LINES (off)."""
 import asyncio
+from datetime import datetime, timedelta
 import json
 import threading
 import time
@@ -358,8 +359,10 @@ def test_all_days_is_capped_and_says_what_it_left_out_and_how_far_the_log_reache
     the log read reaches back only so far, and says so."""
     log = tmp_path / "i.jsonl"
     rows, n = [], 0
+    # These are local calendar days. A fixed interval can repeat or skip a day across DST.
+    today = datetime.fromtimestamp(NOW_AT)
     for d in reversed(range(60)):  # oldest first, as the log is written
-        at = time.time() - d * 86400
+        at = (today - timedelta(days=d)).timestamp()
         for impl, op in (("cellpose-sam", "cells"), ("micro-sam-lm", "cells"), ("edgetam", "outline"), ("sam2.1-tiny", "outline")):
             for policy in ("route", "raw"):
                 rows.append(execution(n, impl, operation=op, policy=policy, at=at))
