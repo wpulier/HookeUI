@@ -1,17 +1,18 @@
 import type {RoleOption} from './protocol';
 
 export const fullVoice='gpt-realtime-2.1';
+export const live12='gpt-live-1.2';
 const priority=[fullVoice,'gemini-live-1','gpt-realtime-2.1-mini'];
 export const isGemini=(model?:string)=>!!model?.startsWith('gemini-live-');
-export const canHold=(model:string)=>priority.includes(model);
-export const needsPeer=(model?:string)=>!!model?.startsWith('gpt-realtime-');
+export const canHold=(model:string)=>model===live12||priority.includes(model);
+export const needsPeer=(model?:string)=>model===live12||!!model?.startsWith('gpt-realtime-');
 export function chooseVoice(options:RoleOption[],preference:string){
   if(preference!=='auto')return preference;
   return priority.find(id=>options.some(row=>row.id===id&&row.available&&row.check?.state!=='broken'))??fullVoice;
 }
 
 const names:Record<string,string>={
-  [fullVoice]:'GPT Realtime 2.1','gpt-realtime-2.1-mini':'GPT Realtime Mini',
+  [live12]:'GPT Live 1.2 · Preview',[fullVoice]:'GPT Realtime 2.1','gpt-realtime-2.1-mini':'GPT Realtime Mini',
   'gpt-live-1.1':'GPT-Live 1.1','gemini-live-1':'Gemini Live 1',
   'gemini-live-duplex-1':'Gemini Duplex · Beta','gpt-live-1':'GPT-Live 1 · Legacy'
 };
@@ -21,11 +22,11 @@ export class LiveVoice {
   private choices:RoleOption[]=[];
   private selected='auto';
   private setting='';
-  private mode:'hold'|'open'='open';
+  private mode:'hold'|'open'|'press'='open';
   private active='';
   private sheet=document.createElement('div');
   private trigger=document.createElement('button');
-  private change:(settings:{voice?:string;talk?:'hold'|'open'})=>void;
+  private change:(settings:{voice?:string;talk?:'hold'|'open'|'press'})=>void;
   constructor(button:HTMLButtonElement, change:LiveVoice['change']){
     this.change=change;
     const toggle=this.trigger;
@@ -61,7 +62,7 @@ export class LiveVoice {
   get automatic(){return this.selected==='auto';}
   get model(){return this.active||chooseVoice(this.choices,this.selected);}
   get talk(){return canHold(this.model)?this.mode:'open';}
-  settings(model:string,mode:'open'|'hold'){
+  settings(model:string,mode:'open'|'hold'|'press'){
     if(model&&model!==this.setting){
       let saved='';
       try{saved=localStorage.getItem('hooke.voice.preference')||'';}catch{/* use server selection */}
@@ -75,7 +76,7 @@ export class LiveVoice {
   private render(){
     const pick=this.sheet;
     const label=names[this.model]??this.model;
-    this.trigger.title=`${label} · ${this.talk==='hold'?'Hold to talk':'Hands-free'}`;
+    this.trigger.title=`${label} · ${this.talk==='hold'?'Hold to talk':this.talk==='press'?'Press to send':'Hands-free'}`;
     pick.replaceChildren();
     const title=document.createElement('strong');
     title.textContent=this.active?label:'Live voice';
@@ -104,16 +105,18 @@ export class LiveVoice {
         btn.title=row.why||row.note;
       }
       const divider=document.createElement('hr');pick.append(divider);
-      for(const mode of ['open','hold'] as const){
-        line(mode==='open'?'Hands-free':'Hold to talk',mode===this.talk,()=>{
+      for(const mode of ['open','press','hold'] as const){
+        line(mode==='open'?'Hands-free':mode==='press'?'Press once, press again to send':'Hold to talk',mode===this.talk,()=>{
           this.mode=mode;this.change({talk:mode});this.render();
-        },mode==='hold'&&!canHold(this.model));
+        },mode!=='open'&&!canHold(this.model));
       }
     }
     const note=document.createElement('small');
     note.textContent=this.unavailable?'Add a provider key or check voice access in Models.':
       (this.active?'End voice to change settings. ':'')+
-      (isGemini(this.model)?'Gemini receives microphone audio and the live Stage. Mute pauses sharing.':
+      (this.model===live12 ? (this.talk==='open'?'Hands-free. ':'Audio is transcribed separately. Send to request a reply or action. ')+'Stage private until shared. Uses provider credits.':
+      this.talk==='press'?'Press Talk to listen and press again to send. Escape discards. Voice uses provider credits.':
+      isGemini(this.model)?'Gemini receives microphone audio and the live Stage. Mute pauses sharing.':
       this.talk==='hold'?'Hold Talk to speak or interrupt. Voice uses provider credits.':
       'Speak to interrupt. Voice uses provider credits.');
     pick.append(note);

@@ -1,13 +1,5 @@
-"""The two voices side by side on the same plan, against the standard (docs/bench/voice-journeys.md): GPT-Live and the
-one brain, each line pass, FAIL or not measured, and whether the default may switch. It reads the runs' result.json
-(run.py); it starts and spends nothing.
-
-  cd services && .venv/bin/python -m bench.voice_journeys.compare /tmp/p25-live /tmp/p25-rt [--out board.md]
-
-Bench-only, not an arena trial kind: the arena (orchestrator/arena.py) collects a person's blind A/B/C votes in the
-studio, while this compares measured numbers with fixed thresholds. The default switches to the one brain with hold to
-talk only when the one brain meets every line (a line not measured is not met); being better than GPT-Live is not
-enough, and GPT-Live's own result is shown for comparison.
+"""Compare matching microphone modes and test conditions without changing defaults.
+Run with python -m bench.voice_journeys.compare /path/to/run /path/to/other/run.
 """
 from __future__ import annotations
 
@@ -15,7 +7,6 @@ import argparse
 import json
 from pathlib import Path
 
-ONE_BRAIN = "gpt-realtime-2.1"
 
 
 def load(path: str) -> dict:
@@ -38,17 +29,22 @@ def compare(results: list[dict]) -> str:
         out += ["**Not comparable: the runs used different plans.**", ""]
     out += ["| Area | Line | Standard | " + " | ".join(head) + " |", "|---|---|---|" + "---|" * len(results)]
     boards = [{(l["area"], l["line"]): l for l in r["scoreboard"]} for r in results]
-    for key, line in boards[0].items():
+    for key, line in {k: v for board in boards for k, v in board.items()}.items():
         cells = []
         for board in boards:
             got = board.get(key)
-            cells.append("—" if got is None else f"{got['value']} **{got['result']}**")
+            cells.append("missing" if got is None else f"{got['value']} **{got['result']}**")
         out.append(f"| {key[0]} | {key[1]} | {line['threshold']} | " + " | ".join(cells) + " |")
-    one = [r for r in results if r["about"].get("voice") == ONE_BRAIN and r["about"].get("talk") == "hold"]
-    out += ["", "**Switch the default to the one brain with hold to talk: " +
-            ("yes** (it meets every line of the standard)." if one and all(r["meets"] for r in one) and len(plans) == 1
-             else "no**" + (" (no one-brain hold run here)." if not one else
-                            f" ({sum(1 for l in one[0]['scoreboard'] if l['result'] != 'pass')} lines not met)."))]
+    for mode in ("open", "hold", "press"):
+        group = [r for r in results if r["about"].get("talk") == mode]
+        if not group:
+            continue
+        out += ["", f"**{mode.capitalize()} microphone trials**"]
+        for r in group:
+            missing = sum(1 for line in r["scoreboard"] if line["result"].startswith(("missing", "unknown", "unmeasured", "not measured")))
+            label = "meets standard" if r["meets"] and not missing else "incomplete or below standard"
+            out.append(f"- {r['about'].get('voice')} {label} · {missing} missing")
+    out += ["", "Compare only matching microphone modes, plans, evidence and judges. No default change."]
     return "\n".join(out) + "\n"
 
 

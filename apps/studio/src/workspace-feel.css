@@ -219,7 +219,7 @@ body[data-workspace-study='true'] .workspace-specimen-return[hidden] { display: 
 body[data-workspace-study='true'] .workspace-stage-button,
 body[data-workspace-study='true'] .workspace-specimen-return button,
 body[data-workspace-study='true'] .study-research-back,
-body[data-workspace-study='true'] .workspace-stage-right :is(.source, .record, .study-agent-toggle) {
+body[data-workspace-study='true'] .workspace-stage-right :is(.source, .record) {
   height: 24px; display: inline-flex; align-items: center; gap: 6px; flex: none; box-sizing: border-box; padding: 0 8px;
   border: 0; border-radius: var(--mm-r-control); background: transparent; box-shadow: none; color: var(--mm-text-2);
   font: 400 12px var(--mm-sans); white-space: nowrap; cursor: pointer;
@@ -227,10 +227,10 @@ body[data-workspace-study='true'] .workspace-stage-right :is(.source, .record, .
 body[data-workspace-study='true'] .workspace-stage-button:hover,
 body[data-workspace-study='true'] .workspace-specimen-return button:hover,
 body[data-workspace-study='true'] .study-research-back:hover,
-body[data-workspace-study='true'] .workspace-stage-right :is(.source, .record, .study-agent-toggle):hover { background: var(--mm-hover); color: var(--mm-text); }
+body[data-workspace-study='true'] .workspace-stage-right :is(.source, .record):hover { background: var(--mm-hover); color: var(--mm-text); }
 body[data-workspace-study='true'] .workspace-stage-button[hidden] { display: none; }
 /* The right's controls sit in the bar itself (no box of their own), so one appearing or changing width moves nothing
-   that was there: the left gives it the room, and Record and the Assistant stay at the end. */
+   that was there: the left gives it the room, and Record stays at the end. */
 body[data-workspace-study='true'] .workspace-stage-right { display: contents; }
 /* The camera control appears once what it says is settled (main.ts cameraSettled), fading in like the left. */
 body[data-workspace-study='true'] .workspace-stage-right .source[data-settled='false'] { display: none; }
@@ -241,7 +241,7 @@ body[data-workspace-study='true'] .workspace-stage-right .source[data-settled='t
 /* The camera control (camera-label.ts): where the left names the specimen it names the camera only ("No camera", the
    device) with a camera mark; otherwise what is on the Stage, its kind marked first: a frame for a picture or recording,
    the live green for the camera, a dashed ring when nothing is chosen, amber for a camera needing attention. It is the
-   one control on the right that gives way (ellipsis); Record and the Assistant keep their size. */
+   one control on the right that gives way (ellipsis); Record keeps its size. */
 body[data-workspace-study='true'] .workspace-stage-right .source { display: inline-block; flex: 0 1 auto; min-width: 28px; max-width: 220px; line-height: 24px; overflow: hidden; text-overflow: ellipsis; }
 body[data-workspace-study='true'] .workspace-stage-right .source[aria-expanded='true'] { background: var(--mm-hover); color: var(--mm-text); }
 body[data-workspace-study='true'] .workspace-stage-right .source::before {
@@ -262,7 +262,7 @@ body[data-workspace-study='true'] .workspace-stage-right .source:is([data-state=
 }
 /* A narrow Stage (1100 with a page on the left and the Assistant open): the camera control is its mark alone, and the
    left keeps the specimen's thumbnail, its name and credit in the thumbnail's tooltip. */
-@container stagebar (max-width: 440px) {
+@container stagebar (max-width: 340px) {
   body[data-workspace-study='true'] .workspace-stage-right .source { width: 28px; padding: 0; font-size: 0; text-align: center; }
   body[data-workspace-study='true'] .workspace-stage-right .source::before { margin: 0; vertical-align: middle; }
   body[data-workspace-study='true'] .workspace-stage-work > :is(.workspace-stage-name, .workspace-stage-credit) { display: none; }
@@ -272,9 +272,7 @@ body[data-workspace-study='true'] .workspace-stage-right .record .record-dot { w
 body[data-workspace-study='true'] .workspace-stage-right .record[data-state='recording'] { color: var(--mm-attention); }
 body[data-workspace-study='true'] .workspace-stage-right .data-light { height: 24px; padding: 0 6px; font-size: 12px; }
 body[data-workspace-study='true'] .workspace-stage-right .data-light[data-state='off'] { display: none; }
-body[data-workspace-study='true'] .study-stage-divider,
 body[data-workspace-study='true'] .study-research-divider { width: 1px; height: 16px; flex: none; margin: 0 2px; background: var(--mm-line-strong); }
-body[data-workspace-study='true'] .workspace-stage-right .study-agent-toggle[aria-pressed='true'] { color: var(--mm-text); }
 /* A researcher's or Study's page bar in the Stage bar: back to the work Tab, what it is working on, and Stop. */
 body[data-workspace-study='true'] .study-research-stage-bar { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent; }
 body[data-workspace-study='true'] .study-research-back-icon,
@@ -1748,11 +1746,11 @@ body[data-workspace-study='true'] .study-overlay .models-get-all-row {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0 0; padding: 10px 12px; border-radius: var(--mm-r-card);
   background: var(--mm-card); box-shadow: inset 0 0 0 1px var(--mm-line); color: var(--mm-text-2); font: 400 12px/16px var(--mm-sans);
 }
-/* The card (the mock's .mcard): fixed height, its lit cell and name, kind and place, what it does in two lines, one facts
+/* The card grows with long names and notices, its lit cell and name, kind and place, what it does in two lines, one facts
    line, one action at the bottom; a click anywhere on it opens Details (its hit button lies under the words). */
-body[data-workspace-study='true'] .study-overlay .models-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); grid-auto-rows: 200px; gap: 12px; align-items: stretch; }
+body[data-workspace-study='true'] .study-overlay .models-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); grid-auto-rows: minmax(172px,auto); gap: 10px; align-items: stretch; }
 body[data-workspace-study='true'] .study-overlay .models-grid > .model-card {
-  position: relative; display: flex; flex-direction: column; gap: 4px; box-sizing: border-box; min-width: 0; min-height: 0; margin: 0; padding: 14px;
+  position: relative; display: flex; flex-direction: column; gap: 4px; box-sizing: border-box; min-width: 0; min-height: 0; margin: 0; padding: 12px;
   border: 0; border-radius: var(--mm-r-card); background: var(--mm-card); box-shadow: inset 0 0 0 1px var(--mm-line), var(--mm-highlight);
   outline: none; scroll-margin: 24px; transition: background var(--mm-fast) var(--mm-ease);
 }

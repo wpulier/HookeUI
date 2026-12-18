@@ -68,12 +68,11 @@ export class PhonePanel {
     this.toggle = toggle;
     this.api = new BridgeApi(bridgeUrl);
     this.hint = hint;
-    const openPage = (hash = '') => { try { window.open(this.api.page(hash), '_blank', 'noopener'); } catch (error) { this.hint(String(error), true); } };
 
     // The full camera setup, first thing in the menu: a real button, never small grey text.
     this.setupLink = el('a', { className: 'cam-act phone-setup-link', href: '#', target: '_blank', rel: 'noopener',
       textContent: 'Open camera setup ↗', title: 'The camera page, in a new tab: the picture, first-time setup, every check and control' });
-    this.setupLink.addEventListener('click', (event) => { event.preventDefault(); openPage(); });
+    this.setupLink.addEventListener('click', (event) => { event.preventDefault(); this.openSetup(); });
     const top = el('div', { className: 'phone-top' }, el('h2', { textContent: options.feedSelector ? 'Specimen' : 'Camera' }), el('span', { className: 'cam-spacer' }), this.setupLink);
     const live = (this.liveButton = el('button', { type: 'button', className: 'cam-act', textContent: 'Switch to live camera' }));
     live.addEventListener('click', () => { this.goLive(); this.setOpen(false); });
@@ -88,7 +87,7 @@ export class PhonePanel {
     });
     this.sourceNote = el('p', { className: 'phone-source-note' });
     this.checklist = new Checklist(this.api, {
-      openPhoneCheck: () => openPage('#phone-check'), // guided, on the camera page: it needs the whole page and some minutes
+      openPhoneCheck: () => this.openSetup('#phone-check'), // guided, on the camera page: it needs the whole page and some minutes
       onChanged: () => void this.refresh(true),
       onError: (text) => this.hint(text, true),
       onNote: (text) => this.hint(text),
@@ -98,12 +97,12 @@ export class PhonePanel {
       onPhone: (phone) => { this.phone = phone; },
       onError: (text) => this.hint(text, true),
       onNote: (text) => this.hint(text),
-      openPhoneCheck: () => openPage('#phone-check'),
+      openPhoneCheck: () => this.openSetup('#phone-check'),
     });
     this.controlsBox = el('div', { className: 'phone-controls', hidden: true }, el('h3', { textContent: 'On the phone' }), this.controls.root);
     // The first time, the setup is a guided walk through on the camera page (it needs the whole page and the phone in hand).
     const setUp = el('button', { type: 'button', className: 'cam-act', 'data-strong': 'true', textContent: 'Set it up' });
-    setUp.addEventListener('click', () => openPage());
+    setUp.addEventListener('click', () => this.openSetup());
     this.setupBox = el('div', { className: 'phone-setup', hidden: true },
       el('p', { textContent: 'First time with the Blackmagic Camera app? The camera page walks you through it, step by step: about 5 minutes, once.' }),
       setUp);
@@ -158,6 +157,12 @@ export class PhonePanel {
       notePhoneCamera(health.sourceChoices?.find((choice) => choice.kind === 'continuity')?.device);
       if (health.sourceKind === 'continuity') notePhoneCamera(health.targetDevice);
     } catch { /* the bridge isn't up: iPhone and iPad are still known by their labels */ }
+  }
+
+  /** Setup is navigation only. The Stage keeps its current input. */
+  openSetup(hash = ''): void {
+    try { window.open(this.api.page(hash), '_blank', 'noopener'); }
+    catch (error) { this.hint(String(error), true); }
   }
 
   get open(): boolean {

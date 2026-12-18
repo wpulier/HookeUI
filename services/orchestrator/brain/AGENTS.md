@@ -749,3 +749,19 @@ if the screen changed or a hold lasted over a second. Retain the initial
 pointing evidence and request fresh pixels for current observations.
 Realtime's minimal receipt path covers a single verified display action
 and respects an explicit reasoning setting.
+
+### GPT Live 1.2 preview
+
+voice/live12.py owns a server-created WebRTC call, its sideband, captures and delegation IDs.
+The Studio has no provider data-channel permissions. Voice starts without workspace imagery or
+the Project recap. Only a shared Stage authorizes visual action through Brain.turn. Its original
+Ticket holds the displayed capture, selection, normalized pointer and Studio observation.
+A Project switch revokes the session before adding context. Stop sharing blocks further input
+from the Stage, and earlier frames may remain in provider context until the call ends.
+
+Hands-free correlates a client delegation with a recent transcript. Manual turns use
+voice/press_turn.py and a separate transcription stream. They do not enter Brain until the
+user commits, and previews are never treated as action requests. Releasing a key in hold mode
+or pressing again in press mode commits once. Keep speech interruption, withdrawing foreground
+work and stopping a named researcher separate. The duration meter reserves at the video rate
+and reports estimates. Unconfirmed closure retains the unknown allowance.

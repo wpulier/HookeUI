@@ -30,12 +30,12 @@ from .standard import SCORER_VERSION, markdown, meets, read_jsonl, realtime_cost
 HERE = Path(__file__).resolve().parent
 SERVICES = HERE.parents[1]
 REPO = SERVICES.parent
-VOICES = ("gpt-live-1", "gpt-live-1.1", "gpt-realtime-2.1", "gpt-realtime-2.1-mini", "gemini-live-1", "gemini-live-duplex-1")
-TALK = ("hold", "open")
+VOICES = ("gpt-live-1.2", "gpt-live-1", "gpt-live-1.1", "gpt-realtime-2.1", "gpt-realtime-2.1-mini", "gemini-live-1", "gemini-live-duplex-1")
+TALK = ("hold", "open", "press")
 OWNER = "p25-rt-bench"
 # Worst cases, in dollars (live-partner-contract.md's prices; GPT-Live's minutes plus the brain's calls): per spoken step,
 # per researcher the plan starts (bounded by the stack's research cap), per setup (once a stack), per judged step.
-STEP_USD = {voice: (0.15 if voice.startswith("gpt-live-") else 0.55) for voice in VOICES}
+STEP_USD = {voice: (0.15 if voice.startswith("gpt-live-") and voice != "gpt-live-1.2" else 0.55) for voice in VOICES}
 RESEARCHER_USD = 1.50
 SETUP_USD = 2.50
 PLAYWRIGHT = Path.home() / ".npm/_npx/31e32ef8478fbf80/node_modules/playwright/index.mjs"
@@ -229,7 +229,7 @@ def commit(checkout: Path) -> str:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--voice", choices=VOICES, help="the voice option this run uses")
-    parser.add_argument("--talk", choices=TALK, help="open (hands-free) or hold on a supported voice")
+    parser.add_argument("--talk", choices=TALK, help="open (hands-free), press or hold on a supported voice")
     parser.add_argument("--plan", default="part-2.5", help="plans/<id>.json, or a path")
     parser.add_argument("--reps", type=int, default=1, help="repetitions of the plan, in a row, on one stack")
     parser.add_argument("--out", required=True, help="this run's folder: the stack's home, each run, the results")
@@ -278,7 +278,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.voice:
         parser.error("--voice is required (unless --score-only)")
     talk = args.talk or ("hold" if args.voice == "gpt-realtime-2.1" else "open")
-    if args.voice in ("gpt-live-1", "gpt-live-1.1", "gemini-live-duplex-1") and talk == "hold":
+    if args.voice in ("gpt-live-1", "gpt-live-1.1", "gemini-live-duplex-1") and talk in ("hold", "press"):
         parser.error("This model has no hold to talk: it listens with an open microphone (--talk open)")
     if not args.budget:
         parser.error("a paid run needs --budget (budget.py) to reserve its worst case first; --score-only spends nothing")

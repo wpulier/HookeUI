@@ -12,7 +12,7 @@ import {inputChangeBlockReason} from './workspace-input';
 import {chooseWorkspaceFiles} from './file-picker';
 import {isRetainedMaterial,retainedSource,sourceReaderEntry} from './material-identity';
 import {sameMediaReference} from './project-media-reference';
-import { projectInputs, materialFacts, projectEntry, retainedProjectEntry, indexedRevision } from './project-inputs';
+import { projectInputs, projectInputTitles, materialFacts, projectEntry, retainedProjectEntry, indexedRevision } from './project-inputs';
 import {readProjectActivity,type ActivitySnapshot} from './project-research-history';
 import { ProjectResearchHome, type ProjectFrontState } from './project-research-home';
 import {configureWorkspaceCompare} from './workspace-compare';
@@ -70,6 +70,7 @@ import { LauncherAssistant } from './launcher-assistant';
 import { previewResearchStarter, ResearchStarterDashboard, type ResearchStarter } from './research-starter';
 import { chooseProjectAsset } from './project-library-picker';
 import './project-library-picker.css';
+import { workspaceSearch, type Destination } from './workspace-search';
 import { starterOffer } from './starter-models';
 import { activateTab, closeTab, emptyTabs, moveTab, readTabs } from './workspace-study-tabs';
 import type { AssetMeta, ReaderRequestMessage, ResearchSession } from './protocol';
@@ -77,7 +78,7 @@ import { sourceMeta, ADDABLE } from './sources';
 import { projectChipShown, runChipWords } from './run-chip-words';
 import { applyRailBadge, applyRailMark, railBadges, researchersMark } from './rail-badges';
 import { moreButton, popMenu, type MenuItem } from './drawer-menu';
-import { afterShown, assistantHeader, LEFT_MAX, LEFT_MIN, leftColumnWidth, railCurrent, savedLeftWidth, stageInsets, toolsMark, toolsPress, type LeftState } from './left-side';
+import { afterShown, assistantHeader, INPUT_MIN, LEFT_MAX, LEFT_MIN, leftColumnWidth, railCurrent, savedLeftWidth, stageInsets, toolsMark, toolsPress, type LeftState } from './left-side';
 import { DataWindowBody } from './data-window-body';
 import { menuActions } from './workspace-data-card';
 import { DataList, type DataRowView } from './data-list';
@@ -102,7 +103,8 @@ const { workspaceStudyBridge } = await import('./main');
 await import('./workspace-study.css');
 await import('./workspace-study-v2.css');
 await import('./workspace-calm.css'); // the calm pass, so it settles presentation only
-await import('./workspace-feel.css'); // the workspace-feel components (the lit cell), last of all
+await import('./workspace-feel.css');
+await import('./darkfield.css');
 const bridge = workspaceStudyBridge();
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] => {
   const node = document.createElement(tag); node.className = className; node.textContent = text; return node;
@@ -161,7 +163,8 @@ const afterLayout: (() => void)[] = [];
 // or null for the default: 340 px at 1200 px and wider, 320 px below (left-side.ts).
 let leftWidth: number | null = null;
 let toolsWidth: number | null = null;
-const leftNowWidth = () => leftColumnWidth(leftWidth, innerWidth);
+const inputsShowing = () => !dataOpen && section === 'inputs';
+const leftNowWidth = () => leftColumnWidth(leftWidth, innerWidth, inputsShowing());
 const toolsNow = () => leftColumnWidth(toolsWidth, innerWidth);
 const presentationKey = `${storageKey}:sessions`;
 type Presentation = Awaited<ReturnType<typeof bridge.capturePresentation>>;
@@ -222,11 +225,16 @@ const icon = (name: string): SVGSVGElement => {
     shortcuts: 'M3 5h18v14H3z M6 9h.01 M10 9h.01 M14 9h.01 M18 9h.01 M6 13h.01 M10 13h.01 M14 13h.01 M18 13h.01 M8 16h8',
     settings: 'M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1z M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8',
     rename: 'M4 16l-1 5 5-1L20 8l-4-4L4 16z M13 7l4 4',
-    activity: 'M4 6h16 M4 12h16 M4 18h10',
+    activity: 'M2 12h5l3-9 4 18 3-9h5',
+    workflows: 'M3 3h7v7H3z M14 14h7v7h-7z M6.5 10v4a3.5 3.5 0 0 0 3.5 3.5h4',
+    search: 'M16 16l5 5 M18 10.5a7.5 7.5 0 1 0-15 0 7.5 7.5 0 0 0 15 0',
+    left: 'M3 4h18v16H3z M9 4v16',
+    right: 'M3 4h18v16H3z M15 4v16',
+    sparkle: 'M10 3c0 6-2 8-8 9 6 1 8 3 8 9 1-6 3-8 9-9-6-1-8-3-9-9Z M19 2v6 M16 5h6',
     data: 'M4 4h16v16H4z M4 10h16 M10 4v16 M10 15h10',
     researchers: 'M9 3a3 3 0 1 0 0 6 3 3 0 0 0 0-6 M3 20v-4a6 6 0 0 1 12 0v4 M17 4a3 3 0 0 1 0 6 M18 13a5 5 0 0 1 4 5v2',
-    agents: 'M4 5h16v11H8l-4 4z M8 9h8 M8 12h5',
-    session: 'M4 3h16v18H4z M4 8h16 M8 12h8 M8 16h6',
+    agents: 'M4 8h16v11H4z M12 4v4 M10 4h4 M2 12v3 M22 12v3 M9 12v3 M15 12v3',
+    session: 'M2 12l5-8h10l5 8v7H2z M2 12h6l2 3h4l2-3h6',
     assets: 'M3 4h18v16H3z M3 16l5-5 4 4 3-3 6 6 M15 8h.01',
     tools: 'M14 5a5 5 0 0 0-6 6L3 16v5h5l5-5a5 5 0 0 0 6-6l-4 4-5-5z',
     models: 'M12 3l9 5-9 5-9-5z M3 12l9 5 9-5 M3 16l9 5 9-5',
@@ -243,7 +251,7 @@ const developer = el('details', 'study-developer'); developer.append(el('summary
 const delayLabel=el('label','study-delay','Next real analysis delay'); const delayInput=el('input'); delayInput.type='checkbox';delayInput.setAttribute('aria-label','Delay next real analysis for switching test');delayLabel.append(delayInput);developer.append(delayLabel);
 developer.hidden = profileReply.review !== true;
 const cameraDisclaimer = el('span', 'study-camera-note', 'Private test feed'); cameraDisclaimer.hidden = profileReply.review !== true; find('source').after(cameraDisclaimer);
-// The Stage bar's Assistant: pressed while the Assistant is open, and a second press closes it (its panel's × too).
+// The Project bar's Assistant: pressed while the Assistant is open, and a second press closes it (its panel's × too).
 const agentButton = button('Assistant', () => press(() => { if (assistantAside()) { assistantLayer.toggle(); return; } if (preferences.inspector && !readerVisible() && !controlDeck.visibleOn('right')) setInspector(false); else openRightTab('agent'); }), 'study-agent-toggle');
 agentButton.title = 'Open or close the Assistant (Alt+A)';
 // Projects ▾ opens the switcher (the Hooke menu's Recent projects, with All Projects beside it) at every width.
@@ -251,7 +259,23 @@ const projectsButton:HTMLButtonElement=button('Projects ▾',()=>appMenu.showPro
 // Below 1200 px the Project row is the switcher; its × closes the open Project's Tab (F-tabs-6: it was unreachable there).
 const tabArea=el('div','study-tab-area');tabArea.append(projectsButton,tabStrip,newTabButton);
 // One + Tab, on the Tabs row (workspace-views.ts): the header's second "+ New tab" did the same and is gone.
-bar.append(tabArea,agentButton); document.body.prepend(bar);
+const searchButton = button('', () => openSearch(), 'study-search-button');
+searchButton.setAttribute('aria-label', 'Search workspace');
+searchButton.setAttribute('aria-haspopup', 'dialog');
+searchButton.setAttribute('aria-keyshortcuts', 'Meta+k Control+k');
+searchButton.title = 'Search Projects, tabs and actions';
+searchButton.append(icon('search'), el('span', '', 'Search'), el('kbd', '', /Mac/.test(navigator.platform) ? '⌘ K' : 'Ctrl K'));
+const leftToggle = button('', () => press(toggleLeft), 'study-left-toggle');
+leftToggle.setAttribute('aria-label', 'Toggle left panel');
+leftToggle.title = 'Show or hide the left panel';
+leftToggle.append(icon('left'));
+agentButton.setAttribute('aria-label', 'Assistant');
+agentButton.replaceChildren(el('span', '', 'Assistant'), icon('right'));
+const actions = el('div', 'study-window-actions');
+const headerTalk=button('Talk to Hooke',()=>document.dispatchEvent(new Event('hooke-header-talk')),'study-talk');
+headerTalk.title='Start or manage voice';
+actions.append(searchButton, leftToggle, agentButton, headerTalk);
+bar.append(tabArea, actions); document.body.prepend(bar);
 const rail = el('nav', 'study-rail'); rail.setAttribute('aria-label', 'Workspace navigation');
 const railButtons = new Map<StudySection, HTMLButtonElement>();
 const railItem=(name:string,title:string,click:()=>void,className='')=>{const b=button('',click,className);b.append(icon(name),el('span','',title));b.setAttribute('aria-label',title);return b;};
@@ -281,7 +305,7 @@ const libraryButton = button('', () => bridge.navigate('#assets'), 'study-librar
 libraryButton.append(icon('assets'),el('span','','Library'));libraryButton.setAttribute('aria-label','Library');libraryButton.title='All recordings, images and uploads across Projects';
 // Hairline groups (the mock's rail): where the Project's work is, what runs on it, the Library; Help, Shortcuts and
 // Settings at the foot.
-const workflowsButton=button('',()=>bridge.navigate('#workflows'));workflowsButton.append(icon('tools'),el('span','','Workflows'));workflowsButton.setAttribute('aria-label','Workflows');
+const workflowsButton=button('',()=>bridge.navigate('#workflows'));workflowsButton.append(icon('workflows'),el('span','','Workflows'));workflowsButton.setAttribute('aria-label','Workflows');
 rail.append(dataButton,activityButton,researchersButton,agentsButton,inputsButton,railGap(),toolsButton,workflowsButton,modelsButton,railGap(),libraryButton);
 const drawer = el('aside', 'study-drawer'); drawer.setAttribute('aria-label', 'Project and tools');
 // One header for every place in the drawer (the mock's dhead): its title, at most one action, and ×.
@@ -326,7 +350,9 @@ function assistantMenu(): MenuItem[] {
       act: () => agentConnections.openEntry(assistantMore, manageAgents, () => snapshot.session || undefined) }];
 }
 const assistantMore = moreButton('Conversations and Activity', assistantMenu, 'mm-dhead-more study-assistant-more');
-rightHeader.append(el('h2','','Assistant'), controlsChip, assistantMore, closeRight);
+const assistantTitle = el('h2','','Assistant');
+assistantTitle.prepend(icon('sparkle'));
+rightHeader.append(assistantTitle, controlsChip, assistantMore, closeRight);
 agentConnections.mountDot(assistantMore); // a small dot while an agent is connected (agent-connections.ts)
 const resize = el('div', 'study-resize');
 function resizePanel(handle: HTMLElement, side: 'left'|'right'): void {
@@ -335,9 +361,10 @@ function resizePanel(handle: HTMLElement, side: 'left'|'right'): void {
   const isTools = () => side==='left' && !dataOpen && section==='tools';
   const currentWidth = () => side==='left' ? (isTools()?toolsNow():leftNowWidth()) : preferences.width;
   // A width the person sets by dragging wins over the default from then on.
-  const update = (width: number) => { const value = Math.max(side==='left'?LEFT_MIN:260,Math.min(side==='left'?LEFT_MAX:520,Math.round(width))); if(isTools()) toolsWidth=value; else if(side==='left') leftWidth=value; else preferences.width=value; applyLayout(); };
+  const minimum = () => side === 'right' ? 260 : inputsShowing() ? INPUT_MIN : LEFT_MIN;
+  const update = (width: number) => { const value = Math.max(minimum(),Math.min(side==='left'?LEFT_MAX:520,Math.round(width))); if(isTools()) toolsWidth=value; else if(side==='left') leftWidth=value; else preferences.width=value; applyLayout(); };
   handle.addEventListener('keydown',event=>{ if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return; event.preventDefault(); const width=currentWidth();
-    update(event.key==='Home'?(side==='left'?LEFT_MIN:260):event.key==='End'?(side==='left'?LEFT_MAX:520):width+(event.key==='ArrowRight'?1:-1)*(side==='left'?20:-20)); });
+    update(event.key==='Home'?minimum():event.key==='End'?(side==='left'?LEFT_MAX:520):width+(event.key==='ArrowRight'?1:-1)*(side==='left'?20:-20)); });
   handle.addEventListener('pointerdown',event=>{handle.setPointerCapture(event.pointerId);const x=event.clientX,width=currentWidth();
     const move=(next:PointerEvent)=>update(width+(next.clientX-x)*(side==='left'?1:-1));
     const stop=()=>{handle.removeEventListener('pointermove',move);handle.removeEventListener('pointerup',stop);handle.removeEventListener('pointercancel',stop);};
@@ -419,6 +446,7 @@ find('stage').append(sourceBar);
 document.body.append(rail, drawer, rightPanel, reader.root);
 
 let dataOpen=false;
+let reopenData=false;
 let dataMode: 'outputs'|'history'='outputs';
 let resultsOnly=false;
 const dataWindow=el('section','study-data-window');dataWindow.hidden=true;dataWindow.setAttribute('aria-label','Project DATA');
@@ -471,7 +499,7 @@ function setDataOpen(open:boolean,focus=true,park=true){
   dataClose.setAttribute('aria-label',activityOpen?'Close Activity':'Close DATA');
   dataSearchWrap.hidden=activityOpen;
   dataOpen=open;dataWindow.hidden=!open&&!sideLeaving(dataWindow);dataButton.setAttribute('aria-pressed',String(open&&!activityOpen));
-  if(open){drawerOpen=false;if(innerWidth<1200)preferences.inspector=false;}applyLayout();
+  if(open){reopenData=true;drawerOpen=false;if(innerWidth<1200)preferences.inspector=false;}applyLayout();
   if(open){renderResults(opened);void refreshResults();if(focus)focusOpened(()=>dataWindow.hidden?null:dataTabs.querySelector<HTMLButtonElement>('[aria-selected="true"]'));}else if(focus)dataButton.focus();
 }
 const dataResize=el('div','study-resize study-resize-left');resizePanel(dataResize,'left');dataWindow.append(dataResize);
@@ -601,11 +629,10 @@ function renderBoard():void{
   const inventory=resourceSession===snapshot.session?homeInventory:undefined;
   document.body.dataset.projectHasResearch=String(knownStudies.some(s=>s.session===snapshot.session));
   const material=inventory?.inputs??[];
-  const media=snapshot.sources.filter(asset=>!asset.retained || !material.some(entry=>isRetainedMaterial(entry,asset)));
-  const inputTitles=[...media.map(asset=>asset.title),...material.map(entry=>entry.title)];
+  const inputTitles = projectInputTitles(material, snapshot.sources);
   starterDashboard.update(snapshot.session,resourceSession===snapshot.session && !resultsFailed()?inputTitles.length:null,inputTitles.slice(0,6));
   projectResearchHome.update(snapshot.session, knownStudies, studiesNote, projectActivity, bridge.researchers(),
-    {count:inventory?.inputs.length??0,slow:resourceReads.slow||studyReads.slow,loading:studiesLoadedSession!==snapshot.session||(resourceSession!==snapshot.session&&!resultsFailed()),error:resultsFailed()?'Project material could not be refreshed.':'',groups:inventory?.groups??[],
+    {count:inputTitles.length,slow:resourceReads.slow||studyReads.slow,loading:studiesLoadedSession!==snapshot.session||(resourceSession!==snapshot.session&&!resultsFailed()),error:resultsFailed()?'Project material could not be refreshed.':'',groups:inventory?.groups??[],
      // The page's candidates: retained single files named .html (the server checks each choice again).
      pages:(inventory?.entries??[]).filter(entry=>entry.material?.kind==='file'&&typeof entry.version==='number'&&/\.html?$/i.test(entry.title))
        .map(entry=>({id:entry.id,revision:entry.version!,title:entry.title})),
@@ -621,8 +648,7 @@ const researcherDraft=new ResearcherRequest({
   blocked:()=>snapshot.session===exampleProject()?'The Assistant is off in this example Project.':bridge.askBlocked(),
   request:brief=>bridge.requestResearch(brief),
   researchers:()=>bridge.researchers(),
-  inputNames:()=>[...snapshot.sources.map(asset=>asset.title),
-    ...(resourceSession===snapshot.session?projectInputs(entries).map(entry=>entry.title):[])],
+  inputNames:()=>projectInputTitles(resourceSession===snapshot.session ? projectInputs(entries) : [], snapshot.sources),
   showTab:()=>researchTabs.setVirtual({id:DRAFT_RESEARCHER,...researcherDraft.tab()},shownResearch===draftPage&&!researchStage.hidden),
   adopt:row=>{
     const reading=shownResearch===draftPage&&!researchStage.hidden;
@@ -692,8 +718,27 @@ function setDrawer(open: boolean, park = true): void {
   if(open&&park)parkControls('left');
   if(open && dataOpen)setDataOpen(false,false,false);
   if(open&&innerWidth<1200)preferences.inspector=false;
+  if(open)reopenData=false;
   drawerOpen = open; preferences.drawer = open; applyLayout();
   if (!open) {if(section==='research'){if(researchListRoute(location.hash))bridge.navigate('#');researchersButton.focus();}else (railButtons.get(section) ?? railButtons.get('library'))?.focus();}
+}
+// A docked page owns its controls. Park it exactly as a rail switch does.
+function toggleLeft(): void {
+  if (dataOpen) {
+    setDataOpen(false);
+  } else if (drawerOpen || controlDeck.visibleOn('left')) {
+    parkControls('left');
+    setDrawer(false);
+  } else if (reopenData) {
+    setDataOpen(true);
+  } else if (section === 'tools' && controlDeck.parkedPage()) {
+    openTools();
+  } else if (section === 'research') {
+    openResearchers();
+  } else {
+    showSection(section);
+    setDrawer(true);
+  }
 }
 const brightControls=dockControls({id:'bright-objects',title:'Bright objects',content:runBox});
 if(brightControls){
@@ -759,6 +804,8 @@ function renderRailCurrent(): void {
  * while the Assistant itself shows. */
 function renderControlMarks(): void {
   renderRailCurrent();
+  const leftPressed = String(drawerOpen || dataOpen || !!controlDeck.visibleOn('left'));
+  if (leftToggle.getAttribute('aria-pressed') !== leftPressed) leftToggle.setAttribute('aria-pressed', leftPressed);
   applyRailMark(toolsButton, toolsMark(leftState(), controlDeck.parkedPage()?.options.title), () => litCell('working', { size: 10, decorative: true }));
   const right = controlDeck.parkedRight();
   const aside = assistantAside();
@@ -855,6 +902,7 @@ function applyLayout(): void {
   // Whether the drawer and the Data window sit beside the Stage or float over it under the Tab row and the Stage bar
   // (never over the Tabs) is the deck's stage insets' decision (data-drawer-dock, capability-controls.ts), made with
   // what is docked on the right too; it runs once this layout is in place (refreshSoon, below).
+  leftResize.setAttribute('aria-valuemin', String(inputsShowing() ? INPUT_MIN : LEFT_MIN));
   resize.setAttribute('aria-valuenow',String(preferences.width)); leftResize.setAttribute('aria-valuenow',String(leftNow));dataResize.setAttribute('aria-valuenow',String(leftNow));
   drawer.dataset.section=section;
   // Written only when they change: an unchanged `hidden = true` still queues a mutation record for every observer. A
@@ -1495,7 +1543,7 @@ surfaces.pages.set('help',help);
 const shortcuts=el('section','study-guide');shortcuts.append(el('p','study-guide-intro','Shortcuts act on the control or window that has keyboard focus. The ⌘ Tab shortcuts work anywhere in the Mac app (its Tab menu lists them); a web browser keeps most of them for its own tabs, so use Tabs… there.'));
 const shortcutList=el('dl','study-shortcut-list');
 for(const [keys,description] of [
-  ['Alt + A','Open Assistant'],['F2 or double-click a project in the top bar','Rename project'],['Enter / Escape','Save / cancel a project rename'],
+  ['⌘K / Ctrl + K','Search Projects, tabs and actions'],['Alt + A','Open Assistant'],['F2 or double-click a project in the top bar','Rename project'],['Enter / Escape','Save / cancel a project rename'],
   ['← / → on a project in the top bar','Focus the previous / next project'],['Home / End on a project in the top bar','Focus the first / last project'],
   ['Alt + ← / → on a project in the top bar','Reorder open projects'],['Arrow keys on an artifact header','Move the artifact'],
   ['Shift + Arrow keys on an artifact header','Move the artifact in larger steps'],['← / → on a panel divider','Resize the panel'],
@@ -1534,9 +1582,41 @@ mountAppUpdates(utilities,settings,async()=>{
 },settingsButton);
 window.addEventListener('workspace-study-surface',event=>{const page=(event as CustomEvent).detail.page;utilityButtons.forEach((b,id)=>{b.setAttribute('aria-current',page===id?'page':'false');b.setAttribute('aria-expanded',String(page===id));});renderRailCurrent();});
 
-// Camera, Record (with its Data light) and Assistant sit on the Stage bar's right, on every Tab (workspace-feel plan; the
-// Tab row holds only Tabs). Same buttons, same behaviour and scope: they act on the Project, not on the Tab above them.
-workspaceViews.stageSlots().right.append(find('source'),cameraDisclaimer,find('record-group'),el('span','study-stage-divider'),agentButton);
+// Camera and Record remain on every Tab. The same Assistant toggle lives in the Project bar.
+workspaceViews.stageSlots().right.append(find('source'),cameraDisclaimer,find('record-group'));
+const openSearch = workspaceSearch(() => {
+  const owner = snapshot.session;
+  const places: Destination[] = [];
+  const place = (name: string, open: () => void, keywords = '') =>
+    places.push({id: JSON.stringify(['place', owner, name]), name, kind: 'Workspace', open, keywords});
+  const camera = find('source') as HTMLButtonElement;
+  if (!camera.disabled) place('Camera and specimen', () => camera.click(), 'live feed picture video');
+  place('Camera setup', bridge.openCameraSetup, 'connect microscope');
+  place('All Tabs', () => workspaceViews.showAllTabs(), 'reopen closed');
+  place('New Tab', () => workspaceViews.showNewTabMenu(), 'note study');
+  place('Open files', () => pickInputFiles(workspaceViews.tabOwner(), true), 'import image video');
+  place('Assistant', () => press(() => openRightTab('agent')), 'voice talk chat');
+  place('Background research', () => openDraftResearcher(), 'new researcher question');
+  place('Project overview', () => openProjectDestination('overview'));
+  place('New Project', showProjectLauncher);
+  place('All Projects', showProjectsLibrary);
+  for (const control of rail.querySelectorAll<HTMLButtonElement>('button[aria-label]')) {
+    const name = control.getAttribute('aria-label')!;
+    // Invoking a visible rail selection again would close its drawer.
+    place(name, () => {
+      if (control.matches('[aria-current="page"], [aria-pressed="true"]')) control.focus();
+      else control.click();
+    });
+  }
+  for (const {tab, name} of workspaceViews.openTabButtons()) {
+    const id = tab.dataset.mixedTab ?? tab.dataset.workspaceViewTab;
+    if (id && !tab.disabled) places.push({id: JSON.stringify([owner, id]), name, kind: 'Tab', open: () => tab.click()});
+  }
+  for (const row of recentProjects()) {
+    places.push({id: 'project:' + row.id, name: row.name, kind: 'Project', open: () => void changeSession(row.id)});
+  }
+  return places;
+});
 document.body.append(find('phone-panel'));
 /** Writes a custom property on `node` itself (never on body, where a changed value re-styles the whole page), only
  * when it changes. */
@@ -1787,12 +1867,20 @@ function renderInputs(): void {
   const mediaRows: {node: HTMLElement; text: string; asset: AssetMeta}[] = [];
   const list=el('div','study-specimens');
   // The live camera: green only while it is truly live (refreshLiveCameraStatus); its words say which camera.
-  const liveLead=el('span','mm-row-icon');liveLead.append(el('span','study-live-mark'));
+  const liveLead=el('span','mm-row-icon');liveLead.append(tabMark('camera'),el('span','study-live-mark'));
   liveCameraStatus=el('span','study-membership');
   const live=button('',()=>void openLiveCamera(owner),'mm-row study-live-card');
   const liveWords=el('span','mm-row-words');liveWords.append(el('span','mm-row-title','Live camera'),liveCameraStatus);liveCameraStatus.classList.add('mm-row-sub');
   live.append(liveLead,liveWords);live.title='Show the live camera in Main; each input opens in its own Tab';
-  live.classList.toggle('active',snapshot.onStage==='live');list.append(live);
+  live.classList.toggle('active',snapshot.onStage==='live');
+  const cameraHead = el('div', 'study-input-camera-head');
+  const setup = button('Setup ↗', bridge.openCameraSetup);
+  setup.setAttribute('aria-label', 'Open camera setup');
+  setup.title = 'Open camera setup in a new window';
+  cameraHead.append(el('h3', '', 'Camera'), setup);
+  list.append(cameraHead, live);
+  const fileHeading = el('h3', 'study-files-heading', 'Project files');
+  list.append(fileHeading);
   for (const asset of snapshot.sources) {
     const thumb=el('span','mm-row-thumb');const image=el('img');image.src=asset.thumb||`/api/library/${encodeURIComponent(asset.id)}/file`;image.alt='';image.loading='lazy';thumb.append(image);
     const kind=asset.kind==='still'?'Image':'Recording',where=asset.id===snapshot.onStage?'On the Stage':'In this Project';
@@ -1803,7 +1891,7 @@ function renderInputs(): void {
   }
   const material = resourceSession === snapshot.session ? projectInputs(entries, inputQuery) : [];
   const controls = el('div', 'project-input-controls');
-  const search = el('input', 'mm-control'); search.type = 'search'; search.placeholder = 'Search Project material';
+  const search = el('input', 'mm-control'); search.type = 'search'; search.placeholder = 'Search inputs';
   search.setAttribute('aria-label', 'Search Project material'); search.value = inputQuery;
   const materialList = el('div', 'project-input-material');
   const drawMaterial = () => {
@@ -1820,6 +1908,7 @@ function renderInputs(): void {
     let matchingMedia = 0;
     const retained=resourceSession===snapshot.session?projectInputs(entries):[];
     for (const row of mediaRows) { row.node.hidden = retained.some(entry=>isRetainedMaterial(entry,row.asset))||!!needle && !row.text.includes(needle); if (!row.node.hidden) matchingMedia++; }
+    fileHeading.hidden = matchingMedia === 0;
     const selected = resourceSession === snapshot.session ? projectInputs(entries, inputQuery, snapshot.sources) : [];
     const grouped = [...selected].sort((a, b) => (a.material?.organization?.role || 'Material').localeCompare(b.material?.organization?.role || 'Material'));
     let previousGroup = '';
@@ -1848,7 +1937,11 @@ function renderInputs(): void {
   };
   refreshInputRows = drawMaterial;
   search.addEventListener('input', () => { inputQuery = search.value; drawMaterial(); });
-  controls.append(button('Add material', () => { if (inputOwnerCurrent(owner)) importScientificSource(); }, 'study-primary'), search);
+  const addMaterial = button('Add material', () => { if (inputOwnerCurrent(owner)) importScientificSource(); }, 'study-primary');
+  addMaterial.prepend(tabMark('plus'));
+  const searchWrap = el('div', 'mm-search-wrap');
+  searchWrap.append(tabMark('search'), search);
+  controls.append(addMaterial, searchWrap);
   drawerBody.append(controls, materialList, list); drawMaterial();
   if (!snapshot.sources.length && !material.length && !inputQuery) {
     const empty=el('div','mm-drawer-empty project-input-empty');empty.append(el('p','','Add files, datasets, images or recordings to this Project. They stay here with their research context.'));
@@ -2680,6 +2773,13 @@ window.addEventListener('workspace-study-settled', event => {
   else { const kept = runPills.get(data.run) ?? handRuns.get(data.run)?.run; if (kept) { kept.status = data.outcome; kept.message = data.text; runPills.render(); } } // an earlier run (its pill, or a hidden one's run)
 });
 window.addEventListener('keydown', event => {
+  if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.code === 'KeyK'
+      && !event.isComposing && !event.defaultPrevented && !document.querySelector('dialog[open]')
+      && !(event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable=true]'))) {
+    event.preventDefault();
+    openSearch();
+    return;
+  }
   if (event.altKey && event.code === 'KeyA' && preferences.layout !== 'baseline' && !Array.from(document.querySelectorAll('dialog[open]')).some(dialog => dialog.getBoundingClientRect().width > 0)) { event.preventDefault(); press(() => openRightTab('agent')); return; }
   if (event.key !== 'Escape' || event.defaultPrevented || Array.from(document.querySelectorAll('dialog[open]')).some(dialog => dialog.getBoundingClientRect().width > 0) || preferences.layout === 'baseline') return;
   const active = document.activeElement;
@@ -2696,6 +2796,7 @@ bridge.subscribe(next => {
   const previous = snapshot;
   snapshot = next;
   if (next.session !== previous.session) {
+    reopenData=false;
     resourceReads.cancel();studyReads.cancel();
     // Retire the inventory owner with its contents before any view renders. An A→B→A switch
     // can otherwise mistake A's emptied cache for a completed read while B is still pending.

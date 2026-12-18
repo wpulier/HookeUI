@@ -198,7 +198,7 @@ export function starterOffer(where: 'welcome' | 'stage' | 'row'): HTMLElement {
   const panel = el('div', `starter-offer starter-offer-in-${where}`);
   panel.setAttribute('role', 'region');
   panel.setAttribute('aria-label', WORDS.heading);
-  let ticked: Set<string> | null = null, open = where !== 'row', busy = false, error = '', answeredHere = false;
+  let ticked: Set<string> | null = null, open = where === 'welcome', busy = false, error = '', answeredHere = false;
   let chosen: string[] = []; // what this panel's Download started: its rows stay, with their progress
   let shownOnce = false; // a Welcome taken off the page (the launcher redrawn) stops listening; Models keeps its one row
   const render = () => {
@@ -244,7 +244,7 @@ export function starterOffer(where: 'welcome' | 'stage' | 'row'): HTMLElement {
     later.type = 'button'; later.dataset.focus = 'later'; later.disabled = busy;
     later.addEventListener('click', () => void decline());
     actions.append(download, later);
-    if (where === 'row' && !open) {
+    if (!open) {
       const choose = el('button', 'starter-offer-later', 'Choose');
       choose.type = 'button'; choose.dataset.focus = 'choose';
       choose.addEventListener('click', () => { open = true; render(); });

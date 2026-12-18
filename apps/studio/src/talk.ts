@@ -167,7 +167,7 @@ export class TalkHold {
 /** What Talk can be asked to do by a hold (voice.ts VoiceClient). */
 export interface TurnVoice {
   readonly state: string;
-  readonly talkMode?: 'hold' | 'open' | null;
+  readonly talkMode?: 'hold' | 'press' | 'open' | null;
   talkDown(n: number): void;
   talkUp(n: number): void;
   talkCancel(n: number): void;
@@ -236,6 +236,58 @@ export class TalkTurns {
     const n = ++this.turn;
     this.options.voice.talkDown(n);
     this.options.began(n);
+    this.options.changed();
+  }
+}
+
+/** A complete solo shortcut toggles the microphone. A chord, key repeat or lost
+ * window never commits a turn. The first press can own a pending connection. */
+export class PressTalk {
+  private armed = false;
+  private sequence = 0;
+  pending = false;
+  recording = false;
+  private options: {
+    enabled:()=>boolean; key:()=>TalkKey; state:()=>string; connect:()=>void;
+    down:(n:number)=>void; up:(n:number)=>void; cancel:(n:number)=>void; changed:()=>void;
+  };
+  constructor(options:PressTalk['options']) {this.options=options;}
+  keydown(event:KeyLike) {
+    if(event.repeat)return;
+    if(event.key==='Escape'&&(this.recording||this.pending)){
+      event.preventDefault(); event.stopPropagation(); this.discard(); return;
+    }
+    this.armed=this.options.enabled() && pressesTalkKey(event,this.options.key());
+  }
+  keyup(event:KeyLike) {
+    if(!this.armed||!releasesTalkKey(event,this.options.key()))return;
+    this.armed=false;
+    if(this.options.enabled())this.toggle();
+  }
+  toggle() {
+    if(this.pending){this.discard();return;}
+    if(this.recording){
+      this.recording=false;
+      this.options.up(this.sequence);
+    }else{
+      this.pending=true;
+      if(this.options.state()!=='live'&&this.options.state()!=='connecting')this.options.connect();
+      this.ready();
+    }
+    this.options.changed();
+  }
+  ready(){
+    if(this.pending && this.options.state()==='live' && this.options.enabled()){
+      this.pending=false;
+      this.recording=true;
+      this.options.down(++this.sequence);
+    }
+  }
+  discard(){
+    this.armed=false;
+    if(!this.pending&&!this.recording)return;
+    if(this.recording)this.options.cancel(this.sequence);
+    this.recording=this.pending=false;
     this.options.changed();
   }
 }

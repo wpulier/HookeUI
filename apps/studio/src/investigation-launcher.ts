@@ -1,4 +1,5 @@
 import './investigation-launcher.css';
+import { tabMark } from './tab-marks';
 import {LIGHT_MY_CELLS_URL, type ResearchStarter} from './research-starter';
 import onionDiagram from './investigation-launcher-onion.svg';
 import rosetteDiagram from './investigation-launcher-rosette.svg';
@@ -85,14 +86,19 @@ export class InvestigationLauncher {
 
     const practical = element('section', '', 'inv-practical');
     const work = element('div', '', 'inv-start');
-    work.append(element('h2', 'Start with what you have'), element('p', 'Drop images, videos, or research files here.', 'inv-secondary'));
+    const dropHint = element('p', 'Or drop images, videos or research files here.', 'inv-secondary');
     const ways = element('div', '', 'inv-ways');
     const quickStarts = [
       ['files', 'Open files'], ['library', 'Choose from Library'], ['feed', 'Start a live feed'],
       ['example', 'Try an example'],
     ] as const;
-    for (const [id, label] of quickStarts) ways.append(this.actionButton(id, label));
-    work.append(ways);
+    const marks = {files: 'folder', library: 'picture', feed: 'camera', example: 'eyepiece'} as const;
+    for (const [id, label] of quickStarts) {
+      const action = this.actionButton(id, label);
+      action.append(tabMark(marks[id]));
+      ways.append(action);
+    }
+    work.append(ways, dropHint);
 
     const form = element('form', '', 'inv-link');
     this.url.type = 'url';
@@ -106,11 +112,13 @@ export class InvestigationLauncher {
     row.append(this.url, read);
     form.append(label, row);
     form.addEventListener('submit', event => {event.preventDefault(); void this.readLink(this.url.value, read);});
-    practical.append(work, form);
+    practical.append(work);
 
     const explore = element('section', '', 'inv-explore');
-    explore.append(element('h2', 'Explore an investigation'),
-      element('p', 'Start a research challenge without equipment, or preview an instrument session.', 'inv-secondary'));
+    const previews = element('details', '', 'inv-previews');
+    previews.append(element('summary', 'Upcoming investigations and instruments'));
+    const starts = element('div', '', 'inv-available');
+    starts.append(form);
     const collection = element('div', '', 'inv-collection');
     for (const item of investigations) {
       const card = this.actionButton(item.id, '', 'inv-card');
@@ -120,17 +128,18 @@ export class InvestigationLauncher {
       meta.append(element('span', item.kind), element('span', item.status, item.status === 'Start Project' ? 'inv-live' : 'inv-soon'));
       body.append(meta, element('strong', item.title), element('span', item.question, 'inv-question'));
       card.append(artwork, body);
-      collection.append(card);
+      if (item.status === 'Start Project') starts.append(card);
+      else collection.append(card);
     }
     explore.append(collection);
 
     const devices = element('section', '', 'inv-devices');
-    devices.append(element('h2', 'Work with an instrument'));
     const choices = element('div', '', 'inv-instruments');
     for (const instrument of instruments) {
       const choice = this.actionButton(instrument.id, instrument.title);
       choice.append(element('span', instrument.id === 'own-microscope' ? 'Check connection' : 'Coming soon', 'inv-soon'));
-      choices.append(choice);
+      if (instrument.id === 'own-microscope') starts.append(choice);
+      else choices.append(choice);
     }
     devices.append(choices);
     this.recent.setAttribute('aria-label', 'Recent Projects');
@@ -157,7 +166,8 @@ export class InvestigationLauncher {
       repo.append(info, copy, manual);
       this.root.append(repo);
     }
-    this.root.append(this.status, this.assistantHost, explore, devices);
+    previews.append(explore, devices);
+    this.root.append(this.status, this.assistantHost, starts, previews);
     this.root.addEventListener('dragover', event => {
       if (event.dataTransfer?.types.includes('Files')) {
         event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = 'copy';

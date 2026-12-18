@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { projectInputs, materialFacts, projectEntry, retainedProjectEntry, indexedRevision } from './project-inputs';
+import { projectInputs, projectInputTitles, materialFacts, projectEntry, retainedProjectEntry, indexedRevision } from './project-inputs';
 import { dataRows, type DataEntry } from './data-roles';
 
 const entry = (id: string, input: boolean, extra = {}): DataEntry => ({
@@ -8,6 +8,18 @@ const entry = (id: string, input: boolean, extra = {}): DataEntry => ({
 });
 
 describe('shared Project material', () => {
+  it('includes recordings without counting a retained Stage alias twice', () => {
+    const digest = 'a'.repeat(64);
+    const source = {id:'a1', title:'Recording', kind:'recording' as const, from:'added', capturedAt:null,
+      captured:'', seconds:21, capturedOn:null, microscope:null, optics:{}, specimen:null, specimenBy:null,
+      notes:null, origin:null, file:'field.mp4'};
+    const retained = {document:'Recording', session:'2026-10-29', revision:2, digest, origin:'owner'};
+    const record = {...entry('Recording', true), source:{sha256:digest}};
+    expect(projectInputTitles([], [source])).toEqual(['Recording']);
+    expect(projectInputTitles([record], [{...source, retained}])).toEqual(['Recording']);
+    expect(projectInputTitles([record], [source, {...source, id:'a2', retained}])).toEqual(['Recording','Recording']);
+  });
+
   it('never borrows head attribution for a historical inspection selected as an input', () => {
     const head = {...entry('report', false, {uses: [{study: 's', title: 'Older inspection',
       revision: 1, digest: 'a'.repeat(64), available: true}]}), at: 200,

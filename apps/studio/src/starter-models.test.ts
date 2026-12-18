@@ -208,6 +208,16 @@ describe('the panel', () => {
     expect(panel.querySelectorAll('input')).toEqual([]); // no more ticking once answered
   });
 
+  it('on the empty Stage the summary expands to the same choices without starting a download', async () => {
+    const stage = node(starterOffer('stage'));
+    await settleMicrotasks();
+    expect(stage.textContent).toContain('EdgeTAM and DINOv2 small, 144 MB');
+    expect(stage.querySelectorAll('li')).toEqual([]);
+    click(button(stage, 'Choose'));
+    expect(stage.querySelectorAll('li')).toHaveLength(5);
+    expect(commands.answer).not.toHaveBeenCalled();
+  });
+
   it('in Models it is one row until answered, its list behind Choose, and gone once answered', async () => {
     const panel = node(starterOffer('row'));
     await settleMicrotasks();
@@ -249,7 +259,8 @@ describe('where it is mounted', () => {
     expect(read('./workspace-study.ts')).toContain('launcher.append(starter.root,starterModels)');
   });
   it('the empty Stage, where a fresh profile lands, puts it under its ways in and the example', () => {
-    expect(read('./session-home.ts')).toContain("root.replaceChildren(this.title, lead, back, pair, research, example, starterOffer('stage'), this.recent");
+    expect(read('./session-home.ts')).toContain('root.replaceChildren(this.title,back,welcome,pair,example,extras,this.recent');
+    expect(read('./session-home.ts')).toContain("extras.append(node('summary','','Research and local models'),research,starterOffer('stage'))");
   });
   it('Models puts it at the top of the page, one element kept across redraws', () => {
     const page = read('./modelspage.ts');

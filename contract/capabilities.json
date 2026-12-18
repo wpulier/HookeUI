@@ -2574,6 +2574,7 @@
         "think",
         "look_hard",
         "fixed:voice-words",
+        "fixed:live-manual-words",
         "fast",
         "speculate",
         "reflex",
@@ -5282,6 +5283,18 @@
       "title": "Guiding your hands",
       "purpose": "Decides each line that guides your hands to a thing",
       "hint": "which model says which way to move the slide and the focus"
+    },
+    {
+      "id": "fixed:live-manual-words",
+      "kind": "model",
+      "title": "Manual Live turns",
+      "label": "GPT Live Transcribe",
+      "purpose": "Transcribes GPT Live 1.2 in press and hold modes",
+      "source": "orchestrator.voice.press_turn:MODEL",
+      "model": "gpt-live-transcribe",
+      "uses": [
+        "openai-api"
+      ]
     },
     {
       "id": "fixed:voice-words",

@@ -176,6 +176,7 @@ VOICE = {
                "GPT Realtime 2.1, the live partner: sees each turn, acts in Hooke with a receipt, points as it talks",
                model="gpt-realtime-2-1"),
         Option("gpt-realtime-2.1-mini", "GPT Realtime 2.1 Mini", "Lighter voice with vision and direct actions", model="gpt-realtime-2-1-mini"),
+        Option("gpt-live-1.2", "GPT Live 1.2", "Hands-free or press to talk with optional specimen video", model="gpt-live-1-2"),
         Option("gpt-live-1.1", "GPT-Live 1.1", "Hands-free conversation with actions delegated to the Assistant", model="gpt-live-1-1"),
         Option("gemini-live-1", "Gemini Live 1", "Live vision and actions with hands-free or hold to talk", model="gemini-live-1"),
         Option("gemini-live-duplex-1", "Gemini Live Duplex 1", "Continuous hands-free audio and vision, beta", model="gemini-live-duplex-1"),
@@ -280,6 +281,7 @@ THINK = {
 TALK = {
     o.id: o
     for o in [
+        Option("press", "Press to talk", "press once to listen, press again to send, Escape to discard"),
         Option("hold", "Hold to talk", "hold the talk key or the Talk button while you speak; release to hear it answer"),
         Option("open", "Open mic", "it listens all the time and you can talk over it; use headphones, or it hears itself"),
     ]

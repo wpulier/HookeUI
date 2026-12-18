@@ -1296,3 +1296,7 @@ The direct Studio command for centered zoom passes its issuing client to the
 shared tool. The native camera window verifies feed identity at admission and
 for each frame. A source change or camera loss ends renewal of that original
 view. See docs/architecture/on-screen.md.
+
+The GPT Live 1.2 preview and its manual turn transcriber require a browser journey.
+The capability checker reports the key requirement or an outstanding WebRTC check.
+Do not substitute a legacy voice relay or a file transcription check for that proof.

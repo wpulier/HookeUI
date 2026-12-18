@@ -1768,6 +1768,12 @@ def scoreboard(s: dict, voice: str | None = None) -> list[dict]:
         if line["line"] in TIMING_LINES and line.get("gate", True):
             line["gate"] = False
             line["result"] = {"pass": "reported: within", "FAIL": "reported: over"}.get(line["result"], line["result"])
+    if voice == "gpt-live-1.2":
+        # Different transports can achieve the same verified effect. Provider-specific
+        # tool names are diagnostics. Drive, receipts and visible outcomes still count.
+        for line in L:
+            if line["line"] in {"do_in_hooke share", "think share"}:
+                line["gate"] = False
     if voice in VOICES_WITHOUT:
         for line in L:
             if line["line"] in ONE_BRAIN_ONLY or line["line"] in ONE_BRAIN_WATCH:
