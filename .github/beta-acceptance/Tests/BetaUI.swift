@@ -1,0 +1,113 @@
+import XCTest
+import AppKit
+
+// Only run on a disposable CI Mac with the public Beta installed by the matching workflow.
+@MainActor
+final class BetaUI: XCTestCase {
+    let installed = URL(fileURLWithPath: "/Applications/HookeUI Beta.app")
+    let current = "8e65f630df8716e0bf75362e7c360df4c20fe5eb"
+    let prior = "a31d1b5b037b0c1a88ac2811283092a9d51081a6"
+    let base = "http://127.0.0.1:8870"
+    let marker = "Beta acceptance " + UUID().uuidString
+    var log: String {
+        let url = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Logs/HookeUI Beta/HookeUI.log")
+        return (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+    }
+    func revision() -> String? {
+        guard let data = try? Data(contentsOf: installed.appendingPathComponent("Contents/Resources/app/packaged.json")),
+              let info = try? JSONSerialization.jsonObject(with: data) as? [String:Any] else { return nil }
+        return (info["identity"] as? [String:Any])?["revision"] as? String
+    }
+    func get(_ path: String, create: Bool = false) async -> [String:Any] {
+        var req = URLRequest(url: URL(string: base + path)!, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
+        if create {
+            req.httpMethod = "POST"
+            req.setValue(base, forHTTPHeaderField: "Origin")
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.setValue("new-session", forHTTPHeaderField: "X-MicroscopeMind")
+            req.httpBody = try! JSONSerialization.data(withJSONObject: ["name":marker])
+        }
+        do {
+            let (data, response) = try await URLSession.shared.data(for: req)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return [:] }
+            return try JSONSerialization.jsonObject(with: data) as? [String:Any] ?? [:]
+        } catch { return [:] }
+    }
+    func sleepBriefly() async throws { try await Task.sleep(nanoseconds: 2_000_000_000) }
+    func waitForStudio(_ expected: String, seconds: Int) async throws {
+        let deadline = Date().addingTimeInterval(Double(seconds))
+        while Date() < deadline {
+            if revision() == expected, await get("/build.json")["revision"] as? String == expected,
+               await get("/api/health")["service"] as? String == "microscope-mind-orchestrator",
+               let startup = log.components(separatedBy: "starting HookeUI Beta ").last,
+               startup.contains("studio ready at"), startup.contains("studio page: visible") {
+                print("Visible Studio and matching build", expected)
+                return
+            }
+            try await sleepBriefly()
+        }
+        XCTFail("The installed workspace did not become visible and healthy")
+    }
+    func checkSaved(_ id: String) async {
+        let rows = await get("/api/sessions")["sessions"] as? [[String:Any]] ?? []
+        XCTAssertTrue(rows.contains { ($0["id"] as? String) == id && ($0["name"] as? String) == marker })
+    }
+    func firstButton(_ app: XCUIApplication, _ titles: [String]) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format:"title IN %@ OR label IN %@", titles, titles)).firstMatch
+    }
+    func press(_ app: XCUIApplication, _ titles: [String], timeout: Double) {
+        let button = firstButton(app, titles)
+        if button.waitForExistence(timeout:timeout) {
+            print("Press",button.title,button.label)
+            button.click()
+        } else {
+            print("Available buttons",app.buttons.allElementsBoundByIndex.prefix(18).map { $0.title })
+            XCTFail("Expected \(titles)")
+        }
+    }
+
+    func testPublicBeta() async throws {
+        continueAfterFailure = false
+        let fm = FileManager.default
+        let home = fm.homeDirectoryForCurrentUser
+        guard fm.fileExists(atPath: "/Users/Shared/hooke-0110-isolated-ci"),
+              !fm.fileExists(atPath: home.appendingPathComponent("Library/Application Support/HookeUI Beta").path),
+              !fm.fileExists(atPath: home.appendingPathComponent("MicroscopeMind-Beta").path)
+        else { XCTFail("Fresh CI machine required"); return }
+        let source = try XCTUnwrap(revision())
+        XCTAssertTrue([current,prior].contains(source))
+        let app = XCUIApplication(url: installed)
+        app.launch()
+        press(app, ["Download and Open"], timeout:60)
+        try await waitForStudio(source, seconds:900)
+        let made = await get("/api/session/new",create:true)
+        XCTAssertEqual(made["ok"] as? Bool, true)
+        let listing = await get("/api/sessions")
+        let id = try XCTUnwrap(listing["current"] as? String)
+        await checkSaved(id)
+        try await sleepBriefly()
+        if source == prior {
+            let install = ["Install Update", "Install Update…"]
+            if !firstButton(app, install).waitForExistence(timeout:4) {
+                app.menuBars.menuBarItems["HookeUI Beta"].click()
+                app.menuItems["Check for Updates…"].click()
+            }
+            press(app,install,timeout:90)
+            press(app,["Install and Relaunch","Install & Relaunch","Install and Restart"],timeout:180)
+            press(app,["Restart Now"],timeout:60)
+            try await waitForStudio(current,seconds:420)
+            XCTAssertTrue(log.contains("installing update 0.11.0 after user approval"))
+            let running = XCUIApplication(url:installed)
+            XCTAssertTrue(running.wait(for:.runningForeground,timeout:35))
+            if running.buttons["OK"].waitForExistence(timeout:8) { running.buttons["OK"].click() }
+        } else {
+            app.typeKey("q",modifierFlags:.command)
+            XCTAssertTrue(app.wait(for:.notRunning, timeout:90))
+            app.launch()
+            try await waitForStudio(current,seconds:240)
+        }
+        await checkSaved(id)
+        print("Verified retained Project and new Studio",current)
+    }
+}
