@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { readFileSync, writeFileSync } from 'node:fs';
-const [,, module, executablePath, url, out, mode, bridge] = process.argv;
+const [,, module, executablePath, url, out, mode, bridge, talk] = process.argv;
+const handsFree = talk === 'open';
 const { chromium } = await import(module);
 const browser = await chromium.launch({ executablePath, headless: true });
 const page = await browser.newPage({ viewport: {width:1440, height:900} });
@@ -10,8 +11,9 @@ page.setDefaultTimeout(20000);
 const errors = [];
 if(mode==='live'){
   await page.context().grantPermissions(['microphone'], {origin:url});
-  await page.addInitScript(()=>{
+  await page.addInitScript(open=>{
     window.voiceEvents=[];
+    window.calls=[];
     // No physical capture, provider or public ICE servers. The remote endpoint
     // runs in this page and counts decoded frames without retaining images.
     const RTC=window.RTCPeerConnection;
@@ -19,7 +21,9 @@ if(mode==='live'){
     navigator.mediaDevices.getUserMedia=async()=>{
       audio=new AudioContext();
       const oscillator=audio.createOscillator(),dest=audio.createMediaStreamDestination();
-      oscillator.connect(dest); oscillator.start();
+      const gain=window.synthetic=audio.createGain();
+      gain.gain.value=open?0:.15;
+      oscillator.connect(gain);gain.connect(dest);oscillator.start();
       await audio.resume();
       return dest.stream;
     };
@@ -27,7 +31,7 @@ if(mode==='live'){
       async setRemoteDescription(description){
         console.log('Ask peer response',description.sdp==='answer',this.getSenders().map(s=>s.track?.kind||'no track').join());
         if(description.sdp!=='answer')throw Error('Expected the isolated provider');
-        if(this.getSenders().some(s=>s.track?.kind==='audio'))throw Error('Manual microphone on peer');
+        if(this.getSenders().some(s=>s.track?.kind==='audio')!==open)throw Error('Wrong microphone transport');
         const peer=window.remotePeer=new RTC();
         peer.ontrack=e=>{
           if(e.track.kind!=='video')return;
@@ -37,7 +41,7 @@ if(mode==='live'){
         await peer.setRemoteDescription(this.localDescription);
         const silence=audio.createMediaStreamDestination();
         const transceiver=peer.getTransceivers().find(t=>t.receiver.track.kind==='audio');
-        transceiver.direction='sendonly';
+        transceiver.direction=open?'sendrecv':'sendonly';
         await transceiver.sender.replaceTrack(silence.stream.getAudioTracks()[0]);
         await peer.setLocalDescription(await peer.createAnswer());
         if(peer.iceGatheringState!=='complete')await new Promise(resolve=>{
@@ -47,7 +51,7 @@ if(mode==='live'){
         return super.setRemoteDescription(peer.localDescription);
       }
     };
-  });
+  },handsFree);
 }
 page.on('console', m => { if (m.text().startsWith('Ask')) console.log(m.text()); });
 page.on('pageerror', e => { errors.push(e.message); console.log(e.message); });
@@ -57,6 +61,7 @@ await page.addInitScript(() => {
     constructor(...args) {
       super(...args);
       if (new URL(this.url).pathname === '/ws/voice' && window.voiceEvents) {
+        window.calls.push(new URL(this.url).searchParams.get('talk'));
         console.log('Ask voice options',new URL(this.url).searchParams.get('model'),new URL(this.url).searchParams.get('talk'));
         this.addEventListener('message',e=>{
           if(typeof e.data!=='string')return;
@@ -129,19 +134,35 @@ try {
     }
   }
   if(mode==='live'){
+    await page.locator('#question').waitFor({state:'visible'});
+    await page.locator('.home-welcome').waitFor();
+    await page.waitForFunction(()=>document.querySelector('.home-connect')?.getClientRects().length);
     await page.screenshot({path:join(out,'first.png')});
+    const draft = 'A question I am still writing';
+    await page.locator('#question').fill(draft);
+    assert.match(await page.locator('.live-options').getAttribute('title'),/Hands-free/);
     const pick=async name=>{
       await page.locator('.live-options').click();
       await page.locator('.live-picker button').filter({hasText:name}).click();
     };
     await pick('GPT Live 1.2');
-    await pick('Press once');
+    if (!handsFree) await pick(talk==='press'?'Press once':'Hold to talk');
+    await page.waitForFunction(mode=>document.querySelector('.live-options').title.includes(mode),
+      handsFree?'Hands-free':talk==='press'?'Press to send':'Hold to talk');
     await page.locator('.study-talk').click();
     const dock=page.locator('.live-dock');
     await dock.waitFor();
-    assert.match(await dock.innerText(),/Listening.*Stage private/);
+    assert.match(await dock.innerText(),talk==='hold'?/Hold to talk.*Stage private/:/Listening.*Stage private/);
     console.log('Private audio session ready before connecting camera');
-    await page.keyboard.press('Escape');
+    if(talk==='press')await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#question').inputValue(),draft);
+    await page.setViewportSize({width:860,height:660});
+    await page.screenshot({path:join(out,'compact.png')});
+    const actions = await page.locator('.study-window-actions').boundingBox();
+    assert.ok(actions.y >= 0 && actions.y + actions.height <= 48,JSON.stringify(actions));
+    const bar=await dock.boundingBox(),tab=await page.locator('[data-workspace-view-tab]').first().boundingBox();
+    assert.ok(bar.y+bar.height<=tab.y && bar.x>=0 && bar.x+bar.width<=860,JSON.stringify({bar,tab}));
+    await page.setViewportSize({width:1440,height:900});
     const started=await page.request.post(bridge+'/feed?source=footage&footage=corpus%2Ftest-000.mp4');
     assert.ok(started.ok());
     await page.waitForFunction(()=>document.querySelector('.study-talk')?.getAttribute('aria-pressed')==='true');
@@ -152,18 +173,37 @@ try {
     await page.waitForFunction(()=>document.querySelector('.live-dock')?.innerText.includes('Sharing'));
     console.log('Decoded Stage frames',await page.evaluate(()=>window.decoder.videoWidth));
     const key=async()=>{await page.keyboard.down('Control');await page.keyboard.press('Alt');await page.keyboard.up('Control');};
-    const stage=page.locator('.stage canvas').first();
+    async function startInput(){
+      if(handsFree)await page.evaluate(()=>window.synthetic.gain.value=.15);
+      else if(talk==='press')await key();
+      else {await page.keyboard.down('Control');await page.keyboard.down('Alt');}
+    }
+    async function endInput(){
+      if(handsFree)await page.evaluate(()=>window.synthetic.gain.value=0);
+      else if(talk==='press')await key();
+      else {await page.keyboard.up('Alt');await page.keyboard.up('Control');}
+    }
+    const stage=page.locator('.stage #view');
     let prior;
     for(const [index,x] of [0.41,0.56].entries()){
       const bounds=await stage.boundingBox();
       await page.mouse.move(bounds.x+bounds.width*x,bounds.y+bounds.height*.5);
-      await key();
+      await startInput();
       await page.waitForTimeout(600);
-      await key();
+      if(!handsFree){
+        await page.locator('.live-preview').waitFor();
+        assert.equal(await page.evaluate(()=>window.voiceEvents.filter(e=>e.kind==='tool_call').length),index);
+      }
+      await endInput();
+      // Generate two distinct utterances. Wait for the local speech gate to return to quiet.
+      if(handsFree)await page.waitForFunction(()=>!document.querySelector('.voice-session-line[data-input]'));
+      await page.locator('.live-preview').waitFor({state:'hidden'});
       await page.waitForFunction(n=>window.voiceEvents.filter(e=>e.kind==='tool_result').length===n,index+1);
       const {regions}=await send({type:'scripted-provider',inspect:true});
       console.log('Outline after request',index+1,regions);
       assert.equal(regions.length,1);
+      assert.ok(regions[0].points>3);
+      assert.equal(regions[0].state,'tracking');
       if(prior){assert.notEqual(prior.id,regions[0].id);assert.ok(regions[0].center[0]>prior.center[0]);}
       prior=regions[0];
       await page.screenshot({path:join(out,'target-'+index+'.png')});
@@ -176,12 +216,21 @@ try {
     await Promise.all(jobs.map(id=>waitForJob(id,'running')));
     for(let n=1;n<=20;n++)await send({type:'scripted-provider',extra:n});
     assert.ok((await tabs()).length>20);
-    await key();
-    await page.waitForTimeout(1300);
+    if(handsFree){
+      await dock.getByText('Mute',{exact:true}).click();
+      assert.match(await dock.innerText(),/Mic off/);
+      await startInput();await page.waitForTimeout(600);await endInput();
+      await page.waitForTimeout(350);
+      await dock.getByText('Unmute',{exact:true}).click();
+    }else{
+      await startInput();
+      await page.waitForTimeout(1300);
+    }
     assert.deepEqual(await page.evaluate(()=>window.voiceEvents.filter(e=>['tool_call','output_transcript','live_submitted'].includes(e.kind))),[]);
     assert.match(await dock.innerText(),/Listening.*Sharing/);
     await page.screenshot({path:join(out,'listening.png')});
-    await key();
+    if(handsFree){await startInput();await page.waitForTimeout(600);}
+    await endInput();
     await page.waitForFunction(()=>window.voiceEvents.some(e=>e.kind==='tool_result'));
     const events=await page.evaluate(()=>window.voiceEvents);
     assert.equal(events.filter(e=>e.kind==='live_submitted').length,1);
@@ -190,6 +239,16 @@ try {
     assert.ok((await tabs()).includes('Results'));
     assert.deepEqual(await Promise.all(jobs.map(async id=>(await research(id)).status)),Array(4).fill('running'));
     console.log('Verified voice action with', (await tabs()).length,'tabs and four researchers',jobs);
+    const input = page.locator('#question');
+    assert.equal(await input.inputValue(),draft);
+    await input.fill('Make a Comparison tab');
+    await input.press('Enter');
+    await page.waitForFunction(()=>[...document.querySelectorAll('.workspace-tab-label')].some(t=>t.textContent==='Comparison'));
+    assert.equal((await tabs()).filter(label=>label==='Comparison').length,1);
+    assert.equal(await page.evaluate(()=>window.voiceEvents.filter(e=>e.kind==='tool_call').length),1);
+    assert.ok(await dock.isVisible());
+    await input.fill(draft);
+    console.log('Typed action verified without duplicating a spoken action');
     if(await dock.getByText('Stop sharing',{exact:true}).isVisible()){
       await dock.getByText('Stop sharing',{exact:true}).click();
     }
@@ -198,6 +257,13 @@ try {
     await dock.waitFor({state:'hidden'});
     assert.ok((await research(jobs[0])).status==='running');
     writeFileSync(join(out,'live-events.json'), JSON.stringify(events));
+    assert.equal(await page.locator('#question').inputValue(),draft);
+    await page.locator('.study-talk').click();
+    await dock.waitFor();
+    assert.match(await dock.innerText(),/Stage private/);
+    assert.deepEqual(await page.evaluate(()=>window.calls),[talk,talk]);
+    await dock.getByText('End',{exact:true}).click();
+    await dock.waitFor({state:'hidden'});
   }else if (mode === 'start') {
     const staged = await page.request.post(bridge + '/feed?source=footage&footage=corpus%2Ftest-000.mp4');
     assert.ok(staged.ok());
@@ -219,13 +285,8 @@ try {
     await Promise.all([a,b].map(id => waitForJob(id,'running')));
     const jobs = await send({type:'scripted-provider', jobs:true});
     assert.deepEqual(jobs.jobs.map(j=>j.id), [a,b]);
-    await page.evaluate(() => {
-      const input = document.querySelector('#question');
-      input.value = 'Make a Results tab';
-      input.dispatchEvent(new Event('input', {bubbles:true}));
-      console.log('Ask enabled', !document.querySelector('#ask [type=submit]').disabled, document.querySelector('.ask-status')?.textContent);
-      document.getElementById('ask').requestSubmit();
-    });
+    await page.locator('#question').fill('Make a Results tab');
+    await page.locator('#question').press('Enter');
     await page.waitForFunction(() => [...document.querySelectorAll('[data-workspace-view-tab]')].some(t=>t.textContent.includes('Results')));
     console.log('Chat created',await tabs());
     const results = await Promise.all([1,2].map(()=>send({type:'scripted-provider'})));

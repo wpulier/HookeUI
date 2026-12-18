@@ -283,6 +283,7 @@ export class PressTalk {
       this.options.down(++this.sequence);
     }
   }
+  isRecording(turn: unknown) { return this.recording && this.sequence === turn; }
   discard(){
     this.armed=false;
     if(!this.pending&&!this.recording)return;

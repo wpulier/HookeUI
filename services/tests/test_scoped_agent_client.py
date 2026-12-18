@@ -25,7 +25,9 @@ def config(**changes):
 class FakeDoor:
     def __init__(self):
         self.calls = []
-        self.rows = descriptors({'revision': 'test', 'sourceDigest': '1' * 64})
+        # Match the serialized door response. A synthetic schema change must stay
+        # inside this client and leave the process-wide Project tool schemas intact.
+        self.rows = deepcopy(descriptors({'revision': 'test', 'sourceDigest': '1' * 64}))
         self.operation = {'id': OP, 'project': PROJECT, 'tool': 'project.state', 'state': 'admitted'}
         self.revoked = False
 
@@ -119,6 +121,8 @@ def test_new_server_parameters_cannot_silently_expand_client_scope():
         door = FakeDoor()
         row = next(r for r in door.rows if r['id'] == 'project.state')
         row['inputSchema']['properties']['file'] = {'type': 'string'}
+        clean = next(r for r in FakeDoor().rows if r['id'] == 'project.state')
+        assert 'file' not in clean['inputSchema']['properties']
         with pytest.raises(ValueError):
             await ProjectReader(config(), door).read('project.state', {'file': '/outside'}, 'synthetic-request')
         assert door.calls == []

@@ -394,7 +394,7 @@ export class VoiceClient {
             if (this.responseTimer !== null) clearTimeout(this.responseTimer);
             this.responseTimer = setTimeout(() => this.report('response-wait'), 20_000);
           }
-          if (['output_transcript', 'turn_complete', 'error', 'closed'].includes(message.kind)) this.clearResponseTimer();
+          if (['output_transcript', 'tool_call', 'turn_complete', 'error', 'closed'].includes(message.kind)) this.clearResponseTimer();
           if (message.kind === 'turn_complete' && !this.outputSpeaking) this.phase(this.muted ? 'muted' : 'listening');
           if (message.kind === 'interrupted') {
             this.clearResponseTimer();

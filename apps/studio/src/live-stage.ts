@@ -20,6 +20,9 @@ export class LiveStage {
   }
   get shared() { return this.label; }
   get requested() { return !!this.pending; }
+  denied(request:unknown) {
+    if(this.pending && request===this.version)this.stop();
+  }
 
   prepare(peer:RTCPeerConnection) {
     this.sender=undefined;

@@ -369,10 +369,12 @@ def add_voice_route(app: FastAPI, hub, brain, dialogue, workspace_transport=None
                 if partner is not None:
                     pass  # its lines are filed by the partner itself (Partner.on_event); nothing goes to the hands
                 elif event.kind == "input_transcript" and event.data.get("interim"):
+                    if camera_live and not spoken_requests.user_line.text:
+                        spoken_requests.reply_line.close()
                     spoken_requests.user_line.add(event.data.get("delta", ""), span=event.data)
                 if partner is not None:
                     pass
-                elif event.kind == "live_submitted":
+                elif event.kind in ("live_submitted", "live_input_closed"):
                     spoken_requests.user_line.close()
                 elif event.kind == "input_transcript" and not event.data.get("interim"):
                     # Shown, and joined with what comes close after; its span on the server's clock is

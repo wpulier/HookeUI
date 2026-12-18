@@ -390,6 +390,14 @@ The isolated browser journey supports an additional run after building Studio.
     cd services
     .venv/bin/python -m bench.voice_journeys.offline --live-preview --video /path/to/cleared.mp4 --out /tmp/live-preview
 
+The default exercises hands-free without changing the microphone setting. Repeat with
+`--talk press` and `--talk hold` in separate output directories. The three runs check
+private startup, compact navigation, distinct outline targets, four workers and over twenty tabs,
+a typed turn during the call, and reconnect without sharing. The manual runs also check a preview
+before submission. The open run exercises mute. The scripted provider generates transcripts on
+input and the fixture starts the workers explicitly. Assess natural choice of tools, accuracy of
+speech and independent researcher delegation separately with provider access.
+
 This starts a simulator with an empty key file. It exercises local WebRTC peers, generated
 microphone input, browser consent controls, provider fixtures, the real Studio socket, tool
 admission, local segmentation and researcher processes. It cannot qualify an online model,

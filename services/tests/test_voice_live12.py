@@ -243,3 +243,70 @@ def test_sharing_requires_flow_and_never_upgrades_private_speech():
         await drained(s)
         s.brain.turn.assert_not_called()
     asyncio.run(run())
+
+
+def test_quick_hands_free_followup_is_a_new_request_even_without_a_pause(monkeypatch):
+    async def run():
+        s, _ = session("open")
+        s.brain.conversation.add_once = Mock()
+        s.sharing = True
+        t = ticket(monkeypatch)
+        await s.command(dict(type="live-anchor", frame=19))
+        await s.handle(dict(type="session.input_transcript.delta", event_id="question",
+                            delta="What is a diatom?", start_ms=100, end_ms=560))
+        for i in range(2):
+            await s.handle(dict(type="session.output_transcript.delta", event_id=f"reply{i}",
+                                delta="A" if not i else " microalga.", start_ms=600+i*80, end_ms=680+i*80))
+        s.brain.conversation.add_once.assert_called_once_with("user", "voice", "What is a diatom?")
+        # A quick correction without a new acoustic onset must not act on the previous view.
+        await s.handle(dict(type="session.input_transcript.delta", event_id="followup",
+                            delta="Outline the other one", start_ms=820, end_ms=1000))
+        t.seal.assert_called_once()
+        assert s.words == "Outline the other one" and s.anchor is None
+        await s.handle(delegation())
+        await drained(s)
+        s.brain.turn.assert_not_called()
+        s.brain.conversation.was_heard.assert_called_once_with("Outline the other one")
+        kinds = []
+        while not s.queue.empty():
+            kinds.append(s.queue.get_nowait().kind)
+        assert kinds.count("live_input_closed") == kinds.count("live_submitted") == 1
+    asyncio.run(run())
+
+
+def test_typed_answer_during_manual_speech_is_silent_and_bound_to_grant(monkeypatch):
+    async def run():
+        s, socket = session()
+        ticket(monkeypatch)
+        s.sharing = True
+        s.share_request = 3
+        await s.command(dict(type="talk", n=1, down=True, frame=19))
+        s.chat_update("Tab created")
+        await drained(s)
+        assert not socket.out
+        await s.command(dict(type="talk", n=1, cancel=True))
+        await drained(s)
+        assert len(socket.out) == 1 and socket.out[0]["type"] == "session.thinking.append"
+        assert "Tab created" in socket.out[0]["content"]
+        await s.command(dict(type="talk", n=2, down=True, frame=19))
+        s.chat_update("Private result")
+        await s.command(dict(type="live-share", enabled=False, request=3))
+        await drained(s)
+        assert "Private result" not in str(socket.out)
+        s.brain.turn.assert_not_called()
+    asyncio.run(run())
+
+
+def test_video_denial_and_recording_failure_only_address_their_own_request():
+    async def run():
+        s, _ = session()
+        await s.command(dict(type="talk", n=2, down=True))
+        await s.command(dict(type="live-share", enabled=True, request=7))
+        refusal = s.queue.get_nowait()
+        assert refusal.data["deniedShare"] == 7 and "discardTurn" not in refusal.data
+        assert s.recording
+        s.recording.push = Mock(side_effect=ValueError)
+        await s.send_audio(b"1234")
+        assert s.queue.get_nowait().data["discardTurn"] == 2
+        assert not s.recording
+    asyncio.run(run())
