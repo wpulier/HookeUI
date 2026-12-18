@@ -41,6 +41,23 @@ PRIO_DARWIN_PROCESS, PRIO_DARWIN_BG = 4, 0x1000  # <sys/resource.h>
 _env_lock = threading.Lock()
 
 
+def configure_worker_device() -> None:
+    """Constrain the entire spawned worker to CPU when Metal discovery hangs."""
+    if os.environ.get("MICROMIND_WORKER_DEVICE") == "cpu":
+        # Choosing a CPU tensor device alone is insufficient. Transformers probes
+        # Metal again at import. Limit both public checks to this child process.
+        from functools import lru_cache
+
+        import torch
+
+        @lru_cache  # TorchDynamo inspects the underlying function via __wrapped__.
+        def unavailable() -> bool:
+            return False
+
+        torch.backends.mps.is_available = unavailable
+        torch.mps.is_available = unavailable
+
+
 def threads(role: str | None, environ=os.environ) -> int | None:
     """The CPU threads a role may use (None: no cap)."""
     if role not in ROLES:
@@ -120,6 +137,7 @@ def serve(conn, role: str | None = None) -> None:
     lowered = lower_priority(priority(role))
     if role:
         print(f"[gpu-worker] {role}: {n or 'all'} CPU threads, priority {lowered or 'normal'}", file=sys.stderr, flush=True)
+    configure_worker_device()
     from gpu_worker.worker import serve as run
 
     run(conn, role)

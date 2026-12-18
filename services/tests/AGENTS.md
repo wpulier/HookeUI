@@ -14,6 +14,9 @@ with multi-PID ps forbidden. It also checks CPU normalization, PID reuse and
 partial group readings. Run the model-load and maintenance-during-live simulations
 for the performance panel, real model loading and worker shutdown together.
 
+`test_gpu_client.py` checks the CPU recovery path with a failing Metal probe
+and checks that default device discovery stays untouched.
+
 `test_frames.py` checks that local camera operations never query system proxy
 settings. Its remote control case exercises proxy discovery without sending data.
 

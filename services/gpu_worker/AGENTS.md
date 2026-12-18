@@ -1,5 +1,10 @@
 # Model loads and the GPU workers
 
+Workers use Apple MPS when available and otherwise CPU. If Metal discovery
+itself stalls, `MICROMIND_WORKER_DEVICE=cpu` starts the workers on CPU without
+querying Metal. This recovery option can slow inference. The worker still
+reports its actual device and model readiness.
+
 Part of the working context the root `AGENTS.md` maps. "Above" and "below" may mean parts it lists in
 other files.
 
