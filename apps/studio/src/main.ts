@@ -2060,7 +2060,16 @@ voice.onPartner = partnerHandler({ reply: (command) => voice.tellVoice(command),
   drive: { cursor: partnerCursor, takeover }, heard: (message) => { if (heardSign(message)) renderVoiceStatus(); },
   // The voice's state, the server's: shown at once, and its own list of Hooke's work joins the one in-progress list.
   voiceState: (message) => { presence.serverState(message); flightStrip.set(VOICE_SOURCE, voiceEntries(message, revealFlight)); renderVoiceStatus(); } });
-voice.onOutput = (muted) => { if (muted) talkButton.dataset.output = 'muted'; else delete talkButton.dataset.output; };
+voice.onInput = (active) => {
+  voiceLine.toggleAttribute('data-input', active);
+  if (active && talkButton.dataset.output === 'muted') marks.clear();
+};
+voice.onOutput = (muted) => {
+  if (muted) {
+    talkButton.dataset.output = 'muted';
+    if (voiceLine.hasAttribute('data-input')) marks.clear();
+  } else delete talkButton.dataset.output;
+};
 
 // While connecting the word is "Cancel" (its accessible name says Cancel Talk, and the status above says it is
 // connecting): the composer's row keeps the Assistant's model named in full beside it (hooke-words, 2026-10-25).
@@ -3504,6 +3513,12 @@ function studioSurfaces(): StudioSurfaceCollection {
       const legacy: StudioSurfaceLegacy = { schema: 'studio-surface-v1', scope: 'dom-observation' };
       for (const key of ['title', 'shows', 'source', 'beside', 'level', 'pictures', 'step', 'placement', 'covers', 'opacity', 'work', 'workReady', 'drawn', 'members'] as const) {
         if (item[key] !== undefined) Object.assign(legacy, { [key]: item[key] });
+      }
+      if (item.id === 'live') {
+        // Report a transition, never a new structural revision on every video frame.
+        const stage = sourcesModel.state?.onStage;
+        legacy.source = !view.header || feed.busy || viewHeld || !feed.state ? 'empty' : feed.state.source !== 'camera' || (stage && stage !== 'live')
+          ? 'playback' : view.paused || !view.isFresh() || !view.advancing ? 'paused' : 'camera';
       }
       if(item.id==='live'&&document.body.dataset.workspaceProject&&document.body.dataset.activeWorkspaceView)legacy.workspace={project:document.body.dataset.workspaceProject,tab:document.body.dataset.activeWorkspaceView};
       if (item.style) {

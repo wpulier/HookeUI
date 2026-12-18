@@ -415,6 +415,9 @@ class ToolRun:
     # (resources.Results, operations.Execution), never on its wire.
     actor: str | None = field(default=None, repr=False)
 
+    # Computed from the measured window. Shared with the voice only on a verified resize.
+    resize_note: str | None = None
+
     def report_progress(self, words: str | None) -> None:
         """What it is waiting on, as that changes: a step of the request's lifecycle (a model loading, the studio out of
         view), told to whoever follows the request (Registry.progressed: its chat row, and said once by voice)."""

@@ -165,7 +165,18 @@ class ActionRunner:
         def alongside(k: int) -> bool:
             """Whether step k may start with the next one still to come: both the same tool that runs alongside its
             own kind, and the next one waiting on no step (Tool.alongside)."""
-            if k + 1 >= len(runs) or runs[k + 1].tool != runs[k].tool or dependent(actions[k + 1]):
+            if k + 1 >= len(runs):
+                return False
+            following = runs[k + 1]
+            # An explicit empty dependency list is the planner's independence declaration.
+            # Only reads may be in flight when the next operation starts. Contexts with
+            # output references or implicit targeting stay ordered.
+            if getattr(actions[k + 1], "after_steps", None) == []:
+                from .effects import alongside_read
+
+                if alongside_read(runs[k].tool, runs[k].args, following.tool, following.args):
+                    return True
+            if following.tool != runs[k].tool or dependent(actions[k + 1]):
                 return False
             tool = self.registry.tools.get(runs[k].tool)
             return bool(getattr(tool, "alongside", False))
@@ -229,7 +240,7 @@ class ActionRunner:
                         holder.started(run.task)  # a stop of the whole request (stop_work) cancels it
                     if run.task is not None:
                         together.append(run.task)
-                if together and not alongside(k):
+                if together and (len(together) >= 3 or not alongside(k)):
                     await asyncio.wait(together)
                     together = []
             if together:

@@ -191,7 +191,8 @@ def facts(bench: dict, conv: list[dict], inter: list[dict]) -> list[dict]:
         release = released(step)
         # The next request interrupted this answer on purpose (the plan's barge-in): judge what was said before it.
         cut = steps[i + 1] if i + 1 < len(steps) and steps[i + 1].get("interrupt") else None
-        _, calls, _, lines = step_view(bench, conv, inter, (start, end), unprompted, tasks)
+        _, calls, _, lines = step_view(bench, conv, inter, (start, end), unprompted, tasks,
+                                      typed=step.get('kind') == 'typed')
         answer = {l["text"] for l in lines}
         later = [l["text"] for l in step_lines(conv, inter, start, end) if l["text"] not in answer]
         # The requests Hooke had in its rows in the chat as the user spoke, each in its latest state then (what the user

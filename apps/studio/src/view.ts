@@ -233,12 +233,17 @@ export class View {
   /** No picture: another session is opening (session-view.ts StageGate), so nothing of the last one stays on the stage.
    * The view draws its empty eyepiece until the next frame comes. */
   clearFrame(): void {
+    this.advancing = false;
     this.frame?.bitmap.close();
     this.frame = null;
     this.recentSpeeds = [];
   }
 
+  // A single frame after a switch cannot establish that video is moving.
+  advancing = false;
+
   setFrame(frame: Frame): void {
+    this.advancing = !!this.header && this.header.boot === frame.header.boot && this.header.id < frame.header.id;
     this.frame?.bitmap.close();
     this.frame = frame;
     if (frame.header.motionTracks) this.setMotionTracks(frame.header.motionTracks);

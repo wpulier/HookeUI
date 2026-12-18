@@ -86,6 +86,7 @@ NOT_RUNNABLE: dict[str, str] = {
     "stop_watching": "stops a watch",
     "watching": "reads the watches",
     "individuals": "reads things followed over time across views",
+    "camera_status": "reads the researcher’s camera and Studio",
     "inspect_camera": "reads the live camera",
     "look_at_screen": "reads the researcher's screen",
     "present": "changes what a window presents",

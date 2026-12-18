@@ -546,6 +546,16 @@ class Partner:
         if "note" not in sent:
             sent.add("note")
             note = self._note(n, seen) if seen else f"Turn {n}. Screen now: no report from the studio."
+        if seen and "commit" not in sent:
+            sent.add("commit")
+            current = self.screen_now()
+            changed = current != (seen.get("screen") or "")
+            # Use our own clock for the hold. A client timestamp can be absent,
+            # zero or offset from the server's clock.
+            held = time.time() - (seen.get("at") or time.time())
+            if changed or held > 1:
+                note += (f" At release, earlier pictures may be stale. Keep the original target for 'that'. "
+                         f"Use look_hard for current pixels. Current Studio report: {current or 'unavailable'}.")
         missing = ([] if camera is not None else ["No fresh camera frame this turn."]) + (
             [] if window is not None else ["No window picture this turn."])
         if missing:

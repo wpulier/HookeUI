@@ -2416,9 +2416,9 @@ class App:
         from . import readiness
 
         with self.environment_display(), readiness.batch():
-            return {"capabilities": self._capability_rows(counts=False)["capabilities"]}
+            return self._capability_rows(counts=False, rows_only=True)
 
-    def _capability_rows(self, counts: bool) -> dict:
+    def _capability_rows(self, counts: bool, *, rows_only: bool = False) -> dict:
         from . import capabilities
 
         verdicts = self.verdicts
@@ -2431,7 +2431,8 @@ class App:
                                  version=verdicts.version if verdicts is not None else "",
                                  problems=self.worker_problems(),
                                  checks=checks.latest() if checks is not None else None,
-                                 running=checks.running if checks is not None else None, counts=counts)
+                                 running=checks.running if checks is not None else None, counts=counts,
+                                 rows_only=rows_only)
         return wire
 
     def _capabilities_wire(self, counts: bool) -> dict:

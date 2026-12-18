@@ -577,3 +577,26 @@ test('a headset unplugged mid-Talk: the Mac’s own takes over on the call’s s
   expect(t.asked).toHaveLength(2);
   voice.stop();
 });
+
+test('local activity is immediate after two chunks and clears on mute and stop', async () => {
+  const audio = audioHarness();
+  const voice = new VoiceClient(vi.fn(), vi.fn(), vi.fn());
+  const signal = vi.fn();
+  voice.onInput = signal;
+  await voice.start();
+  const pcm = new Int16Array(960).fill(4000).buffer;
+  const send = () => audio.captures[0].port.onmessage!({data:{pcm,level:0.1}});
+  send(); send();
+  expect(signal).not.toHaveBeenCalled();
+  audio.sockets[0].onmessage!({data: JSON.stringify({type:'voice',kind:'ready'})});
+  send();
+  expect(signal).not.toHaveBeenCalled();
+  send(); send();
+  expect(signal.mock.calls).toEqual([[true]]);
+  voice.setMuted(true);
+  expect(signal).toHaveBeenLastCalledWith(false);
+  voice.setMuted(false);
+  send(); send();
+  voice.stop();
+  expect(signal.mock.calls).toEqual([[true],[false],[true],[false]]);
+});

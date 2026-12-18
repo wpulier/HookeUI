@@ -48,9 +48,10 @@ other files.
     marks on the Project left are cleared (`Partner.project_changed`). GPT-Live is told the same recap and its
     delegations take a fresh pin, so the studio no longer asks the user to end Talk before switching Projects or
     inputs, whichever voice is on.
-  - A Tab tool (show_measurements, tabs, present) that fails while the studio has not yet shown the open Project's
-    Tabs waits for them (`LANDING_WAIT_S`, its progress line saying so) and is tried once more. If they never show,
-    that is said plainly (`partner_tools.py`; tests/test_voice_follows_project.py).
+  - While Studio opens the Project's Tabs, show_measurements, tabs and present wait before dispatch
+    (`LANDING_WAIT_S`). If they never show, say so. A lost reply can follow a successful save, so never replay
+    a mutation on that basis. Observe the requested tab for up to 600 ms after a save (`partner_tools.py`,
+    `hands.py` and tests/test_voice_follows_project.py).
 - **Lines nobody asked for (the one brain's proactive events)** all go on one bus (`voice/events.py`), the brain's
   (`events.bus_of(brain)`, handed with `Brain.said` to every Talk session by `voice/route.py`), so a result still owed
   when Talk ends, or one that lands after, is said by the next session. Publishers: `Partner.happened(event, text,
@@ -716,3 +717,35 @@ The zoom tool takes center=true for the whole field. Only use find first for an
 object that needs an outline. A find result can precede the next browser overlay
 report. Check for the exact returned IDs for up to 600 ms without repeating the
 tool. Takeover and Project changes end the wait.
+
+## Responsive voice and chat
+
+The request, current Project and intended destination travel with the work.
+In voice, find, cell outlines and web tools may prepare outside the display
+queue. Their final visible write uses brain/effects.py and the same lock as
+other actions. Recheck the original Project, Tab, target and user takeover
+before that write. HOOKE_TOOL_SCHEDULING=serial retains the serial comparison.
+Reads need no follow-up picture. Quiet edits need a saved record. A visible
+edit needs the exact observed object. Prefer Studio's made.id to a requested
+title, including when Studio generates or suffixes one. A confirmed report
+can replace a redundant picture in unverified mode. Always still requests it.
+
+Hands reserves a call ID before waiting and joins matching retries. A
+background acknowledgement is separate from the final checked receipt.
+A photo requested beside a window stays attached to that original window.
+With show=false or a lost destination it stays in Data.
+
+The fast planner may mark one complete display request single_effect.
+Chat skips the extra completion only for a confirmed, unlimited display
+change with no further question or evidence needed. Preserve the failure
+and reconciliation checks. Parallel work requires explicit independence
+(after_steps=[] in chat, independent in think) and an eligible pair in
+alongside_read. A dependency, approval or ordered operation stays ordered.
+
+Voice offers common operations directly, a larger reviewed set in think
+and an explicit route for the remaining tools (OTHER_ROUTES). Keep the
+real registry coverage test current. On release refresh the textual report
+if the screen changed or a hold lasted over a second. Retain the initial
+pointing evidence and request fresh pixels for current observations.
+Realtime's minimal receipt path covers a single verified display action
+and respects an explicit reasoning setting.

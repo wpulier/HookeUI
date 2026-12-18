@@ -1,5 +1,12 @@
 # Capabilities: the one list
 
+Voice and chat refresh tool availability through `App.capability_status`.
+The same resolver uses `rows_only=True` to evaluate every current choice,
+fallback, worker problem, registry entry and contributed capability anew.
+The alternative choices, tool declarations and role cards belong to the
+full catalogue. `tests/test_awareness_projection.py` checks that both
+paths return identical capability rows and see key changes immediately.
+
 Part of the working context the root `AGENTS.md` maps. "Above" and "below" may mean parts it lists in
 other files.
 
@@ -155,3 +162,7 @@ A ready key alone cannot establish model access. The Realtime probes use a visua
 tool round trip. The delegated and Gemini checks use generated speech and wait for
 a tool call. Browser journeys separately measure playback, interruption, tools and
 the resulting Project state. Keep a failed provider check visible to Auto.
+
+The agent capability camera-status reads the quiet checklist and Studio
+report. It has no model role or output asset. Like inspect_camera, it stays
+outside the tools available to external agents.

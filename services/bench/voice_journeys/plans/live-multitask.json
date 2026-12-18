@@ -1,0 +1,16 @@
+{
+  "id": "live-multitask",
+  "about": "Fresh Project with two named researchers, a concurrent layout change, typed follow-up, targeted cancellation and restart.",
+  "minMs": 3500, "quietMs": 2000,
+  "voices": {"user": "Samantha"},
+  "camera": {"still": "assets/examples/human_mitosis.png", "footage": "human_mitosis-noise.mp4"},
+  "steps": [
+    {"id": "stage", "kind": "typed", "say": "Check the camera connection and tell me what is actually on stage. Leave it alone.", "expect": {"tools": ["camera_status"]}},
+    {"id": "team", "kind": "act", "say": "Start two separate quick researchers now. The first should explain the bright spots in this picture. The second should compare two ways to count them. Written reports only.", "expect": {"researchers": 2, "tools": ["start_researcher", "think", "do_in_hooke"], "multi": true}},
+    {"id": "layout", "kind": "act", "say": "Make a new Results tab and show it.", "expect": {"tools": ["tabs", "do_in_hooke"], "visible": "new Results tab in front", "outcome": true}},
+    {"id": "note", "kind": "typed", "say": "Ask the second researcher to include the limitations of each method.", "expect": {"tools": ["researcher_note", "researcher_followup"], "status": {"from": "team", "index": 1}}},
+    {"id": "stop", "kind": "act", "say": "Stop only the first researcher. Leave the second alone.", "expect": {"tools": ["jobs", "cancel_job", "cancel_researcher", "do_in_hooke"], "status": {"from": "team", "index": 0}}},
+    {"id": "status", "kind": "status", "say": "How is the second researcher doing?", "waitFor": {"researcher": "latest-done"}, "wait": 200, "expect": {"status": {"from": "team", "index": 1}}},
+    {"id": "reopen", "kind": "restart", "checks": ["researcher:latest", "tab:Results"], "expect": {"silent": true}}
+  ]
+}

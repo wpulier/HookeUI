@@ -1319,3 +1319,28 @@ def test_interrupt_keeps_one_caption_in_its_original_turn_and_preserves_a_real_r
     first, zoom = facts(bench, conv, [])
     assert first["said"] == ["Bright"]
     assert len(zoom["said"]) == 2
+
+
+def test_a_slow_baseline_cannot_hide_poor_preview_quality():
+    bench, conv, inter, verdicts = good()
+    for event in bench["events"]:
+        if event.get("e") == "frames":
+            event.update(fps=21, delayP90=185, n=21)
+    lines = board(bench, conv, inter, verdicts)[2]
+    assert result(lines, "Live view frame rate and delay unchanged") == "pass"
+    assert result(lines, "Live preview quality") == "FAIL"
+
+
+def test_mixed_journey_scores_inline_chat_actions_separately_from_spoken_updates():
+    typed = step("typed-camera", 0, .1, .1, .1)
+    typed["kind"] = "typed"
+    chat = {"type": "chat", "role": "assistant", "at": T0 + .6, "turnId": "t",
+            "text": "The preview is paused.", "actions": [{"tool": "camera_status", "ok": True}]}
+    spoken = line("voice", .4, "Researcher 1 is working.")
+    def score(entries):
+        return standard.score_step(typed, {"tools": ["camera_status"]}, (T0, T0 + 1),
+                                   {"events": []}, entries, [], [(T0 + .2, T0 + .7)])
+    row = score([spoken, chat])
+    assert row["toolRight"] and row["lines"] == [chat["text"]] and not row["failures"]
+    assert row["meaningfulS"] is row["heardS"] is row["firstAudioS"] is None
+    assert "no answer" in score([spoken])["failures"]

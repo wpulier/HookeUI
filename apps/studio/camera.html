@@ -20,6 +20,24 @@
         <section class="stage" aria-label="The live picture">
           <div class="thumb" id="thumb">
             <img id="live" alt="The camera's live picture" hidden />
+            <div class="link-guide" aria-hidden="true">
+              <svg viewBox="0 0 304 136" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+                <rect x="14" y="9" width="62" height="118" rx="12"/>
+                <path d="M36 17h18M34 119h22"/>
+                <g stroke="var(--cam-accent)">
+                  <rect x="29" y="59" width="23" height="18" rx="4"/><path d="M52 65l9-5v16l-9-5z"/>
+                  <path d="M89 68h51" stroke-dasharray="2 7"/>
+                </g>
+                <rect x="153" y="24" width="135" height="88" rx="7"/>
+                <path d="M142 112h157l-7 6H149z"/>
+                <g stroke="var(--cam-accent)">
+                  <path d="M198 56v-8h9m27 0h9v8m0 24v8h-9m-27 0h-9v-8"/>
+                  <circle cx="220.5" cy="68" r="11"/>
+                </g>
+              </svg>
+              <strong>Your iPhone preview</strong>
+              <span>Connect by cable or use the same Wi-Fi as this Mac. Keep Blackmagic Camera open while you stream.</span>
+            </div>
             <p class="thumb-say" id="noPicture">No picture yet</p>
           </div>
           <div class="rhythm" aria-label="How evenly frames arrive">
@@ -39,16 +57,17 @@
         <section class="doctor" aria-label="What is true right now">
           <h1 id="headline" aria-live="polite">Checking</h1>
           <section class="setup" id="setup" hidden aria-label="Set up the Blackmagic Camera app">
-            <p class="setup-head">Once, about 5 minutes. Keep the iPhone in your hand; this page ticks each step as it sees it done.</p>
+            <div class="setup-head"><span id="progressText" role="status"></span><span>About 5 minutes</span></div>
+            <progress id="setupProgress" max="4" value="0" aria-label="Completed steps"></progress>
             <ol>
               <li id="setup1">
                 <span class="tick"></span>
                 <div class="step">
-                  <p class="step-title">Get the free Blackmagic Camera app</p>
+                  <p class="step-title">Get Blackmagic Camera</p>
                   <div class="step-body">
-                    <p>On the iPhone, scan this code with the Camera app and tap the link: the App Store opens on Blackmagic Camera, by Blackmagic Design. Tap Get.</p>
+                    <p>Scan with your iPhone camera. In the App Store, tap <b>Get</b>.</p>
                     <div class="qr"><img id="appQr" alt="QR code for Blackmagic Camera on the App Store" />
-                      <p>Or search the App Store for “Blackmagic Camera”. It is free.</p></div>
+                      <p>Or search the App Store for the free Blackmagic Camera app by Blackmagic Design.</p></div>
                     <button class="cam-act" data-strong="true" type="button" id="haveApp">I have the app</button>
                   </div>
                 </div>
@@ -56,12 +75,12 @@
               <li id="setup2">
                 <span class="tick"></span>
                 <div class="step">
-                  <p class="step-title">Open it, and let this Mac reach it</p>
+                  <p class="step-title">Connect your iPhone</p>
                   <div class="step-body">
-                    <p>Open Blackmagic Camera. When it asks, allow the camera, the microphone and <b>Local Network</b> (that lets it talk to this Mac). Then tap the settings gear and turn on HTTP Server:</p>
+                    <p>Open Blackmagic Camera and allow camera, microphone and <b>Local Network</b> access when prompted. Turn on <b>HTTP Server</b>.</p>
                     <p class="path"><span>Settings</span><span>Network Access</span><span>HTTP Server</span></p>
-                    <p class="wait">This ticks by itself once the Mac reaches the app. Keep the app open.</p>
-                    <details class="stuck"><summary>Not ticking? Try these</summary>
+                    <p class="wait">Waiting for the app. Keep it open and connect by cable or join the same Wi-Fi as this Mac.</p>
+                    <details class="stuck"><summary>Need help with this step?</summary>
                       <ul>
                         <li>The Mac can reach the app only while it is open and in front.</li>
                         <li>The iPhone must be on the same Wi-Fi as this Mac, or plugged into it with its cable.</li>
@@ -75,17 +94,17 @@
               <li id="setup3">
                 <span class="tick"></span>
                 <div class="step">
-                  <p class="step-title">Give it HookeUI's settings</p>
+                  <p class="step-title">Import the stream settings</p>
                   <div class="step-body">
-                    <p>Scan this code with the iPhone's Camera app and tap the link. Safari asks to download <b>MicroscopeMind.xml</b>: tap Download.</p>
+                    <p id="qrUnavailable" role="status" hidden>QR code unavailable. Download the file below and AirDrop it to your iPhone.</p>
                     <div class="qr"><img id="setupQr" alt="QR code for HookeUI's settings file" />
-                      <p>The file goes to Downloads, in the Files app. Nothing else is installed.</p></div>
-                    <p>Then, in Blackmagic Camera, open:</p>
+                      <p id="scanSettings">Connect both devices to the same Wi-Fi. Scan with your iPhone camera and tap <b>Download</b> in Safari. Look for <b>MicroscopeMind.xml</b> in Files › Downloads.</p></div>
+                    <p>Return to Blackmagic Camera to import the file.</p>
                     <p class="path"><span>Settings</span><span>Live Stream</span><span>Platform</span><span>Import Stream Settings</span></p>
-                    <p>and pick MicroscopeMind.xml from Downloads.</p>
-                    <details class="stuck"><summary>Not ticking? Try these</summary>
+                    <p>Select <b>MicroscopeMind.xml</b> from Downloads.</p>
+                    <details class="stuck" id="importHelp"><summary>Need help with this step?</summary>
                       <ul>
-                        <li>The code opens nothing: the iPhone must be on the same Wi-Fi as this Mac.</li>
+                        <li>If the code won’t open, check that both devices share Wi-Fi.</li>
                         <li>Or <a id="settingsLink" download="MicroscopeMind.xml">get the file here</a> and AirDrop it to the iPhone, then import it the same way.</li>
                         <li>Can't find it when importing? In the file picker, tap Browse, then Downloads.</li>
                       </ul></details>
@@ -95,22 +114,22 @@
               <li id="setup4">
                 <span class="tick"></span>
                 <div class="step">
-                  <p class="step-title">Choose the saved platform</p>
+                  <p class="step-title">Select the platform and quality</p>
                   <div class="step-body">
-                    <p>HookeUI keeps the earlier MicroscopeMind platform name so existing phone settings keep working. Still in Live Stream, choose:</p>
+                    <p>In Live Stream, select the two settings below. HookeUI uses the original platform name.</p>
                     <p class="choices"><span>Platform: MicroscopeMind</span><span>Quality: Standard</span></p>
-                    <p>That's all. The picture comes in by itself, and from now on it does every time the app is open.</p>
-                    <details class="stuck"><summary>Not ticking? Try these</summary>
+                    <p>Leave the app open. The preview will appear when frames arrive.</p>
+                    <details class="stuck"><summary>Need help with this step?</summary>
                       <ul>
-                        <li>Standard isn't listed: import the file again (the step before).</li>
-                        <li>Choose Standard, not the app's own qualities: some of them close the app as it starts streaming.</li>
+                        <li>If Standard is missing, import the settings file again.</li>
+                        <li>Use Standard. Other qualities can cause the app to close when streaming starts.</li>
                       </ul></details>
                   </div>
                 </div>
               </li>
             </ol>
           </section>
-          <p class="setup-done" id="setupDone" hidden>All set. Next time, just open Blackmagic Camera on your iPhone and the picture appears here.</p>
+          <p class="setup-done" id="setupDone" role="status" hidden>Connected. Keep Blackmagic Camera open and return to Studio. Choose Live camera if a saved picture is still on stage.</p>
           <section class="other" id="other" hidden aria-label="Which camera">
             <div class="other-head">
               <h2>Which camera?</h2>

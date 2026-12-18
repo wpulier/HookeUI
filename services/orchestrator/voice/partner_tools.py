@@ -27,7 +27,7 @@ from .base import ToolSpec
 from . import knowing
 from .followups import Followup, facts as followup_facts, followups_of
 from .handoffs import Handoffs, corrected, started_researcher, title
-from .hands import Hands, Intent, intent_of
+from .hands import Hands, Intent, expected, intent_of, tab_reply
 from .records import Records
 from ..screen import fresh_report
 
@@ -37,7 +37,7 @@ from ..screen import fresh_report
 PARTNER_TOOLS = ("present", "tabs", "show_measurements", "highlight", "find", "outline_cells", "select", "zoom", "clear",
                  "start_researcher", "research_status", "researcher_note", "cancel_researcher", "show_me", "resources",
                  "models_in_use", "capabilities", "workflow", "new_project", "switch_session", "retrieve_page",
-                 "run_capability", "reference_photo", "use", "set_default", "show_web")
+                 "run_capability", "reference_photo", "use", "set_default", "show_web", "camera_status", "set_level")
 # What `think`'s backend may call besides the voice's own (voice/think.py): the brain's longer tools, comparisons of
 # models among them. Never think itself, mark or look_hard (the voice points; the backend has the pictures).
 # Every capability the Actions panel can run is reachable here too (tests/test_partner_reach.py): the panel's own tools
@@ -62,7 +62,15 @@ THINK_TOOLS = PARTNER_TOOLS + ("compare_models", "count", "measure", "query_popu
                                "start_agent", "agents", "agent_note", "stop_agent", "answer_agent",
                                # Projects by voice (brain/toolbox/projects.py)
                                "list_projects", "rename_project", "organize_project", "apply_organization",
-                               "archive_project", "undo_project_change")
+                               "archive_project", "undo_project_change",
+                               "annotate_resource", "compare", "correct_cells", "magnifier_source", "mark_step",
+                               "name_specimen", "propose_correction", "result_step", "same_one", "seen_before",
+                               "set_lead", "suggest_next")
+# Extra entry points either use an existing voice verb or need the separate chat/control flow.
+OTHER_ROUTES = {
+    "inspect_camera": "look_hard", "look_at_screen": "look_hard", "new_session": "new_project",
+    "new_thread": "chat", "switch_thread": "chat", "schedule_acquisition": "chat", "set_research_cap": "chat",
+}
 # The tools whose call may come back asking permission (Hands: a paid model, a long researcher run): they take the
 # approval back.
 PERMISSION_TOOLS = frozenset({"present", "tabs", "show_measurements", "highlight", "select", "zoom", "clear",
@@ -165,11 +173,11 @@ def frame_region(box) -> list[float] | None:
 def changes_screen(name: str, args: dict | None = None) -> bool:
     """Whether a call changes what is on screen (act, then look; one after another under the screen lock): a reference
     photo kept with the Project without a window (show=false) does not."""
-    return name in SCREEN_CHANGING and not (name == "reference_photo" and (args or {}).get("show") is False)
+    from ..brain.effects import surface
+    return surface(name, args, visible=name in SCREEN_CHANGING) == "screen"
 
 
-# One call per user turn: the same call again in the same turn returns the first one's result (one request, one
-# researcher; live 2026-10-28: two researchers from one request).
+# One receipt per turn and requested action. Separate briefs and stops are keyed below.
 ONCE_PER_TURN = frozenset({"start_researcher", "new_project", "switch_session", "cancel_researcher"})
 TOOL_WAIT_S = 12.0  # a tool still running after this is answered "still working"; its outcome follows as one line
 # What the voice is told of a hand-off still running past TOOL_WAIT_S: the chat shows it (its row, the strip), so the wait
@@ -194,10 +202,10 @@ WORDS_WAIT_S = 1.5  # a tool waits at most this long for the user's words of its
 REPORT_WAIT_S = 2.0  # act, then look: the studio's fresh report, at most
 MARKS_WAIT_S = 1.0  # the studio's marks-shown, at most
 # A Tab tool called while the studio is landing the Project just opened (a voice switch_session or new_project) waits
-# this long for the studio's report to show that Project's Tabs, then is tried once more (bench think-broad-1).
+# this long for the studio's report before a single dispatch (bench think-broad-1).
 LANDING_WAIT_S = 5.0
 TAB_TOOLS = frozenset({"show_measurements", "tabs", "present"})
-LANDING_WORDS = "waiting for the studio to finish opening this Project's Tabs, then trying once more"
+LANDING_WORDS = "waiting for the studio to finish opening this Project's Tabs"
 STYLES = ("box", "point", "underline")
 JOB_ID = {"type": "string", "description": "the job's id from jobs (a think job's, or a researcher's id or number)"}
 # The voice's stop for Hooke's own work in progress (a hand-off), in brain mode.
@@ -244,7 +252,31 @@ def realtime_tool(declaration: dict) -> dict:
     brain's plan metadata (after_steps)."""
     params = json.loads(json.dumps(declaration.get("parameters") or {"type": "object"}))
     params.get("properties", {}).pop("after_steps", None)
-    return {"name": declaration["name"], "description": declaration.get("description") or "", "parameters": params}
+    description = declaration.get("description") or ""
+    if declaration["name"] == "present":
+        # Direct voice calls and think calls each run in a new single-step plan.
+        # Keep the full action-list schema only for the brain's multi-step plans.
+        def direct(value):
+            if isinstance(value, list):
+                return [direct(v) for v in value]
+            if not isinstance(value, dict):
+                return value
+            if any("step" in alt.get("properties", {}) for alt in value.get("oneOf", [])):
+                return {"type": "object", "properties": {"instanceId": {"type": "string"}},
+                        "required": ["instanceId"], "additionalProperties": False}
+            return {k: direct(v) for k, v in value.items() if k != "examples"}
+        params = direct(params)
+        props = params.get("properties", {})
+        if "instance" in props:
+            params.pop("description", None)  # contains the action-list examples, too
+            props["what"]["description"] = "Legacy target or resource ID. Native windows use instance."
+            props["source"]["description"] = ("Open the exact source returned by resources or a sight reference. "
+                "Use day, id, version, picture and the original outputId for research images.")
+            description = ("Use exact observed or returned instanceId. Native resize takes size in CSS pixels or "
+                           "relative, move takes position or align. Open with source and optional relation, "
+                           "arrange with targets and relation. Legacy magnifiers use what and rect. "
+                           "Use place with placement and tab for retained items. Never guess a window ID.")
+    return {"name": declaration["name"], "description": description, "parameters": params}
 
 
 class HandOffActing:
@@ -337,6 +369,8 @@ class PartnerTools:
     def __init__(self, brain, hub, partner, *, client=None, dialogue=None) -> None:
         self.brain, self.hub, self.partner, self.client, self.dialogue = brain, hub, partner, client, dialogue
         self._retired_turn = -1
+        self._background_calls: dict[tuple[int, str], tuple[tuple, dict]] = {}
+        self._briefs: dict[tuple, str] = {}
         self._once: dict[tuple, asyncio.Future] = {}  # (turn, tool) -> its result, for ONCE_PER_TURN
         self._screen = asyncio.Lock()  # tools that change the screen run one after another (parallel tool calls)
         self.reported: set[str] = set()  # action ids whose outcome went back to the model
@@ -347,6 +381,7 @@ class PartnerTools:
         from .jobs import jobs_of
 
         self.thinking = jobs_of(hub)
+        self._photo_targets: dict[str, tuple] = {}
         self._task_started: dict[str, float] = {}  # task behind the voice -> when it started (its progress line)
         self._task_now: dict[str, str] = {}  # task -> what it is doing now, in words
         # Hands: actions in Hooke typed, cued, verified and yielding to the user (hands.py); None runs tools directly.
@@ -355,6 +390,7 @@ class PartnerTools:
                                          records=Records(hub, services=getattr(brain, "services", None),
                                                          shown=self.project_shown, landed=self.project_landed))
         self.hands.project = self._project
+        self.hands.conversation = self._conversation
         self.hands.turn = lambda: self.partner.turn()
         self.hands.reconciled = self._reconciled
         self._chosen: dict[int, tuple[dict, dict]] = {}  # turn -> a voice `use`'s choices, for its turn's later steps
@@ -513,7 +549,9 @@ class PartnerTools:
         specs.append(ToolSpec("think", "Hand a hard question, a request with several steps, a comparison of models or a "
                               "close look to Hooke's frontier mind, which sees this turn's pictures, uses Hooke's tools, "
                               "checks the screen and reports back. Returns at once that it started; its result is told "
-                              "to you to say.",
+                              "to you to say. Use for corrections, annotations, naming, comparisons and saved results. "
+                              "For changing conversations, scheduling acquisition or changing research limits, direct "
+                              "the user to chat.",
                               {"type": "object", "properties": {
                                   "request": {"type": "string", "description": "what the user asked, in their words"},
                                   "why": {"type": "string", "description": "why it needs more than your own tools"}},
@@ -599,6 +637,11 @@ class PartnerTools:
             found.model = str(chosen.get(group) or getattr(getattr(self.hub, "settings", None), group, "") or "")
         return found
 
+    def _conversation(self) -> tuple:
+        here = getattr(getattr(getattr(self, "brain", None), "conversation", None), "here", None)
+        asked = here() if callable(here) else None
+        return getattr(asked, "thread", None), getattr(asked, "generation", None)
+
     def _project(self) -> str | None:
         with contextlib.suppress(Exception):
             from ..resources import resources_of
@@ -628,6 +671,12 @@ class PartnerTools:
         for name in THINK_TOOLS:
             if name in tools and name in declared:
                 tool = realtime_tool(declared[name])
+                if name in ("present", "retrieve_page"):
+                    tool["parameters"].setdefault("properties", {})["independent"] = {
+                        "type": "boolean", "description": "True only if this existing window move/resize or page read "
+                        "can run alongside a preceding read in this response. Omit for dependent or ordered steps."}
+                if name == "start_researcher":
+                    tool["parameters"].setdefault("properties", {}).update(DISTINCT)
                 if self.hands is not None and name in PERMISSION_TOOLS:
                     tool["parameters"].setdefault("properties", {}).update(APPROVED)
                 out.append(tool)
@@ -661,7 +710,28 @@ class PartnerTools:
         args = {k: v for k, v in (args or {}).items() if not k.startswith("_") and k != "after_steps"}
         n = self.partner.turn() if n is None else n
         if name in BACKGROUND and not patient:
-            return self.background(name, args, n)
+            if not call_id:
+                return self.background(name, args, n)
+            # No await between choosing the task and recording its identity.
+            calls = self._background_calls
+            key = (n, call_id)
+            signature = (self._project(), self._conversation(), name, json.dumps(args, sort_keys=True, default=str))
+            if key in calls:
+                previous, result = calls[key]
+                if signature != previous:
+                    return {"ok": False, "error": "This call ID belongs to another request."}
+                if "receipt" in result:
+                    return {**result["receipt"], "task": result["task"], "note": "Already finished. Do not announce again."}
+                return {**result, "note": "Already started. Do not repeat the acknowledgement."}
+            retired = max(getattr(self, "_retired_turn", -1), n - 64)
+            if n <= retired:
+                return {"ok": None, "result": "uncertain", "error": "Expired call. Check Activity."}
+            self._retired_turn = retired
+            for old in [k for k in calls if k[0] <= retired]:
+                del calls[old]
+            result = self.background(name, args, n)
+            calls[key] = signature, dict(result)
+            return result
         distinct = str(args.pop("distinct_from", "") or "").strip() if name == "start_researcher" else ""
         approved = str(args.pop("approved", "") or "") or None
         if self.fail_next is not None:
@@ -669,22 +739,23 @@ class PartnerTools:
             return {"ok": False, "error": why, "_log": {"fault": "bench"}}
         if name not in ONCE_PER_TURN:
             return await self._act(name, args, n, patient, call_id, approved)
-        # One per request (one researcher, one Project): the turn's slot is taken before anything awaits, so a second
-        # call of it in the same turn, in parallel or later and whatever its words, gets the first's receipt.
+        # Reserve the slot before waiting. Separate briefs and targeted stops
+        # can share a turn without sharing a receipt.
         # Think can finish out of order. Keep recent receipts, never replay an evicted turn,
         # and never evict an in-flight action. Each Stop belongs to its own researcher.
         self._retired_turn = max(self._retired_turn, n - 64)
         key = (n, name, str(args.get("researcher") or "this")) if name == "cancel_researcher" else (n, name)
-        if distinct:
-            # A researcher the model declares distinct from another this request asked for ("make two researchers, one
-            # does X, the other Y"): a slot of its own, up to MAX_RESEARCHERS_A_TURN; a repeat of the same one still
-            # waits for the first (the check is the declared other brief differing from this one's).
-            brief = json.dumps(args, sort_keys=True, default=str)
+        if name == "start_researcher":
+            # Compare the requested brief only. The admission quote may contain every brief.
+            brief = " ".join(str(args.get("brief") or args.get("what") or "").casefold().split())
             others = [k for k in self._once if k[:2] == (n, name)]
-            if distinct.lower() in brief.lower() or (len(others) >= MAX_RESEARCHERS_A_TURN and (n, name, brief) not in others):
-                key = (n, name)  # not distinct after all, or too many: the turn's one slot
-            else:
+            same = next((k for k in others if self._briefs.get(k) == brief), None)
+            if same is not None:
+                key = same
+            elif brief and distinct and " ".join(distinct.casefold().split()) != brief:
                 key = (n, name, brief)
+            if key not in self._once and len(others) >= MAX_RESEARCHERS_A_TURN:
+                return {"ok": False, "error": "Three researchers already requested this turn. No further one started."}
         first = self._once.get(key)
         # A permission prompt has no effect yet. Only its exact approval may
         # replace that slot, synchronously, before a parallel reply can race it.
@@ -700,6 +771,9 @@ class PartnerTools:
         if n <= self._retired_turn:
             return {"ok": None, "result": "uncertain", "error": "That turn expired. Check Activity before retrying."}
         self._once = {k: v for k, v in self._once.items() if k[0] > self._retired_turn or not v.done()}
+        if name == "start_researcher":
+            self._briefs = {k: v for k, v in self._briefs.items() if k in self._once}
+            self._briefs[key] = brief
         slot = self._once[key] = asyncio.get_running_loop().create_future()
         try:
             result = await self._act(name, args, n, patient, call_id, approved)
@@ -746,7 +820,9 @@ class PartnerTools:
 
             token = user_stop.STOP.set(holder) if holder is not None else None
             try:
-                if changes_screen(name, args):
+                from ..brain.effects import SPLIT, responsive
+
+                if changes_screen(name, args) and (name not in SPLIT or not responsive()):
                     async with self._screen:
                         return await self._run(name, args, n, patient)
                 return await self._run(name, args, n, patient)
@@ -768,29 +844,34 @@ class PartnerTools:
         return receipt
 
     async def _run(self, name: str, args: dict, n: int, patient: bool = False) -> dict:
-        words = await self.partner.words(n, WORDS_WAIT_S)
-        before = self._reported_at()
+        read = name == "camera_status" or (name == "tabs" and args.get("action") == "list")
+        project, thread = self._project(), self._conversation()
+        hands = getattr(self, "hands", None)
+        epoch = getattr(hands, "hard_epoch", None)
+        words = "" if read else await self.partner.words(n, WORDS_WAIT_S)
         key = object()
         self.running[key] = (name, time.monotonic(), None)  # from its start: the runner waits its inline time first
         landing = None
         try:
+            if name in TAB_TOOLS:
+                # A missing strip means Studio is still opening the Project. Wait
+                # before dispatch. A failed reply can follow an accepted save, so
+                # a second create/open here could duplicate the user's work.
+                if self.project_shown() is False:
+                    self.running[key] = (name, self.running[key][1], SimpleNamespace(progress=LANDING_WORDS))
+                    landing = await self.project_landed()
+                    if not landing:
+                        return {"ok": False, "summary": "Studio is still opening this Project's Tabs.",
+                                "next": "ask again in a moment", "_log": {"landing": "not landed"}}
+                if (self._project() != project or self._conversation() != thread
+                        or getattr(hands, "hard_epoch", None) != epoch):
+                    return {"ok": False, "summary": "The Project or control changed. No action was sent."}
+            before = self._reported_at()
             run, ctx = await self._start(name, args, words, n)
             self.running[key] = (name, self.running[key][1], run)
             self._stoppable(run)
             if run.ok is None and run.task is not None:
                 await asyncio.wait([run.task], timeout=TOOL_WAIT_S)
-            if run.ok is False and name in TAB_TOOLS and self.project_shown() is False:
-                # Called while the studio lands the Project just opened: its Tabs are not showing yet. Said as waiting
-                # (the progress line's facts), then tried once more when they show; never failed for a studio a moment
-                # behind, and never retried twice.
-                self.running[key] = (name, self.running[key][1], SimpleNamespace(progress=LANDING_WORDS))
-                landing = await self.project_landed()
-                if landing:
-                    run, ctx = await self._start(name, args, words, n)
-                    self.running[key] = (name, self.running[key][1], run)
-                    self._stoppable(run)
-                    if run.ok is None and run.task is not None:
-                        await asyncio.wait([run.task], timeout=TOOL_WAIT_S)
         finally:
             self.running.pop(key, None)
         action = getattr(getattr(run, "occurrence", None), "action_id", None)
@@ -818,12 +899,8 @@ class PartnerTools:
         """A run's result for the model: its receipt, filed in the chat, and, after a change on screen, a fresh look."""
         log: dict[str, Any] = {"requestId": getattr(getattr(run, "occurrence", None), "request_id", None)}
         result = self._result(run)
-        if landing is not None:
-            log["landing"] = "landed, tried again" if landing else "not landed"
-        if landing is False:
-            result["summary"] = ("not done: the studio is still opening this Project's Tabs (it has not shown them for "
-                                 f"{LANDING_WAIT_S:.0f} s)")
-            result["next"] = "ask again in a moment"
+        if landing:
+            log["landing"] = "opened before dispatch"
         if name == "models_in_use":  # the app's own list leaves out the voice answering: this one
             result["this_voice"] = (f"{self.voice_label()}: the voice the user hears, which also sees the camera and "
                                     "Hooke's window and acts with Hooke's tools")
@@ -840,8 +917,13 @@ class PartnerTools:
             # A native zoom already waits for Studio to confirm the requested
             # viewport. Preserve the new screen report and the explicit picture option.
             outcome = getattr(run, "outcome", None)
-            painted = (name == "zoom" and run.ok is True and isinstance(outcome, dict)
+            painted = (name in ("zoom", "present", "tabs", "show_measurements")
+                       and run.ok is True and isinstance(outcome, dict)
                        and outcome.get("status") == "confirmed")
+            if name == "tabs" and run.ok is True and getattr(self, "hands", None) and self._reported_at() > before:
+                intent = self.intent(name, args or {})
+                if intent and tab_reply(result).get("ok") and expected(intent, self.hands.facts(), result) is True:
+                    painted = True
             look, facts = await self.look_after(name, before, painted=painted)
             result["_look"] = look
             log.update(facts)
@@ -913,6 +995,11 @@ class PartnerTools:
         """A slow tool started behind the voice (BACKGROUND): answered at once, its result said when it lands."""
         task = f"{name.split('_')[0][:4]}-{uuid.uuid4().hex[:10]}"
         self._task_started[task] = time.monotonic()
+        if name == "reference_photo" and self._shows_apart():
+            facts = self.hands.facts() if self.hands is not None else {}
+            self._photo_targets[task] = (
+                self.client, self._project(), (facts.get("front") or {}).get("id"), facts.get("top"),
+                getattr(self.hands, "hard_epoch", None))
         job = self.partner.spawn(self._background(name, args, n, task))
         session = getattr(self.partner, "session", None)
         if session is not None and hasattr(session, "tell_progress"):
@@ -929,6 +1016,12 @@ class PartnerTools:
             result = await self._photo(args, n, task)
         else:
             result = await self._settled(name, args, await self.run(name, args, n=n, patient=True))
+        # Keep the terminal receipt separately from the acknowledgement already on the wire.
+        # Retire it with the request. Neither web content nor frames belong in this cache.
+        for _, ack in getattr(self, "_background_calls", {}).values():
+            if ack.get("task") == task:
+                ack["receipt"] = {k: result[k] for k in ("ok", "result", "said", "error") if k in result}
+                break
         points = list(result.get("_point") or [])
         if result.get("ok") and name == "reference_photo":  # its own window, named in its receipt
             points += [f"window:{w}" for w in re.findall(r"\bin window (w-[0-9a-f-]+)", str(result.get("summary")))]
@@ -961,16 +1054,27 @@ class PartnerTools:
         the UI lease nor the screen lock, kept with the Project; then its window opened as a UI action of its own
         (`present`: the lease, the cue, the checks at dispatch, its receipt from the studio's report). A takeover while
         it was looked for leaves Hands without a fresh look, so no window appears until there is one."""
+        destination = getattr(self, "_photo_targets", {}).pop(task, None)
         look = {k: v for k, v in args.items() if k != "beside"}
         found = await self._settled("reference_photo", {**look, "show": False},
                                     await self.run("reference_photo", {**look, "show": False}, n=n, patient=True,
                                                    action_id=f"{task}:find"), f"{task}:find")
         kept = found.get("resource") if isinstance(found.get("resource"), dict) else None
-        if found.get("ok") is not True or not kept or not kept.get("id"):
+        if args.get("show") is False or found.get("ok") is not True or not kept or not kept.get("id"):
             return found  # not found, failed, or kept without a window: its own receipt says which
         opening: dict[str, Any] = {"do": "open", "source": {"day": kept.get("day"), "id": kept["id"], "version": None,
                                                             "picture": 0}}
-        top = (self.hands.facts().get("top") if self.hands is not None else None) if args.get("beside") is True else None
+        facts = self.hands.facts() if self.hands is not None else {}
+        top = facts.get("top")
+        if destination:
+            client, project, tab, top, epoch = destination
+            if (client is not self.client or project != self._project()
+                    or epoch != getattr(self.hands, "hard_epoch", None)
+                    or tab != (facts.get("front") or {}).get("id")
+                    or (args.get("beside") is True and top and top not in facts.get("windows", {top}))):
+                return {**found, "said": "The view changed. I kept the photo in the original Project."}
+        if args.get("beside") is not True:
+            top = None
         if top:  # beside the window in front, as reference_photo's own beside places it
             opening["relation"] = {"kind": "beside", "reference": {"instanceId": top}}
         shown = await self._settled("present", opening, await self.run("present", opening, n=n, patient=True,
@@ -1061,6 +1165,9 @@ class PartnerTools:
             out["answer"] = run.answer
         if run.outputs:
             out["outputs"] = [o.wire() for o in run.outputs][:8]
+        ids = [o.get("instanceId") for o in out.get("outputs", []) if o.get("instanceId")]
+        if len(ids) == 1:
+            out["instance"] = {"instanceId": ids[0]}
         if run.resource:
             out["resource"] = run.resource
         if run.ok is False and not run.summary:
@@ -1130,7 +1237,8 @@ class PartnerTools:
 
     async def look_after(self, name: str, before: float, *, painted: bool = False) -> tuple[dict, dict]:
         """Read a fresh Studio report and, unless already verified, its window picture."""
-        report_at = await self.report_after(before)
+        current = self._reported_at() if painted else 0
+        report_at = current if current > before else await self.report_after(before)
         text_only = (painted and report_at is not None
                      and getattr(getattr(self.hub, "settings", None), "look_after", "unverified") == "unverified")
         shot = None if text_only else await self.partner.snapshot()
@@ -1138,7 +1246,7 @@ class PartnerTools:
         images = [(shot["jpeg"], f"Hooke's window after {name} ({shot.get('how') or 'composed'})")] if shot else []
         facts = {"screenChange": True, "reportT": report_at, "confirmed": report_at is not None}
         if text_only:
-            facts["picture"] = "skipped: zoom confirmed by Studio"
+            facts["picture"] = f"skipped: {name} confirmed by Studio"
         # Full detail: whether the change shows is read from this picture (at low detail the model took the new layer
         # for "hidden behind the tabs panel", the partner bench of 2026-10-29).
         return {"images": images, "text": text, "detail": "auto"}, facts

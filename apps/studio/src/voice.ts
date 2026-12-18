@@ -167,6 +167,22 @@ export class VoiceClient {
   onPartner: ((message: PartnerMessage) => void) | null = null;
   /** The voice's audio silenced (true) by a press, or heard again (false). */
   onOutput: ((muted: boolean) => void) | null = null;
+  /** Local mic activity only. Never a provider acknowledgement or turn boundary. */
+  onInput: ((active: boolean) => void) | null = null;
+  private inputTimer: ReturnType<typeof setTimeout> | null = null;
+
+  private signalInput(): void {
+    if (this.inputTimer === null) this.onInput?.(true);
+    else clearTimeout(this.inputTimer);
+    this.inputTimer = setTimeout(() => this.clearInput(), 220);
+  }
+
+  private clearInput(): void {
+    if (this.inputTimer === null) return;
+    clearTimeout(this.inputTimer);
+    this.inputTimer = null;
+    this.onInput?.(false);
+  }
   outputMuted = false;
   private outputMutedAt = 0;
   private unmuteTimer: ReturnType<typeof setTimeout> | null = null;
@@ -255,8 +271,9 @@ export class VoiceClient {
           if (attempt === this.connectionAttempt && !this.muted) this.report('capture-stalled');
         }, 5_000);
         this.onLevel(this.muted ? 0 : event.data.level);
-        if (this.providerReady && !this.muted && this.talkMode !== 'hold' && gate.observe(event.data.pcm)
-            && (this.outputSpeaking || this.outputMuted)) {
+        const active = this.providerReady && !this.muted && this.talkMode !== 'hold' && gate.observe(event.data.pcm);
+        if (active) this.signalInput();
+        if (active && (this.outputSpeaking || this.outputMuted)) {
           if (!this.outputMuted) this.muteOutput();
           // Re-arm as long as speech overlaps. The timer also releases after a capture stall.
           this.restoreOutputSoon(260);
@@ -704,6 +721,7 @@ export class VoiceClient {
 
   setMuted(muted: boolean): void {
     this.muted = muted;
+    if (muted) this.clearInput();
     this.phase(muted ? 'muted' : 'listening');
     this.applyMic();
     // The session is told (session.input_audio.mute), not just sent nothing.
@@ -823,6 +841,7 @@ export class VoiceClient {
     void this.speaker?.close();
     this.speaker = null;
     this.socket = null;
+    this.clearInput();
     this.onLevel(0);
   }
 

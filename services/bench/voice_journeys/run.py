@@ -57,6 +57,8 @@ def researchers(plan: dict) -> int:
 def worst_case(plan: dict, reps: int, voice: str, *, judge: bool, setup: bool) -> float:
     """The most this run can cost: every spoken step at its worst, every researcher at its cap, the setup, the judge."""
     per_run = spoken_steps(plan) * (STEP_USD[voice] + (COST_PER_STEP_USD if judge else 0)) + researchers(plan) * RESEARCHER_USD
+    typed = sum(step.get("kind") == "typed" for step in plan["steps"])
+    per_run += typed * (max(STEP_USD.values()) + (COST_PER_STEP_USD if judge else 0))
     return round(per_run * reps + (SETUP_USD if setup and plan.get("setup") else 0), 2)
 
 

@@ -2117,11 +2117,12 @@ class RealtimeSession(VoiceSession):
         name = self._call_names.get(cid)
         if not isinstance(result, dict) or not result.get("ok") or not result.get("said"):
             return {}
-        verified_zoom = name == "zoom" and result.get("result") == "verified"
+        verified_effect = (name in ("zoom", "tabs", "present", "show_measurements")
+                           and result.get("result") == "verified")
         admitted = name == "start_researcher" and result.get("result") == "running" and result.get("researcher")
         # Keep the instructions and tool definitions stable across calls. The
         # session's direct policy already covers how to say these receipts.
-        if ((verified_zoom or admitted) and self.config.model in (MODEL, "gpt-realtime-2.1-mini")
+        if ((verified_effect or admitted) and self.config.model in (MODEL, "gpt-realtime-2.1-mini")
                 and "reasoning" not in self.config.extra):
             return {"reasoning": {"effort": "minimal"}}
         return {}

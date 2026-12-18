@@ -161,3 +161,11 @@ Browser recordings may use variable frame timing. Playback uses a valid declared
 (container duration when the stream omits it), deriving timeline ticks from packet count;
 missing/invalid duration keeps the nominal-rate fallback. This preserves the seek range and
 pause/resume timeline. It does not qualify exact native frame indices for variable-rate media.
+
+On the separate Camera page the Blackmagic guide shows a step number,
+one expanded step and keyboard focus after manual navigation. A missing
+settings QR exposes the file download and AirDrop instructions. Confirm
+success only while the bridge reports live, health is good and the preview
+has pixels. A disconnect clears success. Studio keeps its existing menu.
+The Assistant reads the quiet checklist via camera_status. It never opens
+the phone or changes the input.

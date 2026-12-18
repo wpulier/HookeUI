@@ -46,13 +46,14 @@ class FetchRefused(Exception):
     408, 429 or 5xx), so the address may be worth one more try later; any other (another HTTP 4xx, not an image,
     a non-public address...) fails again however often it is asked."""
 
-    def __init__(self, message: str = "", *, transient: bool = False) -> None:
+    def __init__(self, message: str = "", *, transient: bool = False, unreadable: bool = False) -> None:
+        self.unreadable = unreadable
         super().__init__(message)
         self.transient = transient
 
 
 def _status(code: int) -> FetchRefused:
-    return FetchRefused(f"HTTP {code}", transient=code in (408, 429) or code >= 500)
+    return FetchRefused(f"HTTP {code}", unreadable=code in (404, 410), transient=code in (408, 429) or code >= 500)
 
 
 def _failed(exc: Exception) -> FetchRefused:
@@ -280,11 +281,11 @@ async def _text_source(url: str, client: httpx.AsyncClient | None) -> tuple[str,
             response, body, _ = await _get(client, url, accept_image=False)
         kind = response.headers.get("content-type", "").split(";")[0].strip().lower()
         if kind not in TEXT_TYPES:
-            raise FetchRefused(f"not a text page ({kind or 'no type'})")
+            raise FetchRefused(f"not a text page ({kind or 'no type'})", unreadable=True)
         try:
             return kind, body.decode(response.encoding or "utf-8", errors="replace")
         except LookupError as exc:
-            raise FetchRefused("Unsupported page encoding") from exc
+            raise FetchRefused("Unsupported page encoding", unreadable=True) from exc
     except (httpx.HTTPError, TimeoutError) as exc:
         raise _failed(exc) from exc
     finally:

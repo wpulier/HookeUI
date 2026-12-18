@@ -1,0 +1,163 @@
+// Offline Studio regression. The messages are sent over the same bound socket as the real Studio.
+import assert from 'node:assert/strict';
+import { join } from 'node:path';
+import { readFileSync, writeFileSync } from 'node:fs';
+const [,, module, executablePath, url, out, mode, bridge] = process.argv;
+const { chromium } = await import(module);
+const browser = await chromium.launch({ executablePath, headless: true });
+const page = await browser.newPage({ viewport: {width:1440, height:900} });
+page.setDefaultTimeout(20000);
+const errors = [];
+page.on('console', m => { if (m.text().startsWith('Ask')) console.log(m.text()); });
+page.on('pageerror', e => { errors.push(e.message); console.log(e.message); });
+await page.addInitScript(() => {
+  const WS = window.WebSocket;
+  window.WebSocket = class extends WS {
+    constructor(...args) {
+      super(...args);
+      if (new URL(this.url).pathname !== '/ws') return;
+      this.addEventListener('message', event => {
+        if (typeof event.data === 'string') {
+          const row = JSON.parse(event.data);
+          if (row.type === 'result' && row.for === 'ask') console.log('Ask', row.ok, row.error || '');
+        }
+      });
+      window.command = msg => new Promise((resolve, reject) => {
+        const requestId = msg.requestId || crypto.randomUUID();
+        const timeout = setTimeout(() => reject(new Error('No receipt for '+msg.type)), 20000);
+        const heard = e => {
+          if (typeof e.data !== 'string') return;
+          const response = JSON.parse(e.data);
+          if (response.type === 'result' && response.requestId === requestId) {
+            this.removeEventListener('message',heard);
+            clearTimeout(timeout);
+            resolve(response);
+          }
+        };
+        this.addEventListener('message',heard);
+        this.send(JSON.stringify({...msg, requestId}));
+      });
+    }
+  };
+});
+const send = async msg => {
+  const result = await page.evaluate(async m => await window.command(m), msg);
+  console.log(msg.type, result.ok, result.result ?? '', result.error ?? '', result.said ?? '', result.rid ?? '');
+  assert.ok(result.ok, JSON.stringify(result).slice(0,500));
+  return result;
+};
+const tabs = () => page.locator('[data-workspace-view-tab] .workspace-tab-label').allTextContents();
+const record = join(out,'researchers.json');
+const previous = mode === 'reopen' ? JSON.parse(readFileSync(record)) : null;
+try {
+  await page.goto(url);
+  await page.waitForFunction(() => window.command && document.body.dataset.workspaceStudy === 'true');
+  await page.evaluate(() => document.querySelector('.example-skip')?.click());
+  await page.waitForFunction(() => document.querySelector('[data-starter="feed"]')?.getClientRects().length ||
+    (document.body.dataset.studyNeutral !== 'true' && document.body.dataset.workspaceProject));
+  if (await page.locator('[data-starter="feed"]').isVisible()) {
+    if (mode === 'start') await page.locator('[data-starter="feed"]').click();
+    else await page.locator('.inv-recent-link[data-starter="recent:'+previous.project+'"]').click();
+  }
+  await page.waitForFunction(() => document.body.dataset.studyNeutral !== 'true' && document.body.dataset.workspaceProject);
+  await page.locator('[data-workspace-view-tab]').first().waitFor();
+  console.log('Studio tabs',await tabs());
+  const research = (id, day = '') => page.evaluate(async ({id,day}) => {
+    const reply = await fetch('/api/research/'+id+'?day='+encodeURIComponent(day));
+    if (!reply.ok) throw new Error('Research lookup failed with HTTP '+reply.status);
+    return reply.json();
+  },{id,day});
+  async function waitForJob(id, status) {
+    const deadline = Date.now()+45000;
+    for (;;) {
+      const job = await research(id);
+      assert.equal(job.rid, id);
+      if (job.status === status) return job;
+      if (Date.now() >= deadline || ['cancelled','done','failed','interrupted'].includes(job.status))
+        throw new Error(id+' expected '+status+', saw '+job.status);
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+  }
+  if (mode === 'start') {
+    const staged = await page.request.post(bridge + '/feed?source=footage&footage=corpus%2Ftest-000.mp4');
+    assert.ok(staged.ok());
+    await page.waitForFunction(() => !!document.querySelector('#question'));
+    // The fixture is played by the bridge. Confirm Studio reports the displayed source
+    // on the specimen tab before switching away, and never certify a phone from it.
+    let feed;
+    for (let attempt = 0; attempt < 15; attempt++) {
+      feed = JSON.parse((await send({type:'scripted-provider',status:true})).summary);
+      if (feed.stage === 'playback') break;
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+    console.log('Specimen tab input',feed);
+    assert.equal(feed.liveOnStage,false);
+    assert.equal(feed.stage,'playback');
+    const start = async n => (await send({type:'scripted-provider',start:n})).researcher;
+    const a = await start(1), b = await start(2);
+    assert.ok(a && b && a !== b);
+    await Promise.all([a,b].map(id => waitForJob(id,'running')));
+    const jobs = await send({type:'scripted-provider', jobs:true});
+    assert.deepEqual(jobs.jobs.map(j=>j.id), [a,b]);
+    await page.evaluate(() => {
+      const input = document.querySelector('#question');
+      input.value = 'Make a Results tab';
+      input.dispatchEvent(new Event('input', {bubbles:true}));
+      console.log('Ask enabled', !document.querySelector('#ask [type=submit]').disabled, document.querySelector('.ask-status')?.textContent);
+      document.getElementById('ask').requestSubmit();
+    });
+    await page.waitForFunction(() => [...document.querySelectorAll('[data-workspace-view-tab]')].some(t=>t.textContent.includes('Results')));
+    console.log('Chat created',await tabs());
+    const results = await Promise.all([1,2].map(()=>send({type:'scripted-provider'})));
+    assert.ok(results.every(row => row.result === 'verified'));
+    const labels = await tabs();
+    assert.equal(labels.filter(s=>s.startsWith('Results')).length,2);
+    assert.ok(labels.includes('Results 2'));
+    const picture = await send({type:'scripted-provider',picture:true});
+    assert.equal(picture.result,'verified');
+    const window = page.locator('[data-presentation-id="'+picture.instance.instanceId+'"]');
+    await window.waitFor();
+    const before = await window.boundingBox();
+    await send({type:'scripted-provider',search:true});
+    const resized = await send({type:'scripted-provider',resize:true});
+    assert.equal(resized.result,'verified');
+    const after = await window.boundingBox();
+    assert.ok(Math.abs(after.width - before.width * .75) <= 6, JSON.stringify({before,after}));
+    assert.equal((await research(b)).status,'running');
+    console.log('Measured resize during lookup',before.width,after.width);
+    const pageRead = await send({type:'scripted-provider',finish:true});
+    assert.deepEqual(pageRead.fetched,['https://example.org/missing','https://example.org/second']);
+    assert.ok(pageRead.ok && !pageRead.started && pageRead.task);
+    await send({type:'scripted-provider',note:b});
+    await send({type:'scripted-provider',cancel:a});
+    const status = await send({type:'scripted-provider',status:true});
+    console.log('Camera evidence',status.summary);
+    assert.equal(JSON.parse(status.summary).liveOnStage,false);
+    await waitForJob(a,'cancelled');
+    const complete = await waitForJob(b,'done');
+    assert.match(complete.result.summary, /Keep the report short/);
+    console.log('Second researcher completed',complete.rid,complete.status);
+    const day = complete.day;
+    assert.ok(day);
+    const project = await page.locator('body').getAttribute('data-workspace-project');
+    assert.ok(project);
+    writeFileSync(record, JSON.stringify({a,b,day,labels,project}));
+  } else {
+    const {a,b,day,labels,project} = previous;
+    assert.equal(await page.locator('body').getAttribute('data-workspace-project'), project);
+    assert.deepEqual(await tabs(), labels);
+    assert.equal((await research(a,day)).status,'cancelled');
+    const restored = await research(b,day);
+    assert.equal(restored.rid,b);
+    assert.equal(restored.status,'done');
+    assert.match(restored.result.summary, /Keep the report short/);
+  }
+  assert.deepEqual(errors,[]);
+  console.log(mode,'passed');
+} catch(e) {
+  console.log((await page.locator('body').innerText()).slice(0,1150));
+  throw e;
+} finally {
+  await page.screenshot({path:join(out,mode+'.png')});
+  await browser.close();
+}

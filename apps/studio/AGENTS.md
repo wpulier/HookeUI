@@ -2274,3 +2274,9 @@ An unmuted hands-free session shows Listening between turns. A new foreground
 window can reveal the Stage from Project overview. Restored windows, a background
 tab, a Study editor and a researcher page do not trigger this switch. Whole-frame
 zoom starts large and labels the digital factor relative to fit.
+
+The microphone indicator responds locally to sustained input and settles
+after a short pause. Mute and stop clear it. It says nothing about delivery
+to the provider. The stage reports camera, paused, playback or empty so
+camera_status can distinguish a selected input from the visible preview.
+The Blackmagic walkthrough stays on the separate camera page.

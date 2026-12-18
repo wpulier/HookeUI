@@ -546,8 +546,16 @@
         if (!setup && document.body.dataset.studyNeutral === 'true') {
           const feed = !!plan.camera?.footage;
           const action = feed ? 'Start a live feed' : 'Start blank';
-          [...document.querySelectorAll('dialog.project-launcher-sheet button')]
-            .find((b) => b.textContent.trim() === action)?.click();
+          const starter = feed ? 'feed' : 'blank';
+          const control = document.querySelector(`[data-starter="${starter}"]`) ||
+            [...document.querySelectorAll('dialog.project-launcher-sheet button')].find(b => b.textContent.trim() === action);
+          if (from > 0 && steps[from - 1]?.kind === 'restart') {
+            const previous = state.beforeRestart?.project;
+            const link = [...document.querySelectorAll('.inv-recent-link')].find(button =>
+              previous?.id && button.dataset.starter === 'recent:' + previous.id);
+            if (!link) throw new Error('Could not reopen the saved Project');
+            link.click();
+          } else control?.click();
           for (let i = 0; i < 60 && document.body.dataset.studyNeutral === 'true'; i++) await sleep(250);
           ev({ e: 'launcher', started: feed ? 'feed' : 'blank', ok: document.body.dataset.studyNeutral !== 'true' });
         }
@@ -557,7 +565,7 @@
         const spokenAhead = steps.slice(from).some((s) => !['typed', 'idle', 'restart', 'stage'].includes(s.kind));
         // Connected, it may talk first (its opening line, one-brain voice): the first step waits until it is quiet,
         // so its first press never cuts that line and the line is never taken for the step's answer.
-        if (spokenAhead) { await connect(true); await sleep(3000); await quiet(2500, 20000, 0); }
+        if (spokenAhead && steps[from]?.kind !== 'typed') { await connect(true); await sleep(3000); await quiet(2500, 20000, 0); }
         for (let i = from; i < steps.length; i++) {
           const step = steps[i], next = steps[i + 1];
           // Said only while it fits: "yes, go ahead" while an agent's ask waits. With nothing to answer a person
@@ -617,6 +625,11 @@
             if (step.ensure) await ensure(step);
             await stageSpecimen(plan, base, step.id);
             continue;
+          }
+          // A typed step ended Talk. Restore it before playing the next voice clip.
+          if (talkButton()?.dataset.state !== 'live') {
+            await connect(true);
+            await quiet(2500, 20000, 3000);
           }
           if (step.assistant) await setAssistant(step.assistant, step.id);
           const record = { id: step.id, kind: step.kind, say: step.say };

@@ -93,6 +93,7 @@ Snapshots: a picture of the view with its outlines and labels, saved
 Memory: have we seen this before today
 - save or edit the user's own note or display name on retained evidence
 - look up a fact or retrieve a web page directly, by URL or Gemini 3.8 Flash with Google Search across the public web, without domain restrictions
+- check camera setup, connection, frame age and what Studio actually shows
 - attach the original request-held camera eyepiece crop to the next answer
 - which model made an outline and how it was named ("which model did you use?", "how do you know?"), and what the session made today, from one index (cells, measurements, researchers' work, snapshots, names, labels, scale, datasets)
 Display: how the app draws things

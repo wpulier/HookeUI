@@ -638,3 +638,19 @@ allowance against the original Study. A possibly dispatched charge stays unknown
 Use the saved brief, retained findings and original input files. Ignore obsolete
 scene IDs, inherited file paths and model lists. Never substitute today's camera
 frame for a missing original. Mission recovery remains a separate workflow.
+
+## Voice requests and page reads
+
+The one-brief quick shortcut still requires the original words. For separate
+requests in one turn give each a full brief and quote and mark the additional
+ones distinct_from. Repeats of an existing brief join it even when the quote
+contains several requests. The live tool accepts at most three distinct starts
+per turn. Preserve each job ID across Activity, corrections, cancellation,
+findings and reopening. Use the saved day with the ID for historical reads.
+The simulated worker can script the computation after normal admission for
+restart tests. Sessions explicitly stored with engine fake stay excluded.
+
+A topic lookup may try up to three ranked results within the same deadline
+after a transient or unreadable first result. An explicit URL and a safety
+refusal end the attempt. Keep web text untrusted and use only the actual
+window output to verify display.

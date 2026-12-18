@@ -16,6 +16,47 @@ on a candidate. Acoustic replay is the second kind (below). Neither is Will in a
 how it feels. A run says whether the camera was a still image (the Part 2.5 plans use the bundled nuclei sample) or
 test footage.
 
+## Multitasking and setup
+
+Build Studio first. From the repository root, run the browser checks with
+Chrome, the Playwright module used by the journey runner and a qualified
+recording long enough to start at frame 2650. Keep test data in a scratch
+folder. Only the camera bridge plays the recording.
+
+```sh
+(cd apps/studio && npm run build)
+proof=$(mktemp -d)
+(cd services && .venv/bin/python -m bench.voice_journeys.offline --video "$VIDEO" --out "$proof")
+node services/bench/voice_journeys/camera-check.mjs "$PLAYWRIGHT" "$CHROME" "$proof"
+(cd services && .venv/bin/python -m bench.voice_journeys.controls)
+```
+
+The offline journey opens a fresh Studio, substitutes scripted chat and
+voice tool calls and uses the normal worker channel with an offline engine.
+The camera tool must identify playback on the specimen Tab and withhold a
+live claim after switching Tabs. Two concurrent researchers receive different
+briefs. Chat creates a Tab,
+duplicate voice deliveries create one more and Chrome measures a relative
+resize while a page lookup waits. The first page fails. The second supplies
+text. The first researcher stops. The second must retain the user's note in
+its finished finding. A fresh browser and a restarted orchestrator must
+recover both statuses and the Tabs. The camera walkthrough stubs bridge
+responses at 1280 and 390 CSS pixels. It covers both codes, the missing-code
+fallback, keyboard navigation, a disabled browser store and loss of signal.
+
+The paired controls comparison alternates serial and responsive scheduling.
+It injects compute time and a 12 ms screen confirmation. It measures waiting
+for an independent control, excluding model and microphone latency.
+
+The paid `live-multitask` plan uses two typed requests, four spoken requests,
+two Quick researchers and a restart. Use the normal run command below with
+`--talk open`, once per provider and only with the existing authorized
+budget. Reserve typed steps at the highest step price plus any judge.
+Version 2026-12-18.2 reads typed answers and actions from the chat journal,
+keeps them out of voice latency measurements and adds a preview quality gate for simulated 30 fps journeys
+of at least 27 fps and at most 150 ms p90 delay. The separate comparison with
+the starting frame rate and delay remains a timing report.
+
 ## Local microphone and speaker check
 
 Run `swift services/bench/voice_journeys/local_audio.swift` from the repository
@@ -175,8 +216,7 @@ on the scoreboard, in this order:
 4. **Drive**, its truthful parts: a cue for every action, and no action after a takeover on an older control version.
 
 The other correctness lines (right tool first, outcome said once, nothing meant for the model, researchers, status,
-marks on target, events never over you, runs with zero step failures...) stay gates after those. **Every timing is
-reported, never a gate**: the sign it heard you, first meaningful words, barge-in, single- and multi-step seconds,
+marks on target, events never over you, runs with zero step failures...) stay gates after those. **Response timings are reported separately** including the sign it heard you, first meaningful words, barge-in, single- and multi-step seconds,
 silence, researcher start, mark ms, cleared ms, event-to-speech, reconnect, the live view, and the takeover's ms
 (inside the Drive line). A reported timing says "reported: within" or "reported: over" its number.
 

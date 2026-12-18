@@ -134,6 +134,37 @@ CallTool = Callable[[str, dict], Awaitable[dict]]
 Progress = Callable[[str], None]
 
 
+async def dispatch_batch(calls: list[tuple[str, dict, str]], call_tool: CallTool, progress: Progress):
+    """Return receipts in declaration order. Only explicitly independent calls may overlap a page read."""
+    from ..brain.effects import alongside_read
+
+    async def invoke(name, args, identity):
+        progress(name)
+        return await call_tool(name, {**args, "_call_id": identity})
+
+    results = []
+    group = []
+    for i, (name, raw, identity) in enumerate(calls):
+        args = dict(raw)
+        args.pop("independent", None)
+        if name == "report":
+            results.append(None)
+            continue
+        group.append((name, args, identity))
+        if len(group) < 3 and i + 1 < len(calls):
+            following, options, _ = calls[i + 1]
+            if options.get("independent") is True and alongside_read(name, args, following, options):
+                continue
+        if len(group) == 1:
+            results.append(await invoke(*group[0]))
+        else:
+            async with asyncio.TaskGroup() as tasks:
+                pending = [tasks.create_task(invoke(*call)) for call in group]
+            results.extend(task.result() for task in pending)
+        group.clear()
+    return results
+
+
 def tool_text(result: dict) -> str:
     """A tool's result for the backend, as text: its receipt without the pictures (they go as images)."""
     shown = {k: v for k, v in result.items() if not k.startswith("_")}
@@ -220,14 +251,12 @@ class ClaudeThinker:
                 result.say = "".join(b.get("text", "") for b in blocks if b.get("type") == "text").strip()
                 return result
             answers, final = [], None
-            for use in uses:
+            batch = [(use["name"], use.get("input") or {}, use.get("id") or "") for use in uses]
+            for use, out in zip(uses, await dispatch_batch(batch, call_tool, progress)):
                 if use.get("name") == "report":
                     final = use.get("input") or {}
                     answers.append({"type": "tool_result", "tool_use_id": use["id"], "content": "reported"})
                     continue
-                progress(use.get("name") or "")
-                # Its id is the step's: a retry of the same step gets the earlier receipt (partner_tools call_tool).
-                out = await call_tool(use["name"], {**(use.get("input") or {}), "_call_id": use.get("id") or ""})
                 result.tools.append(summary_of(use["name"], out))
                 blocks_out: list[dict] = [{"type": "text", "text": tool_text(out)}]
                 for jpeg, label in tool_pictures(out):
@@ -308,18 +337,18 @@ class SolThinker:
                 if any(getattr(c, "type", None) == "refusal" for o in output for c in getattr(o, "content", None) or []):
                     result.refused, result.ok = "safety", False
                 return result
-            final, pictures = None, []
+            final, pictures, batch = None, [], []
             for call in calls:
                 try:
                     args = json.loads(call.arguments or "{}")
                 except ValueError:
                     args = {}
+                batch.append((call.name, args if isinstance(args, dict) else {}, getattr(call, "call_id", "") or ""))
+            for call, entry, out in zip(calls, batch, await dispatch_batch(batch, call_tool, progress)):
                 if call.name == "report":
-                    final = args
+                    final = entry[1]
                     items.append({"type": "function_call_output", "call_id": call.call_id, "output": "reported"})
                     continue
-                progress(call.name)
-                out = await call_tool(call.name, {**args, "_call_id": getattr(call, "call_id", "") or ""})
                 result.tools.append(summary_of(call.name, out))
                 items.append({"type": "function_call_output", "call_id": call.call_id, "output": tool_text(out)})
                 pictures.extend(tool_pictures(out))

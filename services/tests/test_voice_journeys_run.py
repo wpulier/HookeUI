@@ -177,7 +177,7 @@ def expects_of(plan: dict, step_id: str) -> dict:
 
 # The voice's own tools, and brain tools a hand-off's steps may name that the voice's golden schemas do not list.
 KNOWN = {"look_hard", "mark", "do_in_hooke", "stop_work", "think", "show_measurements", "run_capability", "web_search",
-         "models", "activity"}
+         "models", "activity", "jobs", "cancel_job"}
 
 
 @pytest.mark.parametrize("name", sorted(p.stem for p in stack.PLANS.glob("*.json")))
@@ -585,3 +585,8 @@ def test_a_stack_waits_for_its_ports_and_says_which_are_still_taken():
     finally:
         held.close()
     assert ports_free([port], wait=0.0) == []
+
+
+def test_typed_steps_are_reserved_even_with_the_cheapest_voice():
+    plan = {"steps": [{"kind": "typed"}, {"kind": "restart"}]}
+    assert run.worst_case(plan, 1, min(run.STEP_USD, key=run.STEP_USD.get), judge=False, setup=False) == max(run.STEP_USD.values())

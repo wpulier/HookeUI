@@ -179,6 +179,13 @@ class Records:
         if tool == "reference_photo":
             return self._pictured(result, run, facts)
         if tool == "show_web" or (tool == "retrieve_page" and (intent.args or {}).get("show") is True):
+            # A page body can contain convincing window names. Only a typed Studio
+            # output can establish that a page retrieved from the web was opened.
+            if tool == "retrieve_page" and result.get("ok") is True:
+                windows = [o["window"] for o in result.get("outputs", []) if o.get("window")]
+                if not windows:
+                    return {"result": "uncertain", "said": "I read the page. I couldn't verify an open window."}
+                return self._webbed(result, facts, windows)
             return self._webbed(result, facts)
         if tool == "tabs":
             return self._tabbed(intent, result)
@@ -237,7 +244,7 @@ class Records:
             return unsure
         made = reply.get("made") if isinstance(reply.get("made"), dict) else {}
         if action in ("create", "compose"):
-            found = tab(made.get("id"))
+            found = next((t for t in tabs if t.get("id") and t["id"] == made.get("id")), None)
             if found is None:
                 return unsure
             held = len(found.get("items") or ()) + int(found.get("omittedItems") or 0)
@@ -623,9 +630,10 @@ class Records:
         return {"result": "uncertain", "error": "Hooke has no record of the picture",
                 "said": "Not sure a picture was found: Hooke has no record of it."}
 
-    def _webbed(self, result: dict, facts: dict) -> dict:
+    def _webbed(self, result: dict, facts: dict, windows=None) -> dict:
         """A video or web page: verified once the report shows its window (web_window.py names it in its receipt)."""
-        windows = re.findall(r"\((document:[A-Za-z0-9_-]+)\)", str(result.get("summary") or ""))
+        if windows is None:
+            windows = re.findall(r"\((document:[A-Za-z0-9_-]+)\)", str(result.get("summary") or ""))
         if result.get("ok") is None or result.get("still_working"):
             return {"result": "running", "said": "Still finding it."}
         if not result.get("ok"):
@@ -633,11 +641,11 @@ class Records:
                     "said": "It was not opened: " + str(result.get("summary") or "")[:200]}
         if windows and not facts.get("reported"):
             return {"result": "uncertain", "error": "the studio sent no report to show it",
-                    "said": "I opened it but couldn't confirm it on screen."}
+                    "said": "I couldn't confirm that it opened on screen."}
         if windows and any(w in facts["windows"] for w in windows):
             return {"result": "verified", "pointAt": windows[:1], "said": "Done: it is open in its window."}
         return {"result": "uncertain", "error": "the studio's report does not show its window",
-                "said": "I opened it but couldn't confirm it on screen."}
+                "said": "I couldn't confirm that it opened on screen."}
 
     # --- what it costs -------------------------------------------------------------------------------------------
     async def spends(self, intent) -> str | None:

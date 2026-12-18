@@ -2333,6 +2333,17 @@
   }
  },
  {
+  "description": "Check camera setup, connection, frame age and what Studio actually shows. Only liveOnStage=true verifies live viewing. Give the next step. Never switches or records.",
+  "inline_ms": 1000,
+  "kind": "query",
+  "name": "camera_status",
+  "params": {
+   "properties": {},
+   "required": [],
+   "type": "object"
+  }
+ },
+ {
   "description": "Attach the original request-held camera eyepiece crop to the next answer. Acquisition only: no model call, saved artifact or visual effect. Select it when camera pixels are needed beside retained inputs; it shares the two-picture request limit with resources inspection. Dated server camera input, not exact client draw proof, whole-workspace pixels or continuous live viewing.",
   "inline_ms": 1500,
   "kind": "query",
@@ -2487,6 +2498,17 @@
     }
    ],
    "properties": {
+    "align": {
+     "description": "move only, instead of position or rect. Align within the visible workspace.",
+     "enum": [
+      "left",
+      "right",
+      "top",
+      "bottom",
+      "center"
+     ],
+     "type": "string"
+    },
     "by": {
      "description": "emphasise: measurement; colour: measured column",
      "type": "string"
@@ -2562,6 +2584,22 @@
      "maxItems": 4,
      "minItems": 4,
      "type": "array"
+    },
+    "relative": {
+     "additionalProperties": false,
+     "description": "resize only, instead of rect or size. Multiply measured dimensions, e.g. width 2 to double width. fit true fits proportionally to available space.",
+     "properties": {
+      "fit": {
+       "type": "boolean"
+      },
+      "height": {
+       "type": "number"
+      },
+      "width": {
+       "type": "number"
+      }
+     },
+     "type": "object"
     },
     "rest": {
      "description": "emphasise: fade or hide the rest",

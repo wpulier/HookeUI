@@ -4,6 +4,9 @@ Live model discovery checks a single reviewed file adapter by ID with
 `scientific_compute.catalog.contains`. It uses the same folder, namespace,
 channel and symlink checks as the complete listing. Re-enumerating all reviewed
 folders for every individual live capability stalls voice and camera work.
+For the same reason, `App.capability_status` asks the catalogue resolver for
+fresh capability rows only. It skips rebuilding tool declarations and
+unselected model descriptions during each voice or chat context refresh.
 
 Owner `project-open-folder` registers a selected working folder through project_launch.register_owner_folder off the event loop. It does not navigate, import access or replay work. Studio uses its ordinary unsaved-work navigation afterward; late completion never changes the workspace. This path-bearing owner command is excluded from the agent door.
 

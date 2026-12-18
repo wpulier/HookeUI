@@ -99,6 +99,8 @@ def simulation_environment(inherited: dict[str, str], paths: Paths, *, cloud: bo
 class Stack:
     """The bridge (simulated phone) and orchestrator as separate processes."""
 
+    server_module = "orchestrator.server"
+
     def __init__(self, video: Path, bridge_port: int, orch_port: int, start_frame: int, attach: bool, *, cloud: bool = False) -> None:
         self.video = video
         self.bridge_url = f"http://127.0.0.1:{bridge_port}"
@@ -151,7 +153,7 @@ class Stack:
             global INTERACTIONS
             INTERACTIONS = paths.interaction_log
             self._orch_args = dict(
-                args=[sys.executable, "-m", "orchestrator.server", "--port", orch_port, "--bridge-url", self.bridge_url],
+                args=[sys.executable, "-m", self.server_module, "--port", orch_port, "--bridge-url", self.bridge_url],
                 cwd=SERVICES, stderr=subprocess.STDOUT,
                 env=env,
             )

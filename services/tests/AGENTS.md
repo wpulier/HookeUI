@@ -1073,3 +1073,9 @@ reported separately when rerunning in isolation. If another checkout owns the
 default ports, pass SIM_BRIDGE_PORT and SIM_ORCH_PORT to make check or make
 sim-test. These only select the private listeners. Other GPU workloads still
 affect the timings.
+
+Keep tests/test_live_experience.py in make test-interactions. The offline
+browser journey, camera walkthrough, scheduling comparison and paid
+live-multitask plan are described in docs/bench/voice-journeys.md. Run
+timing gates separately from the simulation. The journey scorer requires
+a usable preview even if the starting baseline was already slow.

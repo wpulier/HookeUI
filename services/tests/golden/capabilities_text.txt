@@ -2,6 +2,7 @@ Everything the app can do, by who does it (You: the user, in the studio; I: you,
 Camera feed (Getting the picture in: the iPhone, Blackmagic, test footage, recording):
 - You: Connect the camera: Connect, reconnect or switch the camera feed
 - You: Get the camera live: Says what is wrong with the camera, and fixes it
+- I: Check live video: Checks camera readiness and whether Studio shows a moving live feed (say "Is my camera live on stage?")
 - You: Control the phone's camera: Record, photo, lens, zoom, focus, exposure and colour on the phone
 - You: Play test footage: A recording plays into the live view instead
 - You: Open a session's sources: Put a recording, a picture or the camera on stage

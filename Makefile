@@ -208,7 +208,7 @@ typecheck:
 # Exercise both sides of a request without opening a device or invoking a paid provider.
 .PHONY: test-interactions
 test-interactions:
-	$(MAKE) --no-print-directory test-python PY_TESTS="tests/test_hands.py tests/test_voice_partner.py tests/test_voice_live_recovery.py tests/test_voice_think.py \
+	$(MAKE) --no-print-directory test-python PY_TESTS="tests/test_live_experience.py tests/test_hands.py tests/test_voice_partner.py tests/test_voice_live_recovery.py tests/test_voice_think.py \
 		tests/test_specimen.py tests/test_requested_voice_notifications.py tests/test_research.py \
 		tests/test_research_continuation.py tests/test_research_engine_key.py tests/test_study_local_researcher.py"
 	$(MAKE) --no-print-directory test-studio STUDIO_TESTS="src/assistant-readiness.test.ts src/live-voice.test.ts src/voice.test.ts src/ask-feedback.test.ts \

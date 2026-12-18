@@ -145,6 +145,22 @@
       ]
     },
     {
+      "id": "camera-status",
+      "family": "feed",
+      "actor": "agent",
+      "title": "Check live video",
+      "what": "Checks camera readiness and whether Studio shows a moving live feed",
+      "how": {
+        "tool": "camera_status",
+        "say": "Is my camera live on stage?"
+      },
+      "parts": [
+        "camera-doctor",
+        "screen",
+        "brain"
+      ]
+    },
+    {
       "id": "phone-camera",
       "family": "feed",
       "actor": "you",

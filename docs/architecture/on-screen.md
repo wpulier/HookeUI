@@ -563,3 +563,13 @@ camera boot and view epoch. Source loss holds the last accepted sample. A new
 source needs a new request. The Studio command passes the requesting client
 through to the tool so only that window's report can confirm it. An outline is
 unnecessary for this operation.
+
+## Relative window requests
+
+For a resize, present accepts positive width or height factors or fit. A
+move accepts a side or center alignment. Resolve these against the observed
+rectangle and presentation area before dispatch. Use absolute geometry for
+a retry so it cannot multiply an already enlarged window. Report a viewport
+limit when the requested size would not fit. Only acknowledge a change once
+Studio verifies it. Direct calls reuse an instance ID. Action-list references
+belong to the multi-step planner.
