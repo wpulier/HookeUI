@@ -237,10 +237,10 @@ class Hub:
         self.infos: OrderedDict[int, FrameInfo] = OrderedDict()
         self.latest_info: FrameInfo | None = None
         self.scene.geometry_at = self._anchor_geometry
-        from .threads import raise_this_thread
+        from .threads import init_frame_analysis
 
         # The frame path's one analysis thread, in the frame path's scheduling class (threads.py).
-        self._analysis = ThreadPoolExecutor(1, thread_name_prefix="analysis", initializer=raise_this_thread)
+        self._analysis = ThreadPoolExecutor(1, thread_name_prefix="analysis", initializer=init_frame_analysis)
         self._catalog_send: asyncio.Task | None = None
         self._background = ThreadPoolExecutor(2, thread_name_prefix="background")
         self._analysis_busy = False

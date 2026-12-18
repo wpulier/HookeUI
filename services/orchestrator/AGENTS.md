@@ -9,6 +9,12 @@ Owner `project-open-folder` registers a selected working folder through project_
 
 # The orchestrator
 
+On macOS the single live analysis thread opts out of OpenCV OpenCL discovery before
+its first ORB descriptor. A blocked discovery left the bridge at 30 fps with the
+orchestrator stuck on frame one after restart. The same isolated feed delivered
+60 frames in two seconds with discovery off. This leaves other OpenCV threads and
+Metal model workers alone. Set MICROMIND_FRAME_OPENCL=auto for OpenCV's own choice.
+
 Owner commands `project-storage` and `project-reveal` capture the current Project
 and generation around off-loop location verification. Reveal uses only that verified
 folder (or the particular legacy journal folder), never a caller-supplied path.
