@@ -43,13 +43,21 @@
     }
     return m;
   }
+  let relay = false, playing = false;
   function wsIn(data) {
     let message; try { message = JSON.parse(data); } catch { return; }
+    if (message.kind === 'model') relay = message.data?.model?.startsWith('gemini-live-');
     if (KEEP_TYPES.has(message.type) || KEEP_IN.has(message.kind)) ev({ e: 'ws-in', m: brief(message) });
   }
   function wsOut(data) {
     let message; try { message = JSON.parse(data); } catch { return; }
     if (KEEP_TYPES.has(message.type)) ev({ e: 'ws-out', m: brief(message) });
+    // PCM sessions have no remote WebRTC track. Observe Studio's playback phase,
+    // which only switches to speaking for non-silent samples on a running context.
+    if (relay && message.type === 'voice-phase' && playing !== (message.phase === 'speaking')) {
+      playing = message.phase === 'speaking';
+      ev({ e: 'audio', on: playing, source: 'relay-playback' });
+    }
   }
 
   // --- the live view's frames on /ws (hub.py: "MMF1", a 4-byte length, the JSON header, the JPEG) ------------------
@@ -74,6 +82,17 @@
     const now = Date.now(), seconds = (now - frameBin.start) / 1000;
     ev({ e: 'frames', fps: Math.round((frameBin.n / seconds) * 10) / 10, delayP50: quantile(frameBin.delays, 0.5),
          delayP90: quantile(frameBin.delays, 0.9), n: frameBin.n, stage: document.body ? stage() : 'source' });
+    // A missed presentation: distinguish a hidden tab, zero-size viewport, and a missing paint.
+    // Only layout facts, never the source URL, page text, or specimen pixels.
+    for (const node of document.querySelectorAll('.workspace-window[data-presentation-id]')) {
+      const box = node.getBoundingClientRect(), image = node.querySelector('.workspace-window-picture');
+      const style = getComputedStyle(node);
+      ev({ e: 'window-layout', shown: document.visibilityState, hidden: node.hidden, staged: node.dataset.staged,
+        tabHidden: node.dataset.workspaceHidden, display: style.display, visibility: style.visibility,
+        opacity: style.opacity, size: [box.width, box.height], picture: [image?.clientWidth, image?.clientHeight],
+        parents: [node.parentElement, node.parentElement?.parentElement].filter(Boolean).map(parent =>
+          [parent.id, parent.hidden, getComputedStyle(parent).display, parent.clientWidth, parent.clientHeight]) });
+    }
     frameBin = { start: now, n: 0, delays: [] };
   }, 1000);
 
@@ -523,13 +542,14 @@
         observeChat();
         document.querySelector('.example-skip')?.click(); // a fresh home's walkthrough steps aside
         // A stack with no Project open shows the New Project launcher (investigation-launcher.ts, since 763ec913), where
-        // Talk dictates into the launcher instead of connecting (main.ts startTalk): a person starts a blank Project
-        // first, and so does a journey with no setup of its own. Recorded, never silent.
+        // Talk dictates into the launcher instead of connecting. Start a camera journey on the actual stage.
         if (!setup && document.body.dataset.studyNeutral === 'true') {
+          const feed = !!plan.camera?.footage;
+          const action = feed ? 'Start a live feed' : 'Start blank';
           [...document.querySelectorAll('dialog.project-launcher-sheet button')]
-            .find((b) => b.textContent.trim() === 'Start blank')?.click();
+            .find((b) => b.textContent.trim() === action)?.click();
           for (let i = 0; i < 60 && document.body.dataset.studyNeutral === 'true'; i++) await sleep(250);
-          ev({ e: 'launcher', started: 'blank', ok: document.body.dataset.studyNeutral !== 'true' });
+          ev({ e: 'launcher', started: feed ? 'feed' : 'blank', ok: document.body.dataset.studyNeutral !== 'true' });
         }
         if (!setup) await stageSpecimen(plan, base, 'start'); // the journey starts with the specimen on the stage
         if (from === 0 && !setup) await sleep(baselineMs); // the live view before Talk: the baseline

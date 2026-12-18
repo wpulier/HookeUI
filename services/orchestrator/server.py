@@ -203,7 +203,8 @@ def create_app(bridge_url: str, use_gpu: bool = True, paths: Paths | None = None
     add_recording_routes(app, built.paths.recordings, keep=built.datasets.keep_screen if built.datasets else None,
                          made=lambda pid: built.day.made("recording", pid),
                          resolve=lambda rid, sid: resources_of(hub).get(rid, sid), library=getattr(hub, "library", None))
-    add_voice_route(app, hub, built.brain, built.dialogue, built.workspace_transport, home=built.paths.home)
+    add_voice_route(app, hub, built.brain, built.dialogue, built.workspace_transport, home=built.paths.home,
+                    prepare_auto=built.prepare_auto_voice)
 
     @app.get("/api/presentation-sources/{token}")
     async def presentation_source(token: str, request: Request) -> Response:
@@ -283,7 +284,9 @@ def create_app(bridge_url: str, use_gpu: bool = True, paths: Paths | None = None
         runtime = await asyncio.to_thread(runtime_identity, build)
         # The running look's own looks (failed ones too): none while the view is held (commands.py `view`; sim sessions).
         sight = {"looks": built.sight.looks} if getattr(built, "sight", None) is not None else None
-        return JSONResponse({**hub.health(), 'build': runtime, 'sight': sight}, headers={"Cache-Control": "no-store"})
+        # Snapshot on the owner loop. Serialize the potentially large health report off it.
+        report = {**hub.health(), 'build': runtime, 'sight': sight}
+        return await asyncio.to_thread(JSONResponse, report, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/spending")
     async def spending() -> JSONResponse:

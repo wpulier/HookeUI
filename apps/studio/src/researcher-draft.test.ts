@@ -1,32 +1,34 @@
 import {expect,test} from 'vitest';
 import {adoptedResearcher,beginStart,draftLine,settleStart} from './researcher-draft';
-import type {ResearchSession} from './protocol';
+import type {ResearchSession,ToolRun} from './protocol';
 
 const row=(rid:string,sitting='p1'):ResearchSession=>({rid,n:1,name:rid,label:rid,brief:'',deliverable:null,effort:'quick',engine:'x',purpose:'research',objectId:null,status:'running',step:'',spent:0,cap:0,seconds:0,created:1,started:1,finished:null,snapshot:'',outputs:[],items:[],findings:[],corrections:[],history:[],canFollowUp:true,sitting,result:null});
 
-test('a start says Sending…, then Accepted; it never says a researcher exists until the server lists a new one',()=>{
- const start=beginStart('p1',['r1'],'req-1');
- expect(draftLine(null)).toBe('Not started');expect(draftLine(start)).toBe('Sending…');
- expect(settleStart(start,{requestId:'other',ok:true,error:null})).toEqual({kind:'ignored'});
- const settled=settleStart(start,{requestId:'req-1',ok:true,error:null});
- expect(settled.kind).toBe('accepted');if(settled.kind!=='accepted')throw new Error('accepted');
- expect(draftLine(settled.start)).toBe('Accepted · waiting for the researcher');
- expect(adoptedResearcher(settled.start,[row('r1')],'p1')).toBeNull(); // the one that already existed is not ours
- expect(adoptedResearcher(settled.start,[row('r1'),row('r2','p2')],'p1')).toBeNull(); // another Project's is not ours
- expect(adoptedResearcher(settled.start,[row('r1'),row('r2')],'p1')?.rid).toBe('r2');
- expect(adoptedResearcher(settled.start,[row('r1'),row('r2')],'p2')).toBeNull(); // the Project changed meanwhile
+const sent=beginStart('p1','client');
+const reply={requestId:'client',ok:true,error:null,runs:[]};
+const run=(detail:Partial<ToolRun>)=>({tool:'start_researcher',ok:true,requestId:'server',...detail} as ToolRun);
+test('only the right reply and listed researcher can take over a Project draft, in either arrival order',()=>{
+  const mine={...row('r2'),requestId:'server'};
+  const rows=[row('unrelated'),mine];
+  expect(draftLine(sent)).toBe('Sending…');
+  expect(adoptedResearcher(sent,rows,'p1')).toBeNull();
+  expect(settleStart(sent,{...reply,requestId:'other'}).kind).toBe('ignored');
+  const settled=settleStart(sent,{...reply,runs:[run({})]});
+  if(settled.kind!=='accepted')throw new Error('missing receipt');
+  expect(adoptedResearcher(settled.start,[rows[0]],'p1')).toBeNull();
+  expect(adoptedResearcher(settled.start,[{...mine,sitting:'p2'}],'p1')).toBeNull();
+  expect(adoptedResearcher(settled.start,rows,'p2')).toBeNull();
+  expect(adoptedResearcher(settled.start,rows,'p1')).toBe(mine);
 });
-
-test('a request the Assistant took whose start was refused (a missing key) is said at once, never waited on',()=>{
- const start=beginStart('p1',[],'req-1');
- const words='GPT-6.1 Sol, the model researchers use, needs your OpenAI key; add it in Models › Keys, then try again';
- expect(settleStart(start,{requestId:'req-1',ok:true,error:null,refused:words+'.'})).toEqual({kind:'declined',words});
- expect(settleStart(start,{requestId:'req-1',ok:true,error:null,refused:null})).toMatchObject({kind:'accepted'});
+test('an explicit output wins over any other work on the same server request',()=>{
+  const outputs=[{kind:'resource',resource:{kind:'research-run',researcherId:'r2'}}] as ToolRun['outputs'];
+  const settled=settleStart(sent,{...reply,runs:[run({outputs})]});
+  if(settled.kind!=='accepted')throw new Error('missing receipt');
+  expect(adoptedResearcher(settled.start,[{...row('r1'),requestId:'server'},row('r2')],'p1')?.rid).toBe('r2');
 });
-
-test('a refused request fails with its reason, trailing stop removed; no reason given is said',()=>{
- const start=beginStart('p1',[],'req-1');
- expect(settleStart(start,{requestId:'req-1',ok:false,error:'the planner did not answer.'})).toEqual({kind:'failed',reason:'the planner did not answer'});
- expect(settleStart(start,{requestId:'req-1',ok:false,error:null})).toEqual({kind:'failed',reason:'no reason given'});
- expect(settleStart(null,{requestId:'req-1',ok:false,error:null})).toEqual({kind:'ignored'});
+test('a clarification, provider refusal, and connection failure are different outcomes',()=>{
+  expect(settleStart(sent,reply).kind).toBe('unconfirmed');
+  expect(settleStart(sent,{...reply,runs:[run({ok:false,summary:'Daily limit'})]})).toEqual({kind:'declined',words:'Daily limit'});
+  expect(settleStart(sent,{...reply,ok:false,error:'Offline'})).toEqual({kind:'failed',words:'Offline'});
+  expect(settleStart(null,reply).kind).toBe('ignored');
 });

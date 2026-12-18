@@ -60,6 +60,7 @@ Component contracts (read the relevant file before editing):
 - `services/orchestrator/day/AGENTS.md`
 - `services/orchestrator/maintenance/AGENTS.md`
 - `services/orchestrator/research/AGENTS.md`
+- `docs/architecture/live-research-audit.md` (interaction flow, verification and release blockers)
 - `docs/architecture/research-initiation.md`
 - `docs/architecture/research-navigation.md`
 - `docs/architecture/research-ide-milestone.md`

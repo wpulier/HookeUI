@@ -36,18 +36,13 @@ class _ObjectSnapshot(LiveMotionSnapshot):
         return self.lease.accept(self)
 
 
-class _ObjectLease:
-    def __init__(self, sources, obj, owner):
+class _CameraLease:
+    def __init__(self, sources, owner):
         self.sources, self.owner = sources, owner
-        self.object_id, self.object = obj.id, weakref.ref(obj)
         self.released = False
         self.snapshot = None
         self.stopped = False
         self.lock = threading.RLock()
-
-    def original(self):
-        obj = self.object()
-        return obj if obj is not None and self.sources.hub.scene.objects.get(self.object_id) is obj else None
 
     def current(self):
         with self.lock:
@@ -61,7 +56,7 @@ class _ObjectLease:
             if not self.stopped:
                 obj = self.original()
                 capture = store.get(getattr(self.sources.hub.latest_info, 'id', None)) if obj is not None else None
-                rect = _crop(obj, capture) if obj is not None else None
+                rect = self.rect(obj, capture) if obj is not None else None
                 if rect is not None:
                     return _ObjectSnapshot(store.hold(capture, 'analysis', 'look', owner), {
                         'basis': 'camera-pixels', 'sample': {'run': RUN, 'frameId': capture.id,
@@ -100,9 +95,51 @@ class _ObjectLease:
                 self.snapshot = None
 
 
+class _ObjectLease(_CameraLease):
+    rect = staticmethod(_crop)
+
+    def __init__(self, sources, obj, owner):
+        super().__init__(sources, owner)
+        self.object_id, self.object = obj.id, weakref.ref(obj)
+
+    def original(self):
+        obj = self.object()
+        return obj if obj is not None and self.sources.hub.scene.objects.get(self.object_id) is obj else None
+
+
+class _FrameLease(_CameraLease):
+    """A centered viewport follows only the original camera feed. It never creates a specimen."""
+    def __init__(self, sources, source, owner):
+        super().__init__(sources, owner)
+        self.source = source
+
+    def original(self):
+        if self.sources.frame_source() == self.source:
+            return self.source
+        return None
+
+    def rect(self, source, capture):
+        if capture is not None and self.sources.frame_source(capture) == source:
+            return [0, 0, capture.width, capture.height]
+        return None
+
+
 class LiveSources:
     def __init__(self, hub, motion):
         self.hub, self.motion = hub, motion
+
+    def frame_source(self, info=None):
+        info = info if info is not None else self.hub.latest_info
+        if info is None or not self.hub.source.is_fresh():
+            return None
+        day = self.hub.resources.session()
+        generation = f'{info.boot}/{info.epoch}'
+        return SourceRef.from_wire({
+            'key': f'live-frame/{RUN}/{day}/{generation}', 'kind': 'live', 'media': 'capture',
+            'availability': 'temporary', 'digest': None,
+            'identity': {'run': RUN, 'resource': {'day': day, 'id': 'frame', 'version': None, 'picture': 0},
+                         'producerGeneration': generation},
+            'provenance': {'basis': 'current-camera', 'coordinates': 'whole camera frame'}})
 
     def object_source(self, obj):
         return SourceRef.from_wire({
@@ -120,11 +157,17 @@ class LiveSources:
         return obj
 
     def acquire_live(self, source, owner):
+        if source.key.startswith('live-frame/'):
+            if source != self.frame_source():
+                raise ToolFailed('the original camera view changed', next='zoom on the current view again')
+            return _FrameLease(self, source, owner)
         if 'object' not in source.identity:
             return self.motion.acquire_live(source, owner)
         return _ObjectLease(self, self._object(source), owner)
 
     def acquire_snapshot(self, source, owner):
+        if source.key.startswith('live-frame/'):
+            return self.acquire_live(source, owner).acquire_snapshot(owner)
         if 'object' not in source.identity:
             return self.motion.acquire_snapshot(source, owner)
         obj = self._object(source)

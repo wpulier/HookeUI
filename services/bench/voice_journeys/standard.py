@@ -281,19 +281,23 @@ def windows(steps: list[dict], ended: float | None = None) -> list[tuple[float, 
 
 
 def voice_lines(conv: list[dict], start: float, end: float) -> list[dict]:
-    """The voice's lines in [start, end): one per lineId, with its first fragment's time and final text (score.py)."""
+    """Lines begun in this window, using only text available by its end.
+
+    A journal close can land after an interruption. Its lineId still belongs
+    to the first fragment, even when the provider takes time to cancel.
+    """
     lines: dict[str, dict] = {}
     for r in conv:
         at = r.get("at")
         if r.get("type") != "chat" or r.get("role") != "assistant" or not r.get("voice"):
             continue
-        if not isinstance(at, (int, float)) or not start <= at < end:
+        if not isinstance(at, (int, float)) or at >= end:
             continue
         key = r.get("lineId") or f"{at}"
         line = lines.setdefault(key, {"first": at, "text": "", "id": key})
         line["first"] = min(line["first"], at)
         line["text"] = r.get("text") or line["text"]
-    return sorted(lines.values(), key=lambda l: l["first"])
+    return sorted((line for line in lines.values() if line["first"] >= start), key=lambda l: l["first"])
 
 
 def fragments(bench: dict) -> dict[str, list[tuple[float, str]]]:
@@ -698,7 +702,16 @@ def step_view(bench: dict, conv: list[dict], inter: list[dict], window: tuple[fl
     called |= {c.rid for c in calls if c.name == "start_researcher" and c.rid}
     for cid, spans in (bench.get("_outcomes") or {}).items():
         (own if cid in called else others).extend(spans)
-    return n, calls, source, step_lines(conv, inter, start, end, unprompted, own, others)
+    lines = step_lines(conv, inter, start, end, unprompted, own, others)
+    if any(s.get("interrupt") and opened(s) == end for s in bench.get("steps", ())):
+        # A cut-off journal entry can contain only its first word. Use the
+        # caption actually visible at the cut, never the provider's later tail.
+        grown = bench.get("_fragments") or fragments(bench)
+        for line in lines:
+            shown = [text for t, text in grown.get(line["id"], ()) if start <= t < end and text]
+            if shown and shown[-1].startswith(line["text"]):
+                line["text"] = shown[-1]
+    return n, calls, source, lines
 
 
 def restart_checks(checks: list[dict], conv: list[dict], step: dict) -> list[dict]:
@@ -1529,7 +1542,7 @@ ONE_BRAIN_ONLY = {"do_in_hooke share", "think share", "Drive", "Receipts", "Mark
                   "Event spoken when idle", "Never over the user, one line, pointing", "Reconnect"}
 # ...and of the lines only a plan with watch steps has (the watcher's false alarms are the app's, for every voice).
 ONE_BRAIN_WATCH = {"Watch: an event said when idle"}
-VOICES_WITHOUT = {"gpt-live-1"}
+VOICES_WITHOUT = {"gpt-live-1", "gpt-live-1.1"}
 
 
 # The gates, first and in this order (spec #80); every timing is reported only.

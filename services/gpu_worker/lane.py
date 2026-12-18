@@ -14,7 +14,9 @@ worker wait, between its chunks, while a click is being answered:
   follower's step ("all"); at most WAIT_S each time, and never for a mark older than STALE_S (a worker that went away
   mid-click).
 
-"off" is how it was. Which mode is the default is measured (bench/click_lane_bench.py, docs/bench/click-lane.md).
+On macOS "mps" bounds how much work Cellpose can queue ahead on its own stream. The click
+worker never synchronizes with it. The wait budget is shared by all boundaries of a tile.
+"off" leaves both workers independent.
 """
 from __future__ import annotations
 
@@ -22,13 +24,14 @@ import contextlib
 import mmap
 import os
 import struct
+import sys
 import tempfile
 import threading
 import time
 from pathlib import Path
 
-MODES = ("off", "cells", "all")  # nothing waits; Cellpose's tiles wait; Cellpose's tiles and the follower's steps
-DEFAULT = "off"
+MODES = ("off", "cells", "all", "mps")
+DEFAULT = "mps" if sys.platform == "darwin" else "off"
 WAIT_S = 0.3  # the most one chunk waits for clicks (a click's own p95 bound)
 STALE_S = 2.0  # a mark this old is not waited for
 POLL_S = 0.004
@@ -103,15 +106,46 @@ class Lane:
         self.waited_s += waited
         return waited
 
+    def before_follow(self) -> None:
+        """Leave a click room to finish, without holding up the next 10 Hz tracking step."""
+        if self.how == "all":
+            self.wait()
+        elif self.how == "mps":
+            self.wait(0.08)
+
     def hook(self, network) -> bool:
         """Wait for clicks before each forward of a torch network (Cellpose's, run one tile at a time)."""
         register = getattr(network, "register_forward_pre_hook", None)
         if register is None:
             return False
-        def before(_module, _args) -> None:
-            self.wait()
+        if self.how != "mps":
+            def before(_module, _args) -> None:
+                self.wait()
 
-        register(before)
+            register(before)
+            return True
+        if getattr(getattr(network, "device", None), "type", None) != "mps":
+            return False
+        import torch
+
+        remaining = WAIT_S
+
+        def tile(_module, _args) -> None:
+            nonlocal remaining
+            remaining = WAIT_S - self.wait()
+
+        def boundary(_module, _args) -> None:
+            nonlocal remaining
+            # MPS is asynchronous. Limit queued work on the analysis process's
+            # stream, then let interactive work through before submitting more.
+            torch.mps.synchronize()
+            if remaining > 0:
+                remaining -= self.wait(remaining)
+
+        register(tile)
+        for i, block in enumerate(getattr(getattr(network, "encoder", None), "blocks", ())):
+            if i and i % 4 == 0:
+                block.register_forward_pre_hook(boundary)
         return True
 
 
@@ -137,7 +171,7 @@ def tidy(folder: Path | None = None) -> list[Path]:
 def opened(role: str | None = None, environ=os.environ) -> Lane | None:
     """This worker's lane (None when MICROMIND_CLICK_LANE is "off", or its file cannot be made: as before)."""
     how = mode(environ)
-    if how == "off":
+    if how == "off" or (how == "mps" and role not in ("main", "heavy", "follow")):
         return None
     if role == "main":
         tidy()

@@ -232,6 +232,8 @@ class GpuClient:
             return []
         label = f"{model_name(self.own)} worker" if self.own else f"{self.LABELS.get(self.name, self.name)} worker"
         loading = ", ".join(model_name(m) for m in list(self.loading))
+        if not loading and self.own and not self.ready and not self._stopping:
+            loading = f"{model_name(self.own)} worker starting"
         out = [{"pid": process.pid, "role": label, "worker": self.name, **({"loading": loading} if loading else {})}]
         for model, pid in list(self.children.items()):
             out.append({"pid": pid, "role": f"{model_name(model)} ({label})", "worker": self.name, "model": model,

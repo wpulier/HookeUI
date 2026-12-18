@@ -199,7 +199,7 @@ export type StudioBiologicalSelection = { kind: 'outline'; outlineId: string; re
 export interface StudioSelection { presentations: readonly string[]; biological: readonly StudioBiologicalSelection[] }
 export interface WorkspaceSessionOptions {
   focusFallback?: () => HTMLElement | null;
-  onPresentation?: (id: string, root: HTMLElement, title: () => string, foreground: boolean) => void;
+  onPresentation?: (id: string, root: HTMLElement, title: () => string, foreground: boolean, fresh: boolean) => void;
   hiddenHost?: HTMLElement;
   connection: Connection; reporter: ScreenReporter; stage: HTMLElement; panels: PanelStack; interactionHost: HTMLElement;
   proposal: Readonly<Omit<WorkspaceHello, 'type' | 'requestId'>>;
@@ -720,7 +720,7 @@ export class WorkspaceSession {
       const context = { ...ready.client, appRunId: ready.appRunId }, options = this.options;
       let windows: WorkspaceWindows | null = null, runtime: WorkspaceRuntime | null = null;
       try {
-        windows = new WorkspaceWindows({ background: requestId => [...this.retainedOpenOrigins.values()].some(origin=>origin.executionRequestId===requestId&&!origin.foreground), focusFallback: options.focusFallback, onPresentation: (id, root, title, foreground, requestId) => {
+        windows = new WorkspaceWindows({ background: requestId => [...this.retainedOpenOrigins.values()].some(origin=>origin.executionRequestId===requestId&&!origin.foreground), focusFallback: options.focusFallback, onPresentation: (id, root, title, foreground, requestId, op) => {
           const entry = [...this.retainedOpenOrigins].find(([, origin]) => origin.executionRequestId === requestId);
           const origin = entry?.[1];
           if (origin) {
@@ -731,7 +731,8 @@ export class WorkspaceSession {
             root.dataset.workspaceHidden = String(document.body.dataset.workspaceProject !== origin.project || document.body.dataset.activeWorkspaceView !== origin.tab);
             this.retainedOpenOrigins.delete(entry![0]);
           }
-          options.onPresentation?.(id, root, title, foreground && root.dataset.workspaceHidden !== 'true');
+          // Only a fresh foreground result can reveal the stage. Restoring a Project must leave its page alone.
+          options.onPresentation?.(id, root, title, foreground && root.dataset.workspaceHidden !== 'true', !origin && op === 'open');
         }, host: options.stage, hiddenHost: options.hiddenHost, panels: options.panels, context, facts: options.windowFacts,
           openCapture: (target, parent) => this.openResearchCapture(target, parent),
           retryLive: (id) => runtime?.retryLive(id),

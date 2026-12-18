@@ -146,7 +146,7 @@ def stale(studio: Path) -> bool:
     return any(p.exists() and p.stat().st_mtime > at for p in sources)
 
 
-def publish(checkout: Path, build: bool) -> Path:
+def publish(checkout: Path, build: bool, selected: str | None = None) -> Path:
     """The player and every plan's words beside the studio build (rebuilt when any of its sources is newer)."""
     dist = checkout / "apps" / "studio" / "dist"
     if build or stale(checkout / "apps" / "studio"):
@@ -154,7 +154,7 @@ def publish(checkout: Path, build: bool) -> Path:
     test = dist / "voice-test"
     test.mkdir(parents=True, exist_ok=True)
     shutil.copy(HERE / "harness.js", test / "harness.js")
-    for path in sorted(PLANS.glob("*.json")):
+    for path in ([plan_path(selected)] if selected else sorted(PLANS.glob("*.json"))):
         plan = load_plan(str(path))
         words(plan, test / plan["id"])
         (test / f"{plan['id']}.json").write_text(json.dumps(plan))
@@ -265,7 +265,7 @@ def up(args: argparse.Namespace) -> dict:
         (out / sub).mkdir(parents=True, exist_ok=True)
     if plan.get("projects") and not (out / "home" / "sessions").exists():  # a fresh home only, never one run in
         seed_projects(plan, out / "home" / "sessions")
-    publish(checkout, args.build)
+    publish(checkout, args.build, args.plan)
     camera = plan.get("camera") or {}
     if camera.get("still"):  # a still image as the camera (the bundled example), with sensor-like noise: no store needed
         footage = out / "footage"

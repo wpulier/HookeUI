@@ -62,7 +62,8 @@ def test_try_click_runs_exactly_the_proven_alternative_without_changing_defaults
         with pytest.raises(Exception, match='expired|consumed|offer'):
             await commands.click(app, None, msg)
     asyncio.run(go())
-    calls = [p for op, p in app.hub.gpu.calls if op == 'segment']
+    assert not [p for op, p in app.hub.gpu.calls if op == 'segment']
+    calls = [p for op, p in app.hub.hosts['sam2.1-tiny'].calls if op == 'segment']
     assert calls and calls[0]['model'] == 'sam2.1-tiny'
     assert app.hub.settings.outline == 'edgetam'
 

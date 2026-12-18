@@ -97,9 +97,9 @@ test('then its Studies and the researchers still working in other Projects; with
  const start=vi.fn(),openStudy=vi.fn();const board=new ResearchersBoard({open:vi.fn(),start,project:id=>id==='p2'?'Leaf epidermis':''});
  const root=board.root as unknown as SessionNode;
  board.update([],{studies:[]});
- expect(board.empty).toBe(true);expect(root.querySelector('.researchers-board-empty')!.textContent).toContain('No researchers yet. Ask the Assistant, or start one.');
+ expect(board.empty).toBe(true);expect(root.querySelector('.researchers-board-empty')!.textContent).toContain('No researchers yet. Review a question to get started.');
  const go=root.querySelector('.researchers-board-empty')!.querySelector('button')!;
- expect(go.textContent).toBe('New researcher');expect(go.querySelector('.mm-dhead-icon')).not.toBe(null); // "+ New researcher", as the mock draws it
+ expect(go.textContent).toBe('Background research');expect(go.querySelector('.mm-dhead-icon')).not.toBe(null); // "+ Background research", as the mock draws it
  fire(go,'click');expect(start).toHaveBeenCalled();
  board.update([row('r1')],{elsewhere:[row('r9',{sitting:'p2',label:'Stomata density'})],studies:[{id:'s1',title:'Nuclear size across three fields',sub:'1 running · $0.32 spent of $1.00',cell:'working',cellLabel:'Working',open:openStudy}]});
  expect(root.querySelector('.researchers-board-empty')).toBe(null);

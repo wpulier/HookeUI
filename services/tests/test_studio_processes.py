@@ -30,6 +30,10 @@ def table(live):
         9000002: (f'{live}/services', f'{python} -m orchestrator.server --port 8770'),
         9000003: ('/', f'{python} {live}/experiments/iphone-camera-feed/scripts/iphone_bridge_server.py --port 8765'),
         9000004: (f'{live}/services', f'{python} -B -c from multiprocessing.resource_tracker import main;main(15)'),
+        9000005: (f'{live}/apps/studio', 'node ./node_modules/.bin/vite --host 127.0.0.1 --port 5180'),
+        9000006: (f'{live}/apps/studio', 'node ./node_modules/.bin/vitest run'),
+        9000007: (f'{live}/apps/studio', 'node ./node_modules/vite/bin/vite.js build'),
+        9000008: (f'{live}/apps/studio', 'node ./node_modules/vite/bin/vite.js --port 5181'),
         9000011: (f'{tree}/services', f'{python} -B -c from multiprocessing.spawn import spawn_main; spawn_main()'),
         9000012: (f'{tree}/services', f'{python} -B -c from multiprocessing.resource_tracker import main;main(9)'),
         9000013: ('/private/tmp/pytest-of-someone/stand-in', f'{tree}/services/.venv/bin/python -m gpu_worker.worker'),
@@ -59,7 +63,7 @@ def matched(tmp_path, root, function):
 
 def test_the_live_checkout_leaves_its_worktrees_runs_alone(tmp_path):
     """A live restart must not end another session's pytest workers, stand-in GPU worker, sim or own launcher."""
-    assert matched(tmp_path, 'LIVE', 'ours') == [9000001, 9000002, 9000003, 9000004]
+    assert matched(tmp_path, 'LIVE', 'ours') == [9000001, 9000002, 9000003, 9000004, 9000005, 9000008]
     assert matched(tmp_path, 'LIVE', 'launchers') == [9000001]
 
 

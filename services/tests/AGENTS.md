@@ -424,6 +424,10 @@ recorded words in a real Chromium N times and writes `result.json` and a pass/FA
 voices side by side; `acoustic` replays through the speakers into the microphone. Its scoring and runner are in the
 Python tests with synthetic event logs that pass and fail each line (`test_voice_journeys_standard.py`,
 `test_voice_journeys_run.py`); the paid runs are the coordinator's.
+Keep each journal line ID in the window where it began. For a planned interruption
+the last visible caption before the cut supplies any missing words. Page audio remains
+the independent measure of stopping and resuming. The manual local speaker and
+microphone check in `docs/bench/voice-journeys.md` stays outside the automated gate.
 
 The testing reference for the end of an effort is the maintainers' Human Interaction Testing Playbook, kept
 privately. In short: agents test as the user does, the live app by voice and typing in the user's casual wording,
@@ -1021,3 +1025,39 @@ preserve live execution approval during a stale display scope, and check changed
 profiles, removal and recollection. Follow-clicks simulation sends each candidate's coordinates
 with that candidate's observed frame and records refusals. Synthetic moving-frame tests protect
 that pairing and preserve slow samples; real model latency remains a separate measured gate.
+
+### Interaction regression checks
+
+Run `make test-interactions` for both sides of a request.
+`test_studio_processes.py` checks that restarting the dev server leaves Vitest
+and Vite builds running in the same checkout.
+
+The comparison, readiness, catalog and replay tests that assume an installed micro-sam adapter request the
+`microsam_available` fixture. It supplies only a presence marker for the stand-in GPU.
+Actual availability and real model execution are separate checks.
+
+The [live and research audit](../../docs/architecture/live-research-audit.md) lists
+the focused commands for voice approvals, replay during snapshot capture, Study
+reservations, tab adoption and draft recovery. Synthetic DOM checks exercise event
+order. The offline research sim uses a scripted worker. Neither verifies live speech,
+hardware performance, external agents or paid execution.
+
+## Live regression checks
+
+Use `make test-interactions` to exercise the provider event fixtures,
+the playback gate, proposal and request ownership, and recovery. The
+`live-recovery` voice journey uses generated speech and the bundled nuclei sample.
+It involves real providers and a Quick researcher, requires an authorized budget,
+and is separate from the offline gate. Confirm the saved researcher after reopening
+as well as the interruption timing and screen receipts. An interrupted worker's
+resume is tested separately with a synthetic worker.
+
+For the simulated restart, wait for a fresh frame with candidate positions before
+issuing any click. For a blind comparison keep the first visible contour from each
+worker and measure it on the original click frame. A faster worker can already be
+following the slide by the time a cold model returns. Preserve every later sample,
+the original latency limits and the scenario logs. A contended measurement is
+reported separately when rerunning in isolation. If another checkout owns the
+default ports, pass SIM_BRIDGE_PORT and SIM_ORCH_PORT to make check or make
+sim-test. These only select the private listeners. Other GPU workloads still
+affect the timings.

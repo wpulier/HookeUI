@@ -383,8 +383,15 @@ def test_a_big_model_has_a_worker_of_its_own_and_letting_it_go_stops_that_worker
     assert worker_client(hub, "analysis", model="sam3.1-local") is sam and made == [sam]  # one, made once, told
     assert worker_client(hub, "analysis", model="micro-sam-lm").own == "micro-sam-lm"
     assert sam in hub.gpu_clients()
+    cold = worker_client(hub, "interactive", model="sam2.1-tiny")
+    assert cold is not hub.gpu and cold.role == "main" and cold.own == "sam2.1-tiny"
+    assert worker_client(hub, "interactive", model="edgetam") is hub.gpu
+    assert worker_client(hub, "interactive", model="sam2.1-tiny") is cold
+    assert made.count(cold) == 1 and cold in hub.gpu_clients()
     hub.own_hosts = False  # MICROMIND_OWN_HOSTS=0: everything on the analysis worker, as before
     assert worker_client(hub, "analysis", model="sam3.1-local") is hub.gpu_heavy
+
+    assert worker_client(hub, "interactive", model="sam2.1-tiny") is hub.gpu
 
     stopped = []
     sam.stop = lambda: stopped.append(sam.name)

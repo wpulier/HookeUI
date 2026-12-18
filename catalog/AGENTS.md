@@ -510,3 +510,11 @@ normalization and refuses ambiguous input detection. It does not claim historica
 leaderboard parity; see the scientific-matrices contract for exact semantics.
 
 `research-packages/` contains versioned host-supplied instructions and capability references, never executable adapters or authority. Studies pin the digest and retain the content so upgrades do not rewrite prior methods. A package does not install a runtime, grant Project access or establish evaluator confinement.
+
+## Live model entries
+
+Keep the voice option id, catalog id, probe transport and usage rate aligned.
+Gemini Live 1 and Duplex 1 use different audio and billing protocols. Realtime
+2.1 Mini uses its own token rates. GPT-Live 1.1 delegates to the shared brain.
+Changing the worker host for a click implementation also changes how preloads,
+performance reports and the cold-load simulation must address it.

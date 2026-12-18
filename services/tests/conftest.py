@@ -58,6 +58,19 @@ def _isolated_provider_credentials(monkeypatch):
 
 
 @pytest.fixture
+def microsam_available(monkeypatch, tmp_path):
+    """A local adapter path for tests with a stand-in GPU. No interpreter is launched.
+
+    Without this fixture the same catalog depends on a retired environment in the
+    developer's home. Missing installations and actual adapter startup have their own tests.
+    """
+    path = tmp_path / "microsam" / "bin" / "python"
+    path.parent.mkdir(parents=True)
+    path.touch()
+    monkeypatch.setenv("MICROMIND_MICROSAM_PYTHON", str(path))
+
+
+@pytest.fixture
 def research_key(_isolated_provider_credentials, monkeypatch):
     """A set-up app whose researchers' model (Claude Opus 5.5 by default since 30 Oct; GPT-6.1 Sol the other option) has
     its key, so starting a real-model researcher is not refused for want of it (research/manager.engine_key_refusal; the

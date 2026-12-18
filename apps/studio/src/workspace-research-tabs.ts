@@ -125,10 +125,11 @@ export class WorkspaceResearchTabs {
  adopt(fromId:string,rid:string){
   const id=researchId(rid),pill=this.pills.get(fromId);
   this.virtual.delete(fromId);if(this.shown===fromId)this.shown=null;
-  if(pill){this.pills.delete(fromId);this.pills.set(id,pill);pill.dataset.adopted='true';}
-  this.order=this.order.map(value=>value===fromId?id:value);
+  if(pill){this.pills.get(id)?.remove();this.pills.delete(fromId);this.pills.set(id,pill);pill.dataset.adopted='true';}
+  this.order=this.order.filter(value=>value!==id).map(value=>value===fromId?id:value);
   this.opened.add(rid);this.persistOpened();
   this.signature='';
+  if(this.rows.some(row=>row.rid===rid)){this.render();this.mount();}
  }
  /** Virtual Tabs closed by their ×, newest last, for All Tabs and Reopen. */
  closedVirtual():VirtualTab[]{return this.closed.filter(id=>this.closedVirtualTabs.has(id)).map(id=>this.closedVirtualTabs.get(id)!);}

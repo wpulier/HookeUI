@@ -336,6 +336,7 @@ class PartnerTools:
 
     def __init__(self, brain, hub, partner, *, client=None, dialogue=None) -> None:
         self.brain, self.hub, self.partner, self.client, self.dialogue = brain, hub, partner, client, dialogue
+        self._retired_turn = -1
         self._once: dict[tuple, asyncio.Future] = {}  # (turn, tool) -> its result, for ONCE_PER_TURN
         self._screen = asyncio.Lock()  # tools that change the screen run one after another (parallel tool calls)
         self.reported: set[str] = set()  # action ids whose outcome went back to the model
@@ -468,7 +469,7 @@ class PartnerTools:
 
     # --- what the model is offered ------------------------------------------------------------------
     def acts(self) -> str:
-        """How the partner gets things done in Hooke (option PARTNER_ACTS): "brain" (the default) or "direct"."""
+        """How the partner gets things done in Hooke (option PARTNER_ACTS): "direct" (the default) or "brain"."""
         return str(getattr(getattr(self.hub, "settings", None), "partner_acts", "brain") or "brain")
 
     def names(self) -> list[str]:
@@ -536,7 +537,24 @@ class PartnerTools:
         for spec in specs:
             if spec.name == "start_researcher":  # a second, deliberately distinct researcher is the model's to declare
                 params = json.loads(json.dumps(spec.parameters))
-                params.setdefault("properties", {}).update(DISTINCT)
+                fields = params.setdefault("properties", {})
+                fields.update(DISTINCT)
+                if "brief" in fields:
+                    # The direct voice may reference its own transcript. Think and typed tools
+                    # still require an explicit brief. Keep every optional dependency and approval.
+                    spec.description = (
+                        "Call immediately and silently when the user requests a NEW researcher. "
+                        'For one quick written investigation of this view use {"brief":"$turn","effort":"quick"}. '
+                        "Hooke supplies the complete current utterance and its quote. "
+                        "For multiple researchers, dependencies, proposals, approvals, media or longer work, "
+                        "send the full brief and original quote explicitly. Respect the requested effort and format. "
+                        "Deep work and lessons require explicit requests. Never raise effort for a format. "
+                        "Use reference_photo for real photos, update_job for existing work. "
+                        "Wait for the receipt before saying it started.")
+                    fields["brief"]["description"] = (
+                        "$turn for one new quick or instant written request, otherwise the complete brief with all constraints.")
+                    if "asked_with" in fields:
+                        fields["asked_with"]["description"] = "Omit with $turn. Otherwise quote the user's exact request."
                 spec.parameters = params
             if self.hands is not None and spec.name in PERMISSION_TOOLS:  # an approval Hands asked for, given back
                 params = json.loads(json.dumps(spec.parameters))
@@ -617,6 +635,17 @@ class PartnerTools:
 
     def _runner(self, name: str):
         async def run(args: dict) -> dict:
+            if name == "start_researcher" and args.get("brief") == "$turn":
+                # No permission replay or invented quote. The one-shot receipt and
+                # normal price, policy, target and admission checks still own execution.
+                if (args.get("effort") not in ("quick", "instant") or args.get("deliverable", "research") != "research"
+                        or set(args) - {"brief", "effort", "deliverable", "object", "_call_id"}):
+                    return {"ok": False, "error": "Use a full brief and explicit quote for this request."}
+                n = self.partner.turn()
+                words = await self.partner.current_request(n, WORDS_WAIT_S)
+                if not words:
+                    return {"ok": False, "error": "No current spoken request. Nothing started. Ask the user again."}
+                return await self.run(name, {**args, "brief": words, "asked_with": words}, n=n)
             return await self.run(name, args)
         return run
 
@@ -642,23 +671,35 @@ class PartnerTools:
             return await self._act(name, args, n, patient, call_id, approved)
         # One per request (one researcher, one Project): the turn's slot is taken before anything awaits, so a second
         # call of it in the same turn, in parallel or later and whatever its words, gets the first's receipt.
-        key = (n, name)
+        # Think can finish out of order. Keep recent receipts, never replay an evicted turn,
+        # and never evict an in-flight action. Each Stop belongs to its own researcher.
+        self._retired_turn = max(self._retired_turn, n - 64)
+        key = (n, name, str(args.get("researcher") or "this")) if name == "cancel_researcher" else (n, name)
         if distinct:
             # A researcher the model declares distinct from another this request asked for ("make two researchers, one
             # does X, the other Y"): a slot of its own, up to MAX_RESEARCHERS_A_TURN; a repeat of the same one still
             # waits for the first (the check is the declared other brief differing from this one's).
             brief = json.dumps(args, sort_keys=True, default=str)
             others = [k for k in self._once if k[:2] == (n, name)]
-            if distinct.lower() in brief.lower() or len(others) >= MAX_RESEARCHERS_A_TURN:
+            if distinct.lower() in brief.lower() or (len(others) >= MAX_RESEARCHERS_A_TURN and (n, name, brief) not in others):
                 key = (n, name)  # not distinct after all, or too many: the turn's one slot
             else:
                 key = (n, name, brief)
         first = self._once.get(key)
+        # A permission prompt has no effect yet. Only its exact approval may
+        # replace that slot, synchronously, before a parallel reply can race it.
+        if first is not None and approved and first.done():
+            previous = first.result()
+            if previous.get("result") == "permission" and previous.get("approval") == approved:
+                first = None
         if first is not None:
             result = await asyncio.shield(first)
             return {**{k: v for k, v in result.items() if not k.startswith("_")},
-                    "note": "already done for this request; not done again"}
-        self._once = {k: v for k, v in self._once.items() if k[0] == n}  # only this turn's are kept
+                    "note": ("waiting for permission; nothing started" if result.get("result") == "permission"
+                             else "already done for this request; not done again")}
+        if n <= self._retired_turn:
+            return {"ok": None, "result": "uncertain", "error": "That turn expired. Check Activity before retrying."}
+        self._once = {k: v for k, v in self._once.items() if k[0] > self._retired_turn or not v.done()}
         slot = self._once[key] = asyncio.get_running_loop().create_future()
         try:
             result = await self._act(name, args, n, patient, call_id, approved)
@@ -684,6 +725,11 @@ class PartnerTools:
         # Planned against what was seen: the voice's turn at its key-down (or its last look after an action), think's
         # call at its start (the spec, 4.2: checked at the moment of dispatch against what it was planned on).
         plan = hands.plan(None if patient else n, fresh=patient)
+        if name == "start_researcher" and not args.get("object"):
+            from ..board import pointed_last
+            scene = getattr(self.hub, "scene", None)
+            if scene is not None and hasattr(scene, "objects") and hasattr(scene, "selected"):
+                intent.target = pointed_last(scene, self.partner.when_asked(n), time.time()) or ""
         holder = user_stop.Stop() if intent.ui and not intent.background else None
         receipt = await hands.act(name, args, self._effect(name, args, n, patient, holder), approved=approved,
                                   from_think=patient, action_id=call_id, plan=plan,
@@ -791,7 +837,12 @@ class PartnerTools:
                 log.update(rid=rid, ridT=time.time())
                 result["researcher"] = rid
         if changes_screen(name, args) and run.ok is not False:
-            look, facts = await self.look_after(name, before)
+            # A native zoom already waits for Studio to confirm the requested
+            # viewport. Preserve the new screen report and the explicit picture option.
+            outcome = getattr(run, "outcome", None)
+            painted = (name == "zoom" and run.ok is True and isinstance(outcome, dict)
+                       and outcome.get("status") == "confirmed")
+            look, facts = await self.look_after(name, before, painted=painted)
             result["_look"] = look
             log.update(facts)
             points = self.points_of(run)
@@ -944,7 +995,7 @@ class PartnerTools:
 
         model = getattr(getattr(self.partner, "session", None), "config", None)
         model = getattr(model, "model", "gpt-realtime-2.1")
-        option = VOICE.get("gpt-realtime-2.1")
+        option = VOICE.get(model)
         return f"{model} ({option.label if option else 'one brain'}, cloud)"
 
     async def _start(self, name: str, args: dict, words: str, n: int | None = None):
@@ -967,7 +1018,7 @@ class PartnerTools:
                 info = hub.latest_info
                 board = getattr(brain, "board", None)
                 # "That" is what was pointed at when the user pressed talk (board.WhenAsked), not after.
-                asked_at = self.partner.when_asked(self.partner.turn())
+                asked_at = self.partner.when_asked(n if n is not None else self.partner.turn())
                 if asked_at is None and board is not None:
                     asked_at = board.when_asked()
                 ctx = ToolContext("voice", 0, info.id if info else None, question=words,
@@ -1077,13 +1128,17 @@ class PartnerTools:
                     return time.time()
         return None
 
-    async def look_after(self, name: str, before: float) -> tuple[dict, dict]:
-        """Act, then look: the studio's report newer than the change, then its window picture and the screen as text."""
+    async def look_after(self, name: str, before: float, *, painted: bool = False) -> tuple[dict, dict]:
+        """Read a fresh Studio report and, unless already verified, its window picture."""
         report_at = await self.report_after(before)
-        shot = await self.partner.snapshot()
+        text_only = (painted and report_at is not None
+                     and getattr(getattr(self.hub, "settings", None), "look_after", "unverified") == "unverified")
+        shot = None if text_only else await self.partner.snapshot()
         text = f"After {name}, Hooke's screen now: " + (self.partner.screen_now() or "(no report from the studio)")
         images = [(shot["jpeg"], f"Hooke's window after {name} ({shot.get('how') or 'composed'})")] if shot else []
         facts = {"screenChange": True, "reportT": report_at, "confirmed": report_at is not None}
+        if text_only:
+            facts["picture"] = "skipped: zoom confirmed by Studio"
         # Full detail: whether the change shows is read from this picture (at low detail the model took the new layer
         # for "hidden behind the tabs panel", the partner bench of 2026-10-29).
         return {"images": images, "text": text, "detail": "auto"}, facts

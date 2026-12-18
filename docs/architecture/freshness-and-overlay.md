@@ -52,8 +52,10 @@ other files.
   maps are kept by it. The cells' layer and identity follow the same links by the same rule
   (`epochs.follow_links`), never past the epoch the view is in now; a highlight reuses only a "tracking" outline.
 - The slide's move is what most of the view agrees on: phase correlation is checked every frame
-  against a vote of ORB feature matches with the keyframe (`MotionTracker._consensus`), and
-  overruled when they disagree, so cells swimming over a still slide do not drag outlines along
+  against a vote of ORB feature matches with the keyframe (`MotionTracker._consensus`). The vote uses separate
+  horizontal and vertical displacement arrays and squared distances to keep the same two-pixel test on every
+  frame without building a three-dimensional array. The vote overrides a conflicting correlation estimate,
+  so cells swimming over a still slide do not drag outlines along
   (2026-10-06: outlines drawn hundreds of px off on a wet mount). `make tracking-bench` scores
   outlines against the truth of eyepiece tours (textured, sparse, with swimmers); its headline is
   how often a visible outline is in the wrong place.

@@ -92,6 +92,9 @@ clients of this door. They hold no scientific logic and no list of capabilities:
     project, input revision, generation, parameters): the same meaning as the hosted service's.
 - **Reading and stopping:** `GET operations/{id}`, `GET operations`, `POST operations/{id}/cancel`.
   - A cancel is `cancelRequested` until the work's own end says how it stopped.
+  - Reads and same-key retries keep the last in-progress state while the final receipt is saved. A late cancel
+    cannot replace that receipt. Only after its write finishes can another reader see success and take a
+    Project snapshot. An unconfirmed final save is reported as interrupted and the request key stays bound.
   - After a restart, unfinished records are `interrupted` with what they say they left. Unreadable files are listed,
     never overwritten.
   - Request keys are each connection's own. Project reads and controls also honor the explicit grants described below.

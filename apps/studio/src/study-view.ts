@@ -570,10 +570,16 @@ export function renderStudy(root: HTMLElement, study: Effort, actions: StudyActi
     }
     log.append(claims);
   }
-  if (!tasks.length && !Object.keys(study.experiments ?? {}).length) log.append(node('p', 'm-note study-view-empty', study.status === 'stopped' ? 'None were run.' : providers.length ? 'None yet. Prepare the inputs, choose a researcher, then Start research.' : 'None yet.'));
+  if (!actions.localWorkflows && !tasks.length && !Object.keys(study.experiments ?? {}).length) log.append(node('p', 'm-note study-view-empty', study.status === 'stopped' ? 'None were run.' : providers.length ? 'None yet. Prepare the inputs, choose a researcher, then Start research.' : 'None yet.'));
   if (anyMove) log.append(moves);
   // Where Start would be, rather than a Study that can't run without a word.
-  if (!providers.length && study.status === 'active' && !study.researchPlan?.comparison) log.append(node('p', 'm-note study-view-unavailable', STUDY_UNAVAILABLE));
+  if (!providers.length && study.status === 'active' && !study.researchPlan?.comparison) {
+    const unavailable=node('p','m-note study-view-unavailable',STUDY_UNAVAILABLE);
+    if(actions.localWorkflows){
+      const cloud=node('details','study-setup');
+      cloud.append(node('summary','','Cloud research unavailable'),unavailable);rail.append(cloud);
+    }else log.append(unavailable);
+  }
   if (composer && !tasks.length) log.append(composer);
   else if (composer) { const next = launchSlot(); if (next) log.append(next); log.append(composer); }
   const centreBody = node('div', 'rconv-body'); centreBody.append(log);
@@ -629,7 +635,8 @@ export function renderStudy(root: HTMLElement, study: Effort, actions: StudyActi
   if (study.researchPlan?.comparison) {
     const protocol=node('details','study-protocol'), label=node('summary','','Evaluation criteria');
     protocol.append(label,node('p','byline',study.criteria));inside.append(initiation,protocol,findings);
-  } else inside.append(node('p', 'byline', `Judged by ${study.criteria}`), initiation, findings);
+  } else if(actions.localWorkflows)inside.append(initiation,findings);
+  else inside.append(node('p', 'byline', `Judged by ${study.criteria}`), initiation, findings);
   paper.append(inside); pages.append(paper); desk.append(pages);
   right.append(rightHead, desk);
   grid.append(left, centre, right);
@@ -647,13 +654,18 @@ export function renderStudy(root: HTMLElement, study: Effort, actions: StudyActi
       });
       return rows;
     }:undefined;
+    // The same form follows a reviewed local plan. Moving it preserves the
+    // original request through a lost reply and prevents two independent starts.
+    const local=node('div','study-researcher-host');
+    rail.append(local);
+    mountLocalStudyResearcher(local,study);
     mountStudyInitiation(initiation, study, availableInputs, fetch, actions.openFile, discussion ? () => {
       showOne('conv');
       discussion.scrollIntoView({block: 'nearest'});
       discussion.focus();
-    } : undefined, loadChoices);
+    } : undefined, loadChoices, target=>(target??rail).append(local));
     mountStudyWorkflows(rail, study, availableInputs, actions.openFile, fetch, log, loadChoices);
-    mountLocalStudyResearcher(rail, study);
+
   }
 
   /** "New experiment" after the experiments: the composer is on this page, so it goes there and puts you in its brief. */

@@ -73,6 +73,7 @@ class Operations:
         self._records: dict[str, dict] = {}
         self._keys: dict[tuple[str, str], str] = {}  # (who, request key) -> operation: keys are each connection's own
         self._tasks: dict[str, asyncio.Task] = {}
+        self._finishing: set[str] = set()
         self._saving: dict[str, asyncio.Lock] = {}  # one record's writes in order, one at a time
         self._lock = asyncio.Lock()
         self.unreadable: list[str] = []
@@ -315,18 +316,46 @@ class Operations:
                 task.add_done_callback(lambda done, record=record: self._ended(record, done))
             return wire(record), True
 
+    def _finish(self, record: dict, state: str, outcome: dict) -> asyncio.Task:
+        """Keep the last in-progress view until the final record has been replaced and synced.
+
+        A caller can start a Project snapshot as soon as it observes success. Keep all
+        readers on the same record and prevent a late cancellation from rewriting it.
+        """
+        op = record["id"]
+        ending = dict(record, state=state, outcome=outcome, endedAt=self.clock())
+
+        async def commit():
+            try:
+                await self._save(ending)
+            except (OSError, ValueError):
+                record.update(state="interrupted", endedAt=ending["endedAt"],
+                              outcome={"says": "Hooke could not confirm the final operation record.",
+                                       "next": "Check the Project before requesting this work again."})
+            else:
+                record.update(ending)
+            finally:
+                self._finishing.discard(op)
+                self._tasks.pop(op, None)
+
+        self._finishing.add(op)
+        self._tasks[op] = asyncio.create_task(commit())
+        return self._tasks[op]
+
     def _ended(self, record: dict, task: asyncio.Task) -> None:
         """A task cancelled before its work began never runs `_run`'s ending: end its record here, said truly."""
+        if self._tasks.get(record["id"]) is not task:
+            return  # the ending is already being saved or is on disk
         self._tasks.pop(record["id"], None)
         if task.cancelled() and record["state"] not in TERMINAL:
             asked = bool(record.get("cancelAskedAt"))
-            record["state"], record["endedAt"] = ("cancelled" if asked else "interrupted"), self.clock()
-            record["outcome"] = {**(record.get("outcome") or {}),
-                                 "says": "Stopped before it started." if asked else "Hooke stopped before this started."}
-            asyncio.get_running_loop().create_task(self._save(record))
+            self._finish(record, "cancelled" if asked else "interrupted", {**(record.get("outcome") or {}),
+                         "says": "Stopped before it started." if asked else "Hooke stopped before this started."})
 
     async def _run(self, record: dict, work: Work) -> None:
         async def progress(done: float, of: float | None, says: str) -> None:
+            if record["id"] in self._finishing or record["state"] in TERMINAL:
+                return
             record["progress"] = {"done": done, "of": of, "says": says}
             await self._save(record)
 
@@ -337,30 +366,26 @@ class Operations:
             outcome = await work(record, progress)
         except asyncio.CancelledError:
             if record.get("cancelAskedAt"):
-                record["state"] = "cancelled"
-                record["outcome"] = {**(record.get("outcome") or {}), "says": "Stopped before it finished."}
+                state = "cancelled"
+                outcome = {**(record.get("outcome") or {}), "says": "Stopped before it finished."}
             else:  # nobody asked it to stop: Hooke is stopping (quit, restart, update), so it was interrupted
-                record["state"] = "interrupted"
-                record["outcome"] = {**(record.get("outcome") or {}),
-                                     "says": "Hooke stopped while this ran. Anything it finished is kept in its Project.",
-                                     "next": "check its Project, or run it again with a new request key"}
+                state = "interrupted"
+                outcome = {**(record.get("outcome") or {}),
+                           "says": "Hooke stopped while this ran. Anything it finished is kept in its Project.",
+                           "next": "check its Project, or run it again with a new request key"}
         except Refused as error:  # cut off by part of Hooke stopping is interrupted, never the work's failure
-            record["state"] = "interrupted" if error.code == "stopped-while-running" else "failed"
-            record["outcome"] = {"code": error.code, "says": error.says, "next": error.next}
+            state = "interrupted" if error.code == "stopped-while-running" else "failed"
+            outcome = {"code": error.code, "says": error.says, "next": error.next}
         except Exception as error:  # the work's own failure, said as it is (ADR 0006)
             says = getattr(error, "summary", None) or str(error) or type(error).__name__
-            record["state"] = "failed"
-            record["outcome"] = {"code": "failed", "says": says,
-                                 "next": getattr(error, "next", None) or "check Hooke's Activity, then try again"}
+            state = "failed"
+            outcome = {"code": "failed", "says": says,
+                       "next": getattr(error, "next", None) or "check Hooke's Activity, then try again"}
         else:
-            record["state"], record["outcome"] = "succeeded", outcome
+            state = "succeeded"
             if record.get("cancelAskedAt"):
-                record["outcome"] = {**outcome, "note": "It finished before it could stop."}
-        record["endedAt"] = self.clock()
-        try:
-            await asyncio.shield(self._save(record))  # the ending is written even if a cancel arrives now
-        finally:
-            self._tasks.pop(record["id"], None)
+                outcome = {**outcome, "note": "It finished before it could stop."}
+        await asyncio.shield(self._finish(record, state, outcome))
 
     def request_receipt(self, request_key: str, *, by: str) -> dict | None:
         """Internal recovery lookup; the caller must enforce Project owner authority."""
@@ -410,11 +435,11 @@ class Operations:
         if record.get('execution'):
             raise Refused(409, 'execution-owned', 'Stop this operation through its authoritative workflow.',
                           next='use the workflow Stop control')
-        if record["state"] in TERMINAL:
+        if record["state"] in TERMINAL or op_id in self._finishing:
             return wire(record)
         record["state"], record["cancelAskedAt"] = "cancelRequested", self.clock()
         await self._save(record)
         task = self._tasks.get(op_id)
-        if task is not None:
+        if task is not None and op_id not in self._finishing:
             task.cancel()
         return wire(record)

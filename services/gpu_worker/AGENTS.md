@@ -53,9 +53,14 @@ of 46.8 s, the follow worker reported hung after 42 s, load 142 on 14 cores whil
   come; "first-use" leaves it to the preload or the first step, as before (L1a: the first step came first in three
   stacks of five, a 2.7-18 s load). "first-use" stays the default until a quiet A/B shows "frames" (first-step loads 9 of 15 stacks before, 0 of 11
   after) leaves the click margins no worse.
-- **Clicks ahead of background inference** (`gpu_worker/lane.py`, `MICROMIND_CLICK_LANE`): while a worker answers a
-  click, another worker's Cellpose tiles ("cells") and follower steps ("all") wait, at most 0.3 s each, through a small
-  shared file of one slot per worker; "off" is as before. Measured by `bench/click_lane_bench.py`
+- **Clicks ahead of background inference** (`gpu_worker/lane.py`, `MICROMIND_CLICK_LANE`). On macOS the default
+  `mps` mode checks for other workers' clicks before each MPS Cellpose tile and every four encoder blocks. The
+  analysis worker drains its own GPU queue at those boundaries. All waits for clicks in a tile share 300 ms.
+  The follower yields for at most 80 ms per step. A dead worker's mark expires after two seconds. The orchestrator's
+  live threads and the foreground click worker request interactive scheduling on macOS. Set `MICROMIND_FRAME_QOS`
+  to an empty string to retain inherited scheduling for the live threads. The alternatives are `cells` for waits
+  before each tile, `all` for the same plus the follower (300 ms each), or `off` for independent workers (default on
+  other platforms). Measure with `bench/click_lane_bench.py`
   (`docs/bench/click-lane.md`), with the tighter caps (`MICROMIND_HEAVY_THREADS`, `MICROMIND_FOLLOW_THREADS`) beside it.
 - **A click worker that dies is started again** (`orchestrator/gpu_client.py` `_respawn`; L7e 2026-10-20, `kill -9` left
   every click on "Loading the outline model"): its calls fail saying it stopped and how, calls while it restarts fail
@@ -83,3 +88,11 @@ of 46.8 s, the follow worker reported hung after 42 s, load 142 on 14 cores whil
   No fixed sleep establishes overlap. The isolated 108 ms receipt of 2026-10-23 at source `a79bcd6a` preceded
   Cellpose finishing its first load and proves preparation responsiveness only; the earlier 438 ms overlap
   failure remains retained. No production scheduling or 300 ms threshold changed.
+
+## Cold click models
+
+SAM 2.1 Tiny uses its own on-demand worker. All clicks, bulk requests, preloads and
+load reports must resolve the selected implementation through the same worker mapping.
+While Tiny starts, already resident EdgeTAM keeps answering clicks. The model-load
+simulation begins observing before selection and counts every surrounding click.
+Keep the 300 ms p95 threshold and the event-loop and frame checks independent.

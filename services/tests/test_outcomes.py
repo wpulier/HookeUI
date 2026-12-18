@@ -357,9 +357,11 @@ def test_all_days_is_capped_and_says_what_it_left_out_and_how_far_the_log_reache
     """K3 review SF4: over 60 days the answer is at most LINES_MAX lines, newest first, with what was left out said;
     the log read reaches back only so far, and says so."""
     log = tmp_path / "i.jsonl"
+    from datetime import datetime, timedelta
     rows, n = [], 0
-    for d in reversed(range(60)):  # oldest first, as the log is written
-        at = time.time() - d * 86400
+    now = datetime.now()
+    for d in reversed(range(60)):  # calendar days, including the 25-hour day at the end of DST
+        at = (now - timedelta(days=d)).timestamp()
         for impl, op in (("cellpose-sam", "cells"), ("micro-sam-lm", "cells"), ("edgetam", "outline"), ("sam2.1-tiny", "outline")):
             for policy in ("route", "raw"):
                 rows.append(execution(n, impl, operation=op, policy=policy, at=at))

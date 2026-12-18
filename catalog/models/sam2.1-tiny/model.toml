@@ -18,7 +18,7 @@ needs_to_get = ["download"]
 needs_to_run = []
 credit = { authors = "Meta AI", link = "https://huggingface.co/facebook/sam2.1-hiera-tiny" }
 workers = ["interactive"]
-host = "shared"
+host = "own"
 documented_mb = 450
 peak_mb = 450
 load_limit_s = 300

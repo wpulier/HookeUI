@@ -296,8 +296,7 @@ class Records:
                     "said": "Not sure a researcher started: Hooke has no record of it."}
         out = {"researcher": s.rid, "number": s.n}
         if s.status in LIVE:
-            words = (f"{s.name} is queued: it starts after the ones already working." if s.status == "queued"
-                     else f"{s.name} is working on it; its finding comes when it is done.")
+            words = f"{s.name} is queued." if s.status == "queued" else f"{s.name} is working."
             return {**out, "result": "running", "said": words}
         if s.status in FINISHED:
             return {**out, "result": "verified", "said": f"{s.name} has finished."}
@@ -651,8 +650,14 @@ class Records:
         if intent.tool == "start_researcher":
             from research_worker.budget import EFFORTS
 
-            effort = str(args.get("effort") or "quick")
-            deliverable = str(args.get("deliverable") or "")
+            from ..research.policy import default_effort
+
+            if args.get("confirms"):
+                # Admission uses the saved proposal even if the follow-up only says yes.
+                proposals = getattr(self._research(), "proposals", {})
+                args = proposals.get(str(args["confirms"]), args)
+            deliverable = str(args.get("deliverable") or "research")
+            effort = str(args.get("effort") or default_effort(deliverable))
             if effort in LONG_EFFORTS and effort in EFFORTS:
                 e = EFFORTS[effort]
                 return (f"A {effort} researcher works up to about {e.seconds / 60:.0f} minutes and can spend up to "

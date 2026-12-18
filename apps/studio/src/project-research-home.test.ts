@@ -115,6 +115,18 @@ test('Next in the plan joins planned steps, reports to review, ready assignments
   expect(actions.finishStep).toHaveBeenCalledWith('n0123456789abcdef');
 });
 
+test('the three front actions route separately without drafting or sending on entry',()=>{
+ const askNow=vi.fn(),background=vi.fn();
+ const {home,root,actions}=setup({askNow,background});
+ home.update('p1',[]);
+ expect(root.querySelector('.pf-ask')).toBeNull();
+ const offers=root.querySelectorAll('.pf-interaction');
+ expect(offers).toHaveLength(3);expect(actions.startResearch).not.toHaveBeenCalled();
+ for(const action of offers)fire(action,'click');
+ expect(askNow).toHaveBeenCalledOnce();expect(background).toHaveBeenCalledOnce();
+ expect(actions.startResearch).toHaveBeenCalledOnce();expect(actions.draft).not.toHaveBeenCalled();
+});
+
 test('your own next step drafts words for the Assistant and starts nothing itself', () => {
   const {home,root,actions,column} = setup();
   home.update('p1',[study()]);
@@ -122,7 +134,7 @@ test('your own next step drafts words for the Assistant and starts nothing itsel
   const field = own.querySelector('textarea')!; field.value = 'Why did C1 lose on direction?';
   fire(own.querySelector('form')!, 'submit');
   expect(actions.draft).toHaveBeenCalledWith('Why did C1 lose on direction?');
-  expect(root.textContent).toContain('Start a Study');
+  expect(root.textContent).toContain('Plan a Study');
   fire(root.querySelectorAll('button').find(b => b.dataset.researchFocus === 'start-research')!, 'click');
   expect(actions.startResearch).toHaveBeenCalledOnce();
 });

@@ -175,6 +175,10 @@ VOICE = {
         Option("gpt-realtime-2.1", "One brain (hears · sees · acts)",
                "GPT Realtime 2.1, the live partner: sees each turn, acts in Hooke with a receipt, points as it talks",
                model="gpt-realtime-2-1"),
+        Option("gpt-realtime-2.1-mini", "GPT Realtime 2.1 Mini", "Lighter voice with vision and direct actions", model="gpt-realtime-2-1-mini"),
+        Option("gpt-live-1.1", "GPT-Live 1.1", "Hands-free conversation with actions delegated to the Assistant", model="gpt-live-1-1"),
+        Option("gemini-live-1", "Gemini Live 1", "Live vision and actions with hands-free or hold to talk", model="gemini-live-1"),
+        Option("gemini-live-duplex-1", "Gemini Live Duplex 1", "Continuous hands-free audio and vision, beta", model="gemini-live-duplex-1"),
         Option("gpt-live-1", "GPT-Live (OpenAI)", "voice ~0.1 s, outline ~2-4 s; the brain does the looking", model="gpt-live-1"),
     ]
 }
@@ -183,12 +187,13 @@ VOICE = {
 # talks, looks and points, and hands everything done in Hooke to Hooke's brain (the one typed chat uses) in the user's
 # own words; the brain does it with its own tools, recovers, checks the screen and answers (Will, 29 Oct: the old voice
 # "just worked" this way). "direct": the voice calls Hooke's tools itself, through Hands; on Will's own requests on real
-# footage (journey will-leaf, 9719b4f) it scored 0.86 of 3, so it is a choice someone picks by hand, never the default.
+# footage (journey will-leaf, 9719b4f) it scored 0.86 of 3. Keep delegated acting available for broader tasks.
+# Fresh profiles use direct calls for live actions and research (docs/architecture/live-research-audit.md).
 PARTNER_ACTS = {
     o.id: o
     for o in [
         Option("brain", "Hooke's brain does it", "the voice talks and points; Hooke's brain does what is asked and answers"),
-        Option("direct", "The voice does it itself", "the voice calls Hooke's tools itself (will-leaf: 0.86 of 3)"),
+        Option("direct", "The voice does it itself", "the voice uses tools directly and hands complex work to Think"),
     ]
 }
 
@@ -335,6 +340,26 @@ RESEARCH_ENGINE = {
         Option("gemini-3.8-flash", "Gemini 3.8 Flash + Google Search", "S5: 3-6 s, ~$0.002, but often answers from memory without searching", model="gemini-3.8-flash"),
     ]
 }
+
+
+def configured_assistant_defaults(settings, *, rejected=False, pinned=()) -> dict:
+    """Choose initial action models, respecting saved choices and runtime overrides."""
+    if os.environ.get("ANTHROPIC_API_KEY") and not rejected:
+        return {}
+    proposed = {}
+    if os.environ.get("GEMINI_API_KEY"):
+        proposed.update(vision="gemini-3.8-flash", fast="gemini-3.8-flash")
+    elif os.environ.get("OPENAI_API_KEY"):
+        proposed.update(vision="gpt-5.6-luna-priority", fast="gpt-5.6-luna-priority")
+    if os.environ.get("OPENAI_API_KEY"):
+        proposed.update(think="gpt-6.1-sol")
+        if rejected:
+            proposed.update(research="gpt-6.1-sol")
+    defaults = Settings()
+    choices = {k: v for k, v in proposed.items() if k not in pinned and getattr(settings, k) == getattr(defaults, k)}
+    if choices:
+        settings.update(choices)
+    return {k: v for k, v in choices.items() if getattr(settings, k) == v}
 
 
 def research_engine_with_key(name: str) -> str:
@@ -1152,11 +1177,11 @@ class Settings:
     outline_check: str = "fix"  # checking the app's outlines after they are drawn (OUTLINE_CHECK; measured)
     track: str = "objects"  # what keeps an outline on its thing (TRACK)
     voicelink: str = "webrtc"  # native browser media; explicit relay preferences remain supported (VOICELINK)
-    talk: str = "hold"  # how the one-brain voice knows a turn (TALK)
+    talk: str = "open"  # how the one-brain voice knows a turn (TALK)
     talk_key: str = "control-option"  # the key held to talk with it (TALK_KEY)
     heard_cue: str = "tone"  # the sign it heard you (HEARD_CUE)
-    partner_acts: str = "brain"  # how the live partner gets things done in Hooke (PARTNER_ACTS)
-    partner_speaks: str = "acknowledges"  # when the live partner speaks in a turn (PARTNER_SPEAKS)
+    partner_acts: str = "direct"  # how the live partner gets things done in Hooke (PARTNER_ACTS)
+    partner_speaks: str = "as-it-decides"  # when the live partner speaks in a turn (PARTNER_SPEAKS)
     handoff_acts: str = "hands"  # how work the voice hands over acts in Hooke (HANDOFF_ACTS)
     look_after: str = "unverified"  # the picture after work handed over changed the screen (LOOK_AFTER)
     think: str = "claude-opus-5-5"  # the frontier mind behind the one-brain voice (THINK)

@@ -101,6 +101,9 @@ def test_failed_model_load_retains_each_existing_phase_sample_without_extra_poll
         assert phase['healthAfter']['skipped'] > phase['healthBefore']['skipped']
         assert phase['healthAfter']['lastError'] == 'scripted reconnect'
         assert len(phase['clickMs']) == 12
+        if phase['phase'] == 'sam2.1-tiny loading':
+            assert len(phase['selectionHealth']) == 5
+            observed_health.extend(phase['selectionHealth'])
         observed_health.extend([phase['healthBefore'], *phase['healthSamples'], phase['healthAfter']])
     assert observed_health == stack.health[:-1]  # Final preload check is the only other health request.
     assert len(stack.bridge) == 10  # Same before/after requests, no observation-only polling.

@@ -14475,6 +14475,118 @@
     },
     {
      "available": true,
+     "id": "gpt-realtime-2.1-mini",
+     "label": "GPT Realtime 2.1 Mini",
+     "licence": "OpenAI API: OpenAI services agreement",
+     "models": [
+      "OpenAI API"
+     ],
+     "note": "Lighter voice with vision and direct actions",
+     "readiness": {
+      "group": "Ready",
+      "next": null,
+      "status": "ready",
+      "steps": [],
+      "word": "Ready"
+     },
+     "runs": "cloud",
+     "said": "GPT Realtime 2.1 Mini (cloud)",
+     "sources": [
+      {
+       "licence": "OpenAI services agreement",
+       "title": "OpenAI API (GPT-Live voice, GPT vision, research, GPT Image)",
+       "url": "https://openai.com/policies/services-agreement"
+      }
+     ],
+     "tier": "terms",
+     "why": ""
+    },
+    {
+     "available": true,
+     "id": "gpt-live-1.1",
+     "label": "GPT-Live 1.1",
+     "licence": "OpenAI API: OpenAI services agreement",
+     "models": [
+      "OpenAI API"
+     ],
+     "note": "Hands-free conversation with actions delegated to the Assistant",
+     "readiness": {
+      "group": "Ready",
+      "next": null,
+      "status": "ready",
+      "steps": [],
+      "word": "Ready"
+     },
+     "runs": "cloud",
+     "said": "GPT-Live 1.1 (cloud)",
+     "sources": [
+      {
+       "licence": "OpenAI services agreement",
+       "title": "OpenAI API (GPT-Live voice, GPT vision, research, GPT Image)",
+       "url": "https://openai.com/policies/services-agreement"
+      }
+     ],
+     "tier": "terms",
+     "why": ""
+    },
+    {
+     "available": true,
+     "id": "gemini-live-1",
+     "label": "Gemini Live 1",
+     "licence": "Google Gemini API: Gemini API terms of service",
+     "models": [
+      "Google Gemini API"
+     ],
+     "note": "Live vision and actions with hands-free or hold to talk",
+     "readiness": {
+      "group": "Ready",
+      "next": null,
+      "status": "ready",
+      "steps": [],
+      "word": "Ready"
+     },
+     "runs": "cloud",
+     "said": "Gemini Live 1 (cloud)",
+     "sources": [
+      {
+       "licence": "Gemini API terms of service",
+       "title": "Google Gemini API (vision, Sight, fast pass, research, pictures)",
+       "url": "https://ai.google.dev/gemini-api/terms"
+      }
+     ],
+     "tier": "terms",
+     "why": ""
+    },
+    {
+     "available": true,
+     "id": "gemini-live-duplex-1",
+     "label": "Gemini Live Duplex 1",
+     "licence": "Google Gemini API: Gemini API terms of service",
+     "models": [
+      "Google Gemini API"
+     ],
+     "note": "Continuous hands-free audio and vision, beta",
+     "readiness": {
+      "group": "Ready",
+      "next": null,
+      "status": "ready",
+      "steps": [],
+      "word": "Ready"
+     },
+     "runs": "cloud",
+     "said": "Gemini Live Duplex 1 (cloud)",
+     "sources": [
+      {
+       "licence": "Gemini API terms of service",
+       "title": "Google Gemini API (vision, Sight, fast pass, research, pictures)",
+       "url": "https://ai.google.dev/gemini-api/terms"
+      }
+     ],
+     "tier": "terms",
+     "why": ""
+    },
+    {
+     "available": true,
      "id": "gpt-live-1",
      "label": "GPT-Live (OpenAI)",
      "licence": "OpenAI API: OpenAI services agreement",
@@ -16078,8 +16190,8 @@
   },
   {
    "agentCanChange": [],
-   "current": "hold",
-   "default": "hold",
+   "current": "open",
+   "default": "open",
    "defaultReason": null,
    "fallbackFor": [],
    "hint": "hold a key or the Talk button, or an open mic (headphones)",
@@ -16192,11 +16304,11 @@
   },
   {
    "agentCanChange": [],
-   "current": "brain",
-   "default": "brain",
+   "current": "direct",
+   "default": "direct",
    "defaultReason": null,
    "fallbackFor": [],
-   "hint": "Hooke's brain does it (the default), or the voice calls Hooke's tools itself",
+   "hint": "The voice uses tools directly by default. Choose Hooke's brain to delegate requests.",
    "id": "partner_acts",
    "kind": "policy",
    "options": [
@@ -16226,7 +16338,7 @@
      "label": "The voice does it itself",
      "licence": "",
      "models": [],
-     "note": "the voice calls Hooke's tools itself (will-leaf: 0.86 of 3)",
+     "note": "the voice uses tools directly and hands complex work to Think",
      "readiness": {
       "group": "Ready",
       "next": null,
@@ -16249,11 +16361,11 @@
   },
   {
    "agentCanChange": [],
-   "current": "acknowledges",
-   "default": "acknowledges",
+   "current": "as-it-decides",
+   "default": "as-it-decides",
    "defaultReason": null,
    "fallbackFor": [],
-   "hint": "decides, then says it is on it (the default: a few words at once for work handed over, then its outcome), decides before it speaks, or speaks as it decides",
+   "hint": "The voice speaks as it decides by default. It can also wait for a decision or acknowledge a handoff.",
    "id": "partner_speaks",
    "kind": "policy",
    "options": [
@@ -18493,8 +18605,8 @@
    "outline": "edgetam",
    "outline_check": "fix",
    "outline_repair": "same",
-   "partner_acts": "brain",
-   "partner_speaks": "acknowledges",
+   "partner_acts": "direct",
+   "partner_speaks": "as-it-decides",
    "pointing": "box",
    "presentation": "off",
    "quality": "tell",
@@ -18509,7 +18621,7 @@
    "sight": "gemini-3.8-flash",
    "speculate": "needs-look",
    "style": "classic",
-   "talk": "hold",
+   "talk": "open",
    "talk_key": "control-option",
    "taught": "on",
    "think": "claude-opus-5-5",

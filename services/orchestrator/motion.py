@@ -534,7 +534,12 @@ def matched_translation(a: Features | None, b: Features | None, min_inliers: int
     candidates = rng.choice(len(d), size=min(200, len(d)), replace=False)
     # Every candidate's inliers at once (the frame path's costliest Python: 200 norms a frame took 2 ms of its
     # 10, live 2026-10-11): the same distances, and the first candidate with the most inliers, as one by one.
-    inliers = np.linalg.norm(d[None, :, :] - d[candidates][:, None, :], axis=2) < 2.0
+    # Work in two contiguous planes instead of reducing a temporary N x M x 2
+    # tensor. The squared distance has the same strict two-pixel cutoff.
+    dx, dy = np.ascontiguousarray(d.T)
+    distance2 = np.square(dx[None, :] - dx[candidates, None])
+    distance2 += np.square(dy[None, :] - dy[candidates, None])
+    inliers = distance2 < 4.0
     best_mask = inliers[int(np.argmax(inliers.sum(axis=1)))]
     best = d[best_mask].mean(axis=0)
     if int(best_mask.sum()) < min_inliers:

@@ -76,6 +76,7 @@ def test_user_and_channel_entries_never_become_matrix_capabilities(monkeypatch):
         fake = dict(real, **{'transfer-factors': replace(real['transfer-factors'], **change)})
         monkeypatch.setattr(manifests, 'manifests', lambda fake=fake: fake)
         assert 'transfer-factors' not in catalog.ids()
+        assert not catalog.contains('transfer-factors')
         with pytest.raises(ValueError):
             catalog.descriptor('transfer-factors')
 
@@ -258,3 +259,19 @@ def test_an_agent_freezes_a_rule_through_the_door(tmp_path):
         assert again.json()['study']['frozenRules'] == [row]
         renamed = client.post(f'/api/agent/v1/studies/{sid}/rules', headers=headers, json={**body, 'name': 'changed'})
         assert renamed.status_code == 409
+
+
+def test_live_catalog_checks_only_the_requested_folder(monkeypatch):
+    from orchestrator import kinds
+
+    before = manifests.manifests()
+    inspected = []
+    real = catalog._folder_manifest
+
+    def check(key):
+        inspected.append(key)
+        return real(key)
+
+    monkeypatch.setattr(catalog, "_folder_manifest", check)
+    assert kinds.file_workflow(before["transfer-factors"])
+    assert inspected == ["transfer-factors"]

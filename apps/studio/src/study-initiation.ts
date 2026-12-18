@@ -10,9 +10,9 @@ type State={experiments?:unknown[];basis:Ref;plan:Plan|null;assignments:Assignme
 const n=<K extends keyof HTMLElementTagNameMap>(tag:K,text='',cls='')=>{const e=document.createElement(tag);e.textContent=text;e.className=cls;return e;};
 async function result(r:Response){const body=await r.json();if(!r.ok||body.ok===false)throw new Error([body.says||body.error||'Research setup could not be saved.',typeof body.next==='string'?body.next:''].filter(Boolean).join(' '));return body;}
 
-export function mountStudyInitiation(host:HTMLElement,study:Effort,inputs:StudyInput[],fetcher:typeof fetch=fetch,openFile?:(ref:Ref,name:string)=>Promise<unknown>,discuss?:()=>void,loadChoices? :()=>Promise<StudyInput[]>):void{
+export function mountStudyInitiation(host:HTMLElement,study:Effort,inputs:StudyInput[],fetcher:typeof fetch=fetch,openFile?:(ref:Ref,name:string)=>Promise<unknown>,discuss?:()=>void,loadChoices? :()=>Promise<StudyInput[]>,localLaunch?:(container?:HTMLElement)=>void):void{
   const box=n('section','','study-initiation');box.setAttribute('aria-label','Research plan and collaborators');
-  const heading=n('header');heading.append(n('span','RESEARCH PLAN','study-initiation-eyebrow'),n('h3','From question to experiment'));
+  const heading=n('header'),title=n('h3');heading.append(n('span','RESEARCH PLAN','study-initiation-eyebrow'),title);
   const status=n('p','Loading your saved plan…','study-note');status.setAttribute('role','status');
   const content=n('div'),outcome=n('div'),setup=n('details'),setupTitle=n('summary','Plan and run history');box.append(outcome,heading,status,content);host.prepend(box);
   const current=()=>host.contains(box),base=`/api/research-efforts/${encodeURIComponent(study.id)}/coordination`;
@@ -23,7 +23,7 @@ export function mountStudyInitiation(host:HTMLElement,study:Effort,inputs:StudyI
   const call=async(action:string,fields:object)=>result(await fetcher(`${base}/${action}`,{method:'POST',headers:{'Content-Type':'application/json','X-MicroscopeMind':'research-effort'},body:JSON.stringify({session:study.session,...fields})}));
   const button=(label:string,run:()=>Promise<void>,primary=false,busy='Saving…',blocksLeaving=true)=>{const b=n('button',label,primary?'study-primary':'study-quiet');b.type='button';b.onclick=()=>{if(pending||!current())return;pending=true;if(blocksLeaving)box.dataset.pending='true';b.disabled=true;const previous=status.textContent;status.textContent=busy;void run().then(()=>{if(current()&&status.textContent===busy)status.textContent=previous;}).catch(e=>{if(current())status.textContent=String(e.message||e);}).finally(()=>{pending=false;delete box.dataset.pending;if(current())b.disabled=false;});};return b;};
   function draw(){
-    if(!current()||!state)return;content.replaceChildren();outcome.replaceChildren();delete box.dataset.draft;
+    if(!current()||!state)return;localLaunch?.();content.replaceChildren();outcome.replaceChildren();delete box.dataset.draft;
     try{if(localStorage.getItem(draftKey))amending=true;}catch{/* In-memory editing remains available. */}
     const reported=state.assignments.filter(a=>a.report?.comparison).sort((a,b)=>(b.completedAt||0)-(a.completedAt||0));
     if (reported.length && !amending) {
@@ -37,6 +37,7 @@ export function mountStudyInitiation(host:HTMLElement,study:Effort,inputs:StudyI
     } else {
       heading.hidden=false;setup.remove();box.append(content);delete box.dataset.result;
     }
+    title.textContent=amending?'Revise your approach':state.plan?.status==='reviewed'?'Reviewed plan':state.plan?'Review your approach':'Choose an approach';
     status.textContent=state.plan?.status==='reviewed'?'Plan reviewed. Next, hand the work to your agent or run the tools yourself.':'Save your approach, then review it before handing work to an agent.';
     if(box.dataset.result)status.textContent='';
     if(!choicesReady){
@@ -49,7 +50,7 @@ export function mountStudyInitiation(host:HTMLElement,study:Effort,inputs:StudyI
       output.value=state.plan?.desiredOutput||'';evaluation.value=state.plan?.evaluation||study.criteria;method.value=state.plan?.methodNotes||'';
       output.placeholder='For example: predictions, a comparison table and a short report';method.placeholder='Describe the first experiment and what would justify a follow-up';
       for(const [value,label]of [['connected-agent','Connected agent'],['manual','I’ll run the tools'],['local-researcher','Hooke researcher']]){const o=n('option',label);o.value=value;mode.append(o);}mode.value=state.plan?.actorMode||'connected-agent';
-      const field=(label:string,e:HTMLElement)=>{const l=n('label');l.append(n('span',label),e);form.append(l);};
+      const field=(label:string,e:HTMLElement,parent:HTMLElement=form)=>{const l=n('label');l.append(n('span',label),e);parent.append(l);};
       field('What should this produce?',output);field('How will we judge it?',evaluation);field('Proposed approach',method);field('Who will do the work?',mode);
       const selectedMaterials=state.plan?.materials??study.inputs;
       const materials=n('div','','study-initiation-materials');materials.append(n('h4',`${selectedMaterials.length} selected inputs`));
@@ -57,11 +58,14 @@ export function mountStudyInitiation(host:HTMLElement,study:Effort,inputs:StudyI
       if(!selectedMaterials.length)materials.append(n('p','No material selected. Add the required evidence before planning a data experiment.'));
       for(const item of state.materials||[])if(!item.available)materials.append(n('p',item.reason||'Selected material is unavailable.','study-problem'));
       form.append(materials);
+      const advanced=n('details','','study-advanced');
+      advanced.append(n('summary','Experiment limits and instructions'));
+      form.append(advanced);
       const bounds=state.plan?.limits||{experiments:2,modelMinutes:30,tokens:60000};
       const limits={experiments:n('input'),modelMinutes:n('input'),tokens:n('input')};
-      for(const [key,label,max]of [['experiments','Maximum experiments',32],['modelMinutes','Model minutes',120],['tokens','Model input + output tokens',1000000]]as const){const input=limits[key];input.type='number';input.required=true;input.min='1';input.max=String(max);input.value=String(bounds[key]);field(label,input);}
-      form.append(n('p','Hooke enforces the experiment allowance. Your connected harness must enforce and report its model token/time limits before execution.','study-note'));
-      const packages=n('select');const none=n('option','No instruction package');none.value='';packages.append(none);field('Research instructions',packages);
+      for(const [key,label,max]of [['experiments','Maximum experiments',32],['modelMinutes','Model minutes',120],['tokens','Model input + output tokens',1000000]]as const){const input=limits[key];input.type='number';input.required=true;input.min='1';input.max=String(max);input.value=String(bounds[key]);field(label,input,advanced);}
+      advanced.append(n('p','Hooke enforces the experiment allowance. Your connected harness must enforce and report its model token/time limits before execution.','study-note'));
+      const packages=n('select');const none=n('option','No instruction package');none.value='';packages.append(none);field('Research instructions',packages,advanced);
       let packageRows:{id:string;version:number;digest:string;content:{title:string}}[]=[],packageId=state?.plan?.instructionPackage?.id||'';
       const pinnedPackage=state.plan?.instructionPackage;
       if(pinnedPackage){const kept=n('option',`Retained instructions · v${pinnedPackage.version}`);kept.value=pinnedPackage.id;packages.append(kept);packages.value=pinnedPackage.id;}
@@ -116,6 +120,7 @@ export function mountStudyInitiation(host:HTMLElement,study:Effort,inputs:StudyI
         }
       }catch{/* An unavailable browser store cannot change the retained plan. */}
       editor.render();
+      advanced.addEventListener('invalid',()=>{advanced.open=true;},true);
       const save=button('Save research plan',async()=>{
         if(conflicts.size){status.textContent='Resolve each conflicting field before saving.';return;}
         if(!form.checkValidity()||!output.value.trim()||!evaluation.value.trim()||!method.value.trim()){status.textContent='Describe the output, evaluation and proposed approach.';return;}
@@ -142,7 +147,10 @@ export function mountStudyInitiation(host:HTMLElement,study:Effort,inputs:StudyI
       if(state.plan?.status==='draft'&&!amending){review=button('Review this saved plan',async()=>{if(box.dataset.draft){status.textContent='Save your edited plan before reviewing it.';return;}const response=await call('review',{basis:state!.basis});if(current()){clearDraft();state=response.coordination;draw();}},true);review.disabled=!!box.dataset.draft;content.append(review);}
     }else{
       if(state.plan.actorMode==='manual'&&!state.plan.comparison)content.append(n('p','Open Tools or Workflows, choose the exact Study inputs, and run your first experiment. Keep its outputs with this Study.','study-note'));
-      if(state.plan.actorMode==='local-researcher')content.append(n('p','Use the Hooke researcher controls in this Study. Its model must be configured before Start research can run it; saving this plan has not started it.','study-note'));
+      if(state.plan.actorMode==='local-researcher'&&!state.plan.comparison){
+        status.textContent='Reviewing a plan spends nothing. Starting a researcher reserves part of your budget.';
+        localLaunch?.(content);
+      }
       const summary=n('div','','study-initiation-summary');summary.append(n('h4',state.plan.desiredOutput),n('p',state.plan.methodNotes));
       const evaluation=n('details');evaluation.append(n('summary','Evaluation and limits'),n('p',state.plan.evaluation));
       const bounds=n('div','','study-plan-limits');

@@ -325,9 +325,9 @@ only once that Tab is in view. Camera, Record (with its Data light) and Assistan
 row is Projects only, the Tab row Tabs only); the camera menu opens under its control, and the Assistant control is
 pressed while the Assistant is open and closes it. An opened tool says what is on the Stage in
 the header's words, a fact, never what the tool reads. A Library field says Saving…, Saved, or Not
-saved with the reason and Try again. The Assistant's starters are its three jobs (look at the
-specimen, run a model, start a researcher), shown until the conversation itself begins (Activity's
-own lines do not end them); its specimen is one chip that shows it (or opens Inputs to add one); in
+saved with the reason and Try again. The Assistant offers specimen actions only with a specimen or saved input.
+Background research and Plan a Study open drafts, also available from the composer's + after the
+conversation begins. The live composer keeps its own words. Its specimen is one chip that shows it (or opens Inputs to add one); in
 the example Project, where it is off, one card says so instead of starters; the walkthrough card
 stays on the Stage. A conversation is renamed in place, never through a blocking prompt. Activity's Problems only hides, never removes, entries and gives way when an
 answer's ⓘ asks for its request. Its empty message says only that no failures are recorded, never
@@ -1390,14 +1390,21 @@ New study keeps its Save/Cancel footer outside the scrolling form body.
 The Tab row holds only Tabs (Will, 2026-10-23). Every Tab has one shape: a researcher's or Study's Tab is
 the same height, corner and selected fill as a work Tab, its state its lit cell and its tooltip, its × inside.
 The row's controls are "+", a menu: New Tab (⌘T, through the Tab command, so an open researcher Tab is
-left first), New note (disabled when no work Tab is active), New researcher, New study…; and ⌄, All Tabs (step 2 below). New researcher opens a researcher Tab with an
-empty one-column workspace; the Stage bar above it says New researcher, with the way back. Its Start sends "Start a researcher to …" to the Assistant as the person's own request
-(the server starts researchers only on the user's words), so it also shows in the conversation. The Tab
-follows that request's real outcome through `hooke-ask-sent`/`hooke-ask-settled` (main.ts): a refused or
-failed request is said at once with the words kept, and so is an accepted request whose answer's start_researcher
-was refused (`refused` on `hooke-ask-settled`: a missing key, the cap; its own words); an accepted one waits for the
-new researcher, which takes the Tab over, and says plainly if none has started after 90 seconds. It never claims a researcher
-started. The shared investigation launcher shows the three most recently used Projects, with up to five more under the disclosure.
+left first), New note (disabled when no work Tab is active), Background research, Plan a Study, and ⌄ for All Tabs.
+Project overview puts Ask or talk, Background research and Plan a Study first. An optional page
+without content sits behind Add a Project page. Opening another research page dismisses the floating
+Assistant. Opening it again is always explicit.
+
+Background research opens one question in a Tab. `researcher-request.ts` owns this window's drafts by
+Project, including a question brought from the empty Stage. Request research uses the Assistant's
+normal Ask admission and returns its client id directly. A blocked model is explained before sending.
+`researcher-draft.ts` joins the matching reply's successful start step to the Project's actual row by
+researcher id, or by the server request id when no output id exists. Either can arrive first. An
+unrelated row cannot replace the draft. Only a person still looking at that draft follows its new Tab.
+Refusal keeps the words. A clarification, disconnect or 90-second timeout offers a way to check the
+conversation or Researchers, without automatic resubmission. A late receipt and matching
+row can still resolve the original brief in this window until it is edited or replaced.
+The shared investigation launcher shows the three most recently used Projects, with up to five more under the disclosure.
 
 The whole-app usability audit (2026-10-23/24, ledger `docs/design/2026-10-23-part1-uiux-pass/audit.md`) settled these:
 - **Tabs.** `WorkspaceResearchTabs` owns every Tab that is a view rather than a saved Tab (`study:<id>`, the
@@ -1640,7 +1647,7 @@ The workspace feel (plan of 2026-10-24, target `design/workspace-feel/`) is buil
   count of entries that need you; Tools the lit cell while a run works and a dot while a run page is parked. Rail and
   content always agree (`renderRailCurrent`): the place the drawer or the Data window shows, Tools under a tool page,
   none under an inspector. The drawer and the Data window are one column beside the rail with one 52 px header each
-  (`.mm-dhead`: a 15 px title, at most one action, ×): "+ New" in Researchers (New researcher, New study…), Add model or
+  (`.mm-dhead`: a 15 px title, at most one action, ×): "+ New" in Researchers (Background research, Plan a Study), Add model or
   tool in Tools; Data's header holds its two doors Contents | Activity as quiet tabs and a ⋯ with the imports. The
   column is 340 px at 1200 px and wider and 320 px below (`leftColumnWidth`) until the person drags its edge (320 to
   720 px; a dragged width wins, saved as `panelSizing` 6). It sits beside the Stage while the Stage keeps 320 px beside
@@ -1668,7 +1675,7 @@ The workspace feel (plan of 2026-10-24, target `design/workspace-feel/`) is buil
   ("Made a report, a table and outlines ›", "… and 3 sources"; `madeWords`, one thing per Data row, a presentation only
   once it is made, from Data's index: nothing when it has made nothing yet, nor for one working in another Project),
   which opens Data filtered to it (ticket 66, D4); from eight researchers a search and ticks for Stop selected. With
-  nothing to list: "No researchers yet. Ask the Assistant, or start one." and "+ New researcher". An
+  nothing to list: "No researchers yet. Review a question to get started." and "+ Background research". An
   answer's Not now, an empty place's one action and a card's Show page are the mock's secondary button (a hairline, the
   raised fill, a top highlight), so beside a primary the pair reads as one primary and one secondary. Data's
   rows, the Inputs drawer and Activity's lines use the same anatomy. The rings are gone (`setRing` is
@@ -2197,7 +2204,11 @@ already loaded material. Retry repeats reads only, never scientific operations.
 
 Material overviews promote exact retained inspection facts and bounded previews above file details. Material questions pin their attachment beside the Study revision; experiment setup uses the same catalog form as Tools and admits through Study/WorkflowService only after Run. A historical selection never silently becomes the latest input. Open analysis windows is the private-window manager, not research activity. The Project-title folder control opens the existing folder inspector.
 
-Research initiation adds Start research to Main, then a saved Study plan. Creating the Study and reviewing its plan start no scientific work. The plan form keeps an unfinished browser draft by Project/Study and refuses review/refresh over unsaved edits. Reviewed plans show authorized contributors, distinct waiting/claimed assignment states and a copyable handoff; connection alone never implies a listening agent. Assignment reports remain visible without becoming accepted findings.
+Plan a Study can reuse a research question. An existing Study draft gets an explicit choice before
+replacing its question. Save Study accepts cents and derives an omitted short name from the question.
+A reviewed local plan shows the same launch form as the Study side panel. It lists the provider and
+available allowance, disables unaffordable choices and marks edits and in-flight launches for navigation
+and refresh guards. After an ambiguous response only the original request can be retried in that form. Creating the Study and reviewing its plan start no scientific work. The plan form keeps an unfinished browser draft by Project/Study and refuses review/refresh over unsaved edits. Reviewed plans show authorized contributors, distinct waiting/claimed assignment states and a copyable handoff; connection alone never implies a listening agent. Assignment reports remain visible without becoming accepted findings.
 
 Research plans and assignment outcomes occupy the Study main view; discussion stays alongside. Capability proposals show exact retained packages and declared scope, with existing Models review as the owner entrance. They grant no installation authority.
 
@@ -2238,3 +2249,22 @@ failure and retry. This is read-only refresh, never scientific execution.
 Compare two methods in the Study plan selects two saved workflow revisions and their shared inputs. The reviewed plan can prepare a connected-agent handoff; manual baseline admission uses ordinary Study workflows. Keep the unchanged inputs and experiment limit visible during review.
 
 Project overview covers all Studies and results in the selected Project. Specimen stage is the permanent work tab for camera, picture or video; its saved identity remains `main`. Opening a Study shows its saved question while current inputs and readiness load.
+
+## Live controls and recovering work
+
+The chevron beside Talk opens one model and microphone picker. Resolve Auto once
+per connection. Keep an explicit model selection and never move a running
+conversation between providers. Hands-free is the initial mode. Hold to talk
+requires a provider with manual turn boundaries. Browser playback uses the
+echo-cancelled input to quiet overlapping replies, without interpreting words
+or granting permission for any action.
+
+Keep unsent briefs and outstanding request identities scoped to their Project
+and Study in research-recovery.ts. An unavailable browser store leaves only the
+current window's copy. A receipt tied to that request can clear the draft.
+Interrupted server work has separate controls for resuming or keeping it stopped.
+
+An unmuted hands-free session shows Listening between turns. A new foreground
+window can reveal the Stage from Project overview. Restored windows, a background
+tab, a Study editor and a researcher page do not trigger this switch. Whole-frame
+zoom starts large and labels the digital factor relative to fit.

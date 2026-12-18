@@ -157,8 +157,8 @@ export class ResearchersBoard {
     const parts: HTMLElement[] = [];
     if (this.empty) {
       const empty = el('div', 'mm-drawer-empty researchers-board-empty');
-      empty.append(el('p', '', 'No researchers yet. Ask the Assistant, or start one.'));
-      if (this.options.start) { const go = el('button', 'mm-control', 'New researcher') as HTMLButtonElement; go.type = 'button'; go.prepend(tabMark('plus', 'mm-dhead-icon')); go.addEventListener('click', () => this.options.start?.()); empty.append(go); }
+      empty.append(el('p', '', 'No researchers yet. Review a question to get started.'));
+      if (this.options.start) { const go = el('button', 'mm-control', 'Background research') as HTMLButtonElement; go.type = 'button'; go.prepend(tabMark('plus', 'mm-dhead-icon')); go.addEventListener('click', () => this.options.start?.()); empty.append(go); }
       parts.push(empty);
     }
     for (const section of SECTIONS) {

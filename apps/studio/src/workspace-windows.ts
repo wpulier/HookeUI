@@ -46,7 +46,7 @@ export interface WindowOptions {
   focusFallback?: () => HTMLElement | null;
   /** Local restoration intent, associated with this exact admitted request. */
   background?: (requestId: string) => boolean;
-  onPresentation?: (id: string, root: HTMLElement, title: () => string, foreground: boolean, requestId: string) => void;
+  onPresentation?: (id: string, root: HTMLElement, title: () => string, foreground: boolean, requestId: string, op?: string) => void;
   openCapture?: (target: ResearchCaptureTarget, parentInstance: string) => Promise<void>;
   send(command: ManualWindowCommand): void; retryLive?(id: string): void; facts(): WindowFacts | null;
 }
@@ -323,7 +323,7 @@ export class WorkspaceWindows {
       // windows in the Project's artifacts container), and a closed window still in the page is reported connected
       // with live controls, never the closed window the server takes and its close confirms (live 2026-10-29 18:57).
       if (!state.open) continue;
-      this.opts.onPresentation?.(state.id, row.root, () => row.state.title, !this.opts.background?.(batch.requestId) && ['open', 'restore', 'front'].includes(batch.op ?? '') && state.open && !state.view.hidden, batch.requestId);
+      this.opts.onPresentation?.(state.id, row.root, () => row.state.title, !this.opts.background?.(batch.requestId) && ['open', 'restore', 'front'].includes(batch.op ?? '') && state.open && !state.view.hidden, batch.requestId, batch.op);
       if (row.root.classList.contains('study-inline-result')) this.layoutMedia(row);
     }
     for (const row of this.rows.values()) this.groupChoices(row);
@@ -462,7 +462,14 @@ export class WorkspaceWindows {
     if (dimensions && pair(dimensions, true)) row.fit = fitPicture({ width: dimensions[0], height: dimensions[1],
       disc: this.discFor(row), bounds: { min: 240, usual: 360, max: 640 } });
     if (state.geometryIntent.position.some(n => n !== 0) || state.geometryIntent.size) this.setGeometry(row);
-    else {
+    else if (state.source.kind === 'live' && state.source.key.startsWith('live-frame/')) {
+      // A fit of the entire frame needs a large viewport. The small object loupe can
+      // make a 2× view of the whole field appear smaller than the image underneath.
+      const area = this.opts.host.getBoundingClientRect();
+      const inset = Math.max(8, Math.min(40, Math.min(area.width, area.height) * .06));
+      row.shell.resizeTo(Math.max(1, area.width - 2 * inset), Math.max(1, area.height - 2 * inset));
+      this.placeViewport(row, area.left + inset, area.top + inset);
+    } else {
       const area = this.opts.host.getBoundingClientRect();
       const aspect = row.fit ? row.fit.crop.width / row.fit.crop.height : 4 / 3;
       const w = Math.min(area.width - 24, Math.max(240, 180 * aspect, Math.min(420, (area.width - 36) / 2)));
@@ -543,6 +550,10 @@ export class WorkspaceWindows {
     badge.dataset.media = source.kind === 'live' ? 'live' : source.media;
     badge.textContent = source.kind === 'live' ? row.liveHeld ? 'Held' : 'Live' : reference ? 'Reference' : source.media === 'generated' ? 'AI illustration'
       : source.media === 'derived' ? 'Derived' : captured ? 'Captured' : 'Saved';
+    if (source.kind === 'live' && source.key.startsWith('live-frame/')) {
+      badge.textContent += ` · ${Number(row.state.view.zoom.toFixed(2))}×`;
+      badge.title = 'Digital magnification relative to fit';
+    }
     let placement = row.bar.querySelector<HTMLElement>('.window-placement');
     if (!placement) { placement = document.createElement('span'); placement.className = 'window-placement'; row.bar.append(placement); }
     placement.hidden = !captured && source.kind !== 'live';

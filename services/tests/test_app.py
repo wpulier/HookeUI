@@ -302,6 +302,10 @@ def test_actual_late_activity_survives_busy_voice_replacement_in_original_conver
                         row.get("requestId") == occurrence.request_id and
                         row.get("actionId") == occurrence.action_id)
             assert [row for row in wire if original_receipt(row)] == rows
+            # Delivery enqueues the export. Wait for the real writer, as the
+            # dialogue importer does, before comparing its file with the wire.
+            from orchestrator.looplag import LINES
+            await asyncio.to_thread(LINES.flush)
             exported = [json.loads(raw) for raw in rig.app.dialogue.log.read_text().splitlines()]
             read_at = time.time()
             exported_rows = [row for row in exported if original_receipt(row)]

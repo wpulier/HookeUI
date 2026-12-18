@@ -28,6 +28,8 @@ export interface PresenceInput {
   talk: TalkState;
   /** A turn held now: the user's own key, known here before the server says it. */
   held: boolean;
+  /** The microphone is live, unmuted and listening between hands-free turns. */
+  openMic?: boolean;
   /** The server's last state in this Talk session (null before its first, and for a voice that sends none). */
   server: VoiceStateMessage | null;
   fallback?: FallbackPhase;
@@ -74,6 +76,7 @@ export function presenceView(input: PresenceInput): PresenceView {
         : input.fallback === 'speaking' ? 'speaking' : 'idle';
     state = own === 'working' || own === 'idle' ? (n > 0 ? 'working' : 'idle') : own;
   }
+  if (state === 'idle' && input.openMic) state = 'listening';
   const busy = state === 'working';
   const also = n > 0 && ACTIVE.has(state) ? `${n} working` : '';
   const count = busy ? ` · ${n}` : '';
@@ -88,6 +91,7 @@ export function presenceView(input: PresenceInput): PresenceView {
 export interface PresenceHooks {
   talk(): TalkState;
   held(): boolean;
+  openMic?(): boolean;
   /** Hooke's work in flight, as the strip over the composer lists it. */
   working(): number;
   /** Whether the Assistant itself shows now. */
@@ -169,7 +173,7 @@ export class VoicePresence {
 
   render(): PresenceView {
     const talk = this.hooks.talk();
-    const view = presenceView({ talk, held: this.hooks.held(), server: this.server, fallback: this.fallback,
+    const view = presenceView({ talk, held: this.hooks.held(), openMic: this.hooks.openMic?.(), server: this.server, fallback: this.fallback,
       working: this.hooks.working() });
     if (view.state !== this.view.state) this.since = Date.now();
     this.view = view;

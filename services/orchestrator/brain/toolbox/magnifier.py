@@ -193,6 +193,39 @@ def add_magnifier_tools(registry: Registry, services) -> None:
         return (f"the magnifier shows one thing at a time, so it shows a still picture of each, {describe(first)} and "
                 f"{describe(obj)}, side by side instead")
 
+    async def native_zoom(ctx, source, title, level):
+        from .present import _native_present
+        from ..registry import CURRENT_RUN
+        run = CURRENT_RUN.get()
+        pctx = services.workspace_context(ctx.client, request_id=run.occurrence.request_id,
+                                         owner=run.occurrence.action_id)
+        shown = next((w for w in services.presentations.list(pctx.workspace_id)
+                      if w.open and w.source == source), None)
+        if shown is None:
+            outcome = await _native_present(services, ctx, {'do': 'open', 'source': source.to_wire(),
+                'title': title[:120]})
+            if level is not None and parse_level(level) not in ('fit', 1):
+                made = next(output for output in reversed(run.outputs) if output.get('kind') == 'presentation')
+                value = parse_level(level)
+                zoom_value = ({'fit': True} if value == 'fit' else {'factor': .5 if value == 'less' else 2}
+                              if value in ('less', 'more') else {'level': 32 if value == 'max' else value})
+                outcome = await _native_present(services, ctx, {'do': 'zoom',
+                    'instance': {'instanceId': made.get('instanceId')}, 'zoom': zoom_value})
+        else:
+            from .present import _its_tab_in_front
+
+            value = parse_level(level or 'more')
+            zoom_value = ({'fit': True} if value == 'fit' else {'factor': .5 if value == 'less' else 2}
+                          if value in ('less', 'more') else {'level': 32 if value == 'max' else value})
+            # Its Tab comes to the front first, the person's own Tab click: a zoom is seen, and confirmed, only
+            # where it is drawn (will-tabs, 30 Oct: "zoom in" on the close-up left on Main while another Tab was in
+            # front was never confirmed).
+            await _its_tab_in_front(services, ctx, shown.id)
+            if source.key.startswith('live-frame/') and tuple(shown.view.pan) != (.5, .5):
+                await _native_present(services, ctx, {'do': 'pan', 'instance': shown.id, 'center': [.5, .5]})
+            outcome = await _native_present(services, ctx, {'do': 'zoom', 'instance': shown.id, 'zoom': zoom_value})
+        return outcome
+
     async def zoom(ctx: ToolContext, args: dict) -> str:
         ref, level, held = args.get("object"), args.get("level"), bool(args.get("hold"))
         native = getattr(services, 'presentations', None) is not None and getattr(services, 'prepared_sources', None) is not None and bool(ctx.client) and not held
@@ -210,6 +243,15 @@ def add_magnifier_tools(registry: Registry, services) -> None:
         if level is not None and parse_level(level) is None:
             raise ToolFailed(f"{level!r} is not a zoom level; give a number like 4, or more, less, fit or max",
                              next=None)  # no next: the message says what to do
+        if args.get("center") is True:
+            if ref or held or picture or args.get('beside'):
+                raise ToolFailed("a centered zoom needs the camera view alone", next="choose the center or a named object")
+            if not native:
+                raise ToolFailed("a centered zoom needs a Studio window", next="open the Stage in Studio")
+            source = services.prepared_sources.live.frame_source()
+            if source is None:
+                raise ToolFailed("the current camera view is unavailable", next="check the Stage and try again")
+            return await native_zoom(ctx, source, 'Center · live magnification', level or '2')
         displayed = magnifier.displayed_object
         open_on = displayed if magnifier.open and displayed in hub.scene.objects else None
         mine = [i for i in dict.fromkeys(ctx.magnified) if i in hub.scene.objects]  # what this request's zooms showed
@@ -292,35 +334,8 @@ def add_magnifier_tools(registry: Registry, services) -> None:
         obj = obj if member is not None else (hub.scene.objects[open_then] if not ref and open_then
                                               else visible_object(hub, ref, ctx))
         if native:
-            from .present import _native_present
-            from ..registry import CURRENT_RUN
-            run = CURRENT_RUN.get()
-            pctx = services.workspace_context(ctx.client, request_id=run.occurrence.request_id,
-                                             owner=run.occurrence.action_id)
             source = services.prepared_sources.live.object_source(obj)
-            shown = next((w for w in services.presentations.list(pctx.workspace_id)
-                          if w.open and w.source == source), None)
-            if shown is None:
-                outcome = await _native_present(services, ctx, {'do': 'open', 'source': source.to_wire(),
-                    'title': f'{describe(obj)} · live magnification'[:120]})
-                if level is not None and parse_level(level) not in ('fit', 1):
-                    made = next(output for output in reversed(run.outputs) if output.get('kind') == 'presentation')
-                    value = parse_level(level)
-                    zoom_value = ({'fit': True} if value == 'fit' else {'factor': .5 if value == 'less' else 2}
-                                  if value in ('less', 'more') else {'level': 32 if value == 'max' else value})
-                    outcome = await _native_present(services, ctx, {'do': 'zoom',
-                        'instance': {'instanceId': made.get('instanceId')}, 'zoom': zoom_value})
-            else:
-                from .present import _its_tab_in_front
-
-                value = parse_level(level or 'more')
-                zoom_value = ({'fit': True} if value == 'fit' else {'factor': .5 if value == 'less' else 2}
-                              if value in ('less', 'more') else {'level': 32 if value == 'max' else value})
-                # Its Tab comes to the front first, the person's own Tab click: a zoom is seen, and confirmed, only
-                # where it is drawn (will-tabs, 30 Oct: "zoom in" on the close-up left on Main while another Tab was in
-                # front was never confirmed).
-                await _its_tab_in_front(services, ctx, shown.id)
-                outcome = await _native_present(services, ctx, {'do': 'zoom', 'instance': shown.id, 'zoom': zoom_value})
+            outcome = await native_zoom(ctx, source, f'{describe(obj)} · live magnification', level)
             hub.scene.select(obj.id)
             ctx.pointed = obj.id
             ctx.magnified.append(obj.id)
@@ -389,6 +404,7 @@ def add_magnifier_tools(registry: Registry, services) -> None:
                       "picture in the magnifier (a reference photo, a researcher's picture) and shows the object's live "
                       "close-up next to it, both at once in the one window (\"a magnification next to the photo\").",
                       schema({"object": OBJECT,
+                              "center": {"type": "boolean", "description": "Magnify the center of the whole live frame without an object or outline. Default 2×."},
                               "level": {"type": "string", "description": 'a number like 4, or "more", "less", "fit", "max"'},
                               "hold": {"type": "boolean", "description": "show the sharpest frame"},
                               "beside": {"type": "boolean", "description": "next to the current picture in the magnifier"},

@@ -768,6 +768,10 @@
      "description": "next to the current picture in the magnifier",
      "type": "boolean"
     },
+    "center": {
+     "description": "Magnify the center of the whole live frame without an object or outline. Default 2\u00d7.",
+     "type": "boolean"
+    },
     "hold": {
      "description": "show the sharpest frame",
      "type": "boolean"

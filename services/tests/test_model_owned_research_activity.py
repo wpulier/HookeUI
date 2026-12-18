@@ -277,6 +277,8 @@ class ResearchApp:
             self.local.camera_seq += 1
             await self.app.hub.source._accept(self.local.camera_jpeg, seq=self.local.camera_seq,
                                              boot='synthetic-model-owned-camera')
+            if channel == 'voice':
+                self.app.brain.conversation.was_heard(words)  # user input precedes the delegated action
             result = await self.app.brain.turn(words, channel, delegation_id=delegation,
                                                asked=self.app.day.here())
         sends = self.provider.sends[before:]

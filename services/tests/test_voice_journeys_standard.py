@@ -1300,3 +1300,22 @@ def test_a_handoff_step_dropped_by_talking_or_on_a_changed_screen_fails_its_line
     assert (talked["handoffSteps"], talked["droppedByTalk"], talked["screenChanged"]) == (2, 1, 0)
     changed = run("the screen changed before it ran; look again")
     assert (changed["droppedByTalk"], changed["screenChanged"]) == (0, 1)
+
+
+def test_interrupt_keeps_one_caption_in_its_original_turn_and_preserves_a_real_repeat():
+    from bench.voice_journeys.judge import facts
+
+    # The journal writes the final version when provider cancellation arrives.
+    # Only the on-screen fragments before the cut belong to the first reply.
+    bench = {"steps": [step("first", 0, 0, 1, 1), step("zoom", 3, 3, 4, 4, interrupt=True)],
+             "events": [{"t": ms(t), "e": "line", "id": "a", "text": text} for t, text in
+                        [(1.8, "Bright"), (2.6, "Bright circles"), (3.1, "Bright circles and dots")]]}
+    conv = [line("a", 1.8, "Bright"), line("a", 3.22, "Bright circles and dots"),
+            line("b", 5, "Center magnified."), line("c", 6, "Center magnified.")]
+    first, zoom = facts(bench, conv, [])
+    assert zoom["said"] == ["Center magnified.", "Center magnified."]
+    assert first["said"] == ["Bright circles"]
+    bench["events"] = []
+    first, zoom = facts(bench, conv, [])
+    assert first["said"] == ["Bright"]
+    assert len(zoom["said"]) == 2

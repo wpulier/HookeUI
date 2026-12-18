@@ -435,7 +435,7 @@ class Loads:
         if outline in LOCAL_OUTLINE:
             from .operations import worker_client
 
-            client = worker_client(hub, LOCAL_OUTLINE[outline], start=False)
+            client = worker_client(hub, LOCAL_OUTLINE[outline], start=False, model=outline)
             if client is not None:
                 jobs.append((client, outline))
         heavy = getattr(hub, "gpu_heavy", None)

@@ -550,6 +550,40 @@ def test_one_request_starts_one_researcher_however_often_it_is_answered(tmp_path
     assert again.outputs and again.outputs[0]["resource"]["researcherId"] == sessions[0].rid
 
 
+def test_replayed_answer_during_snapshot_admits_one_researcher(tmp_path, fake_engine, monkeypatch):
+    from orchestrator.brain.registry import Steps
+
+    async def go():
+        hub = FakeHub()
+        manager = ResearchManager(hub, root=tmp_path)
+        registry = research_tools(hub, manager)
+        entered, release = asyncio.Event(), asyncio.Event()
+        original = manager._take_snapshot
+
+        async def slow_snapshot(directory, obj):
+            entered.set()
+            await release.wait()
+            return await original(directory, obj)
+
+        monkeypatch.setattr(manager, "_take_snapshot", slow_snapshot)
+        words = "create a researcher to compare these images"
+        args = {"brief": words, "effort": "quick", "asked_with": words}
+        ctx = ToolContext("voice", 0, None, words, "d1")
+        ctx.step = 1
+        first = registry.start("start_researcher", args, ctx)
+        await asyncio.wait_for(entered.wait(), 5)
+        ctx.steps, ctx.step = Steps(), 1
+        replay = registry.start("start_researcher", args, ctx)
+        await asyncio.sleep(0)
+        release.set()
+        await asyncio.gather(first.task, replay.task)
+        manager.stop()
+        assert first.ok and replay.ok and len(manager.sessions) == 1
+        assert first.outputs[0]["resource"]["researcherId"] == replay.outputs[0]["resource"]["researcherId"]
+
+    asyncio.run(go())
+
+
 def test_a_request_that_asks_for_two_researchers_gets_two(tmp_path, fake_engine):
     """"Make two researchers, one on the sizes, the other on the shapes": one answer lists two starts, and both start."""
     async def go():

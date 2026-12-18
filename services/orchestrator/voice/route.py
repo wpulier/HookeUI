@@ -48,6 +48,9 @@ from ..brain.speech import SpokenRequests
 from .openai_live import OpenAILiveSession
 from .openai_realtime import MODEL as ONE_BRAIN, RealtimeSession
 from .partner import Partner
+from .google_interactions import GoogleSession, GOOGLE_MODELS
+
+REALTIME_MODELS = (ONE_BRAIN, "gpt-realtime-2.1-mini")
 
 AUDIO_MAGIC = b"MMA1"
 VIEW_NOTE_EVERY_S = 3.0  # at most one view note this often (each is a thinking.append, 500 tokens max)
@@ -75,7 +78,7 @@ def passive_workspace_pin(screen, client):
                       max_report_age_ms=REPORT_FRESH_S * 1000)
 
 
-def add_voice_route(app: FastAPI, hub, brain, dialogue, workspace_transport=None, home=None) -> None:
+def add_voice_route(app: FastAPI, hub, brain, dialogue, workspace_transport=None, home=None, prepare_auto=None) -> None:
     @app.websocket("/ws/voice")
     async def voice(websocket: WebSocket) -> None:
         from ..origin import socket_kind
@@ -104,6 +107,13 @@ def add_voice_route(app: FastAPI, hub, brain, dialogue, workspace_transport=None
                     'message': 'Talk could not join this Project’s window yet. Wait for the Project to finish opening, then press Talk again.'}})
                 await websocket.close(code=1008)
                 return
+        automatic = websocket.query_params.get("route") == "auto"
+        changed = {}
+        if automatic and prepare_auto is not None and client is not None:
+            changed = await prepare_auto()
+            if hub.local_only() or workspace_transport.voice_client(binding['connectionGrant']) != client:
+                await websocket.close(code=1008)
+                return
         spoken_requests = (SpokenRequests(brain, dialogue, client=client) if client is not None
                            else SpokenRequests(brain, dialogue))
         def workspace_pin():
@@ -112,7 +122,13 @@ def add_voice_route(app: FastAPI, hub, brain, dialogue, workspace_transport=None
             return passive_workspace_pin(hub.screen, client)
         rate = 24000 if websocket.query_params.get("rate") == "24000" else 16000
         link = "webrtc" if websocket.query_params.get("link") == "webrtc" else "relay"
-        if model == ONE_BRAIN and link != "webrtc":
+        google = model in GOOGLE_MODELS
+        direct = google or model in REALTIME_MODELS
+        if google and link != "relay":
+            await websocket.send_json({"type":"voice","kind":"error","data":{"message":"Reconnect using Gemini audio."}})
+            await websocket.close()
+            return
+        if model in REALTIME_MODELS and link != "webrtc":
             await websocket.send_json({"type": "voice", "kind": "error", "data": {
                 "message": "The one-brain voice talks over WebRTC only. Reload the studio, then press Talk again."}})
             await websocket.close()
@@ -134,7 +150,7 @@ def add_voice_route(app: FastAPI, hub, brain, dialogue, workspace_transport=None
             moment = brain.moment(request_snapshot=pin) if client is not None else brain.moment()
             initial_view_key = context.view_key(moment)
             initial_question_view = getattr(brain.sight, "question_view", None)
-        instructions = voice_prompt(brain) if model != ONE_BRAIN else partner_prompt(brain, hub)
+        instructions = partner_prompt(brain, hub) if direct else voice_prompt(brain)
         try:  # under a monthly cap the session is admitted first (its first minutes at their most), never after it opens
             usage_meter = api_usage.VoiceUsage(model)
         except (api_usage.CapReached, api_usage.ProviderRefused) as exc:
@@ -142,17 +158,21 @@ def add_voice_route(app: FastAPI, hub, brain, dialogue, workspace_transport=None
             await websocket.close()
             return
         partner = None
-        if model == ONE_BRAIN:
+        if direct:
             # One mind that hears, sees and acts (voice/partner.py): its own tools, what it sees each turn and the
             # Project brief; its lines go into the same conversation, and nothing is handed to the brain's hands.
             partner = Partner(hub, brain, dialogue, client=client, send=websocket.send_json, log=brain.agent.log)
-            # MICROMIND_REALTIME_MODEL: a measured alternative of the same family (gpt-realtime-2.1-mini) for the journey
-            # bench only; the option stays the one chosen.
             # The brain's one bus (events.bus_of) and its record of what was said: what an earlier Talk still owed is
             # said by this one, and what it said stays said.
-            session = RealtimeSession(VoiceConfig(model=os.environ.get("MICROMIND_REALTIME_MODEL") or model,
-                                                  system_prompt=instructions), talk=getattr(hub.settings, "talk", "hold"),
-                                      bus=bus_of(brain), said=getattr(brain, "said", None))
+            config = VoiceConfig(model=model, system_prompt=instructions, input_rate=rate)
+            talk = websocket.query_params.get('talk') or getattr(hub.settings, 'talk', 'open')
+            kwargs = dict(talk='hold' if talk == 'hold' else 'open', bus=bus_of(brain), said=getattr(brain, "said", None))
+            if google:
+                from .scene_tools import view_frame
+                session = GoogleSession(config, frame=lambda: view_frame(hub, 768),
+                                        muted=websocket.query_params.get('muted') == '1', **kwargs)
+            else:
+                session = RealtimeSession(config, **kwargs)
             partner.bind(session)
             session.config.tools = partner.tools.specs()
             with contextlib.suppress(Exception):
@@ -200,12 +220,14 @@ def add_voice_route(app: FastAPI, hub, brain, dialogue, workspace_transport=None
             with execution.request(hub, "voice-session") as receipt:
                 if receipt.id is not None:
                     with contextlib.suppress(Exception):
-                        with execution.span("live-session", selected=model, selection="explicit" if websocket.query_params.get("model") else "settings",
+                        with execution.span("live-session", selected=model, selection="auto" if automatic else "explicit" if websocket.query_params.get("model") else "settings",
                                             adapter=f"{type(session).__module__.split('orchestrator.')[-1]}.{type(session).__name__}",
-                                            provider="openai", model=session.config.model,
+                                            provider="google" if google else "openai", model=session.config.model,
                                             scope=link, sessionId=getattr(session, "session_id", None), identity="session-start sent; hosted revision unconfirmed"):
                             pass
             said_model = {"model": model, "label": VOICE[model].label}
+            if changed:
+                said_model["autoModels"] = changed
             if partner is not None:  # the studio's Talk button holds to talk in this session, or listens (open mic)
                 said_model.update(talk=session.talk, talkKey=getattr(hub.settings, "talk_key", "control-option"))
             await websocket.send_text(json.dumps({"type": "voice", "kind": "model", "data": said_model}))
@@ -265,7 +287,7 @@ def add_voice_route(app: FastAPI, hub, brain, dialogue, workspace_transport=None
                 if event.kind == "usage":
                     tokens = (event.data or {}).get("tokens")
                     if isinstance(tokens, dict):  # the one-brain voice is billed by the tokens each response used
-                        await asyncio.to_thread(api_usage.record, model, (event.data or {}).get("usd"), provider="OpenAI",
+                        await asyncio.to_thread(api_usage.record, model, (event.data or {}).get("usd"), provider="Google" if google else "OpenAI",
                                                 area="Voice", units=sum(tokens.values()),
                                                 basis="Reported tokens · list price, cached input at the full price")
                     await asyncio.to_thread(usage_meter.update, (event.data or {}).get("seconds"))

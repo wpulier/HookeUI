@@ -455,10 +455,13 @@ def test_a_researcher_is_started_without_the_ui_lease_and_its_receipt_is_its_rec
         async def effect():
             return {"ok": True, "summary": "Researcher 3 is making a research note", "researcher": "r3"}
         out = await hands.act("start_researcher", {"brief": "look"}, effect, action_id="c1")
-        assert out["result"] == "running" and out["said"] == "Researcher 3 is working on it; its finding comes when it is done."
+        assert out["result"] == "running" and out["said"] == "Researcher 3 is working."
         assert out["researcher"] == "r3" and studio.sent == [], "no lease and no cue for work behind the UI"
         again = await hands.act("start_researcher", {"brief": "look"}, effect, action_id="c1")
         assert again["result"] == "running" and "not done again" in again["note"]
+        manager.sessions["r3"].status = "queued"
+        queued = await hands.act("start_researcher", {"brief": "look"}, effect)
+        assert queued["result"] == "running" and queued["said"] == "Researcher 3 is queued."
         manager.sessions["r3"].status = "failed"
         failed = await hands.act("start_researcher", {"brief": "look"}, effect)
         assert failed["result"] == "failed" and "Researcher 3" in failed["said"]
@@ -580,6 +583,20 @@ def test_a_reference_photo_is_checked_in_the_report_when_it_lands():
         screen["now"] = report()
         missing = await hands.act("reference_photo", {"search_terms": "stoma"}, lambda: asyncio.sleep(0, dict(found)))
         assert missing["result"] == "uncertain" and "not showing it" in missing["said"]
+    asyncio.run(go())
+
+
+def test_find_waits_for_the_actual_outline_to_be_drawn_without_reissuing_the_tool():
+    async def go():
+        screen = {"now": report(drawn=[])}
+        hands, _, _ = make(screen)
+        calls = []
+        async def effect():
+            calls.append("find")
+            asyncio.get_running_loop().call_later(.01, screen.update, {"now": report(drawn=["o3"], seq=8)})
+            return {"ok": True, "outputs": [{"kind": "named-outline", "id": "o3"}]}
+        out = await hands.act("find", {"like": "o3"}, effect)
+        assert calls == ["find"] and out["result"] == "verified"
     asyncio.run(go())
 
 
@@ -750,3 +767,86 @@ def test_a_segmentation_keeps_running_when_the_user_takes_over_and_gets_its_rece
         assert finished == [True], "the run was not stopped"
         assert "took over" not in str(out.get("error") or "") and not out.get("stopped")
     asyncio.run(go())
+
+
+def test_voice_approval_pins_project_and_effective_research_order():
+    from orchestrator.voice.records import Records
+    from research_worker.budget import EFFORTS
+
+    async def go():
+        hands, _, _ = make({"now": report()})
+        hands.spends = Records(None).spends
+        ran = []
+
+        async def effect():
+            ran.append(True)
+            return {"ok": True}
+
+        args = {"brief": "Illustrate the comparison", "deliverable": "video", "inputs": ["one"]}
+        first = await hands.act("start_researcher", args, effect, project="a")
+        assert f"${EFFORTS['standard'].cap_usd:.2f}" in first["ask"]
+        for project, change in (("b", {}), ("a", {"brief": "different"}), ("a", {"effort": "deep"}),
+                                ("a", {"inputs": ["two"]}), ("a", {"object": "other"})):
+            offered = await hands.act("start_researcher", args, effect, project="a")
+            result = await hands.act("start_researcher", {**args, **change}, effect, project=project,
+                                     approved=offered["approval"])
+            assert result["result"] == "permission" and not ran
+        await hands.act("start_researcher", {**args, "effort": "standard", "asked_with": "yes"}, effect,
+                        project="a", approved=first["approval"])
+        assert ran == [True]
+    asyncio.run(go())
+
+
+def test_interleaved_turn_receipts_and_distinct_stop_targets(monkeypatch):
+    async def go():
+        t = await partner_session(monkeypatch, tools={"start_researcher": "started", "cancel_researcher": "stopped"})
+        tools = t.partner.tools
+        seen = []
+
+        async def act(name, args, n, *rest):
+            seen.append((n, name, args.get("researcher")))
+            return {"ok": True}
+
+        monkeypatch.setattr(tools, "_act", act)
+        for n in (1, 2, 1):
+            await tools.run("start_researcher", {"brief": "Look into this"}, n=n)
+        for rid in ("r1", "r2", "r1"):
+            await tools.run("cancel_researcher", {"researcher": rid}, n=3)
+        assert seen == [(1, "start_researcher", None), (2, "start_researcher", None),
+                        (3, "cancel_researcher", "r1"), (3, "cancel_researcher", "r2")]
+    asyncio.run(go())
+
+
+def test_only_one_retry_can_replace_a_permission_in_the_same_turn(monkeypatch):
+    async def go():
+        t = await partner_session(monkeypatch, tools={"start_researcher": "started"})
+        tools = t.partner.tools
+        attempts = []
+
+        async def act(name, args, n, patient, call_id, approved):
+            attempts.append(approved)
+            if not approved:
+                return {"result": "permission", "approval": "offer"}
+            await asyncio.sleep(0)
+            return {"ok": True}
+
+        monkeypatch.setattr(tools, "_act", act)
+        await tools.run("start_researcher", {}, n=1)
+        await tools.run("start_researcher", {"approved": "other"}, n=1)
+        await asyncio.gather(*(tools.run("start_researcher", {"approved": "offer"}, n=1) for _ in range(2)))
+        assert attempts == [None, "offer"]
+        await tools.run("start_researcher", {}, n=70)
+        stale = await tools.run("start_researcher", {}, n=1)
+        assert stale["result"] == "uncertain" and len(attempts) == 3
+    asyncio.run(go())
+
+
+def test_voice_quotes_the_proposal_that_confirmation_would_start():
+    from types import SimpleNamespace
+    from orchestrator.voice.records import Records
+    from research_worker.budget import EFFORTS
+
+    manager = SimpleNamespace(get=lambda rid: None, proposals={"p1": {"deliverable": "video"}})
+    records = Records(None, services=SimpleNamespace(research=manager))
+    intent = intent_of("start_researcher", {"brief": "yes", "confirms": "p1", "effort": "quick"})
+    assert f"${EFFORTS['standard'].cap_usd:.2f}" in asyncio.run(records.spends(intent))

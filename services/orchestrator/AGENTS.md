@@ -1,5 +1,10 @@
 Owner project-open-folder accepts strict boolean useLocation for a known origin only. It reuses inactive registry replacement with full history verification, both writer locks and the short publication guard. Local grants and accepted bytes are unchanged; unknown origins and conflicting legacy owners refuse.
 
+Live model discovery checks a single reviewed file adapter by ID with
+`scientific_compute.catalog.contains`. It uses the same folder, namespace,
+channel and symlink checks as the complete listing. Re-enumerating all reviewed
+folders for every individual live capability stalls voice and camera work.
+
 Owner `project-open-folder` registers a selected working folder through project_launch.register_owner_folder off the event loop. It does not navigate, import access or replay work. Studio uses its ordinary unsaved-work navigation afterward; late completion never changes the workspace. This path-bearing owner command is excluded from the agent door.
 
 # The orchestrator
@@ -1266,3 +1271,8 @@ Project-state operation summaries observe linked workflow receipts through the e
 Research-link previews use the research worker’s bounded public page fetch. A featured challenge
 has a curated, attributed brief. Unavailable pages retain their URL until the researcher provides
 more context. The session command stores the accepted brief with the new Project’s header.
+
+The direct Studio command for centered zoom passes its issuing client to the
+shared tool. The native camera window verifies feed identity at admission and
+for each frame. A source change or camera loss ends renewal of that original
+view. See docs/architecture/on-screen.md.

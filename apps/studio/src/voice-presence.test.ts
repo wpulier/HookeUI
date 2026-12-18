@@ -13,6 +13,13 @@ const state = (s: VoiceStateMessage['state'], n = 0, seq = 1): VoiceStateMessage
 const live = (fields: Partial<PresenceInput> = {}): PresenceInput => ({ talk: 'live', held: false, server: null, working: 0, ...fields });
 
 describe('what each state says', () => {
+  it('shows an open microphone between turns without hiding work or showing a muted mic as listening', () => {
+    const idle = live({server: state('idle'), openMic: true});
+    expect(presenceView(idle).chip).toBe('Listening');
+    expect(presenceView({...idle, openMic:false}).chip).toBe('Live');
+    expect(presenceView({...idle, working:1}).state).toBe('working');
+    expect(presenceView({...idle, server:state('thinking')}).state).toBe('thinking');
+  });
   it('says the server state beside Talk, in the chip and on the pill', () => {
     const rows = (['heard', 'thinking', 'speaking'] as const).map((s) => presenceView(live({ server: state(s) })));
     expect(rows.map((v) => [v.state, v.status, v.chip, v.pill])).toEqual([

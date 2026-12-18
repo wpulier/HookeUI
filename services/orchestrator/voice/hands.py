@@ -186,6 +186,8 @@ def intent_of(tool: str, args: dict, *, kind: str = "effect", produces: str | No
         return Intent("select", tool, args, target=_thing_target(thing) if thing else "", caption="Selecting it",
                       ids=[thing] if thing else [])
     if tool == "zoom":
+        if args.get("center") is True:
+            return Intent("zoom", tool, args, target="frame", caption="Magnifying the center")
         thing = _target_of(args.get("object"))
         return Intent("zoom", tool, args, target=_thing_target(thing) if thing else "panel:magnifier",
                       caption="Zooming in", ids=[thing] if thing else [])
@@ -439,6 +441,9 @@ def expected(intent: Intent, facts: dict, result: dict | None = None) -> bool | 
             return None
         return ids[0] in facts["selected"]
     if intent.kind == "zoom":
+        if intent.args.get("center") is True:
+            # Only the native presentation's paint receipt can verify this window.
+            return None
         magnifier = facts["magnifier"]
         if magnifier is None:
             return None
@@ -593,8 +598,21 @@ def said(intent: Intent, result: dict, facts: dict, before: dict | None) -> str:
 @dataclass
 class Approval:
     id: str
-    intent: Intent
+    binding: str
     expires: float
+
+
+def approval_binding(intent: Intent, project: str | None, cost: str) -> str:
+    """Freeze the offered work. Only the quote of the user's reply may change."""
+    args = dict(intent.args)
+    if intent.tool == "start_researcher":
+        from ..research.policy import default_effort
+
+        args.pop("asked_with", None)
+        args["deliverable"] = args.get("deliverable") or "research"
+        args["effort"] = args.get("effort") or default_effort(args["deliverable"])
+    return json.dumps([project, intent.tool, intent.target, intent.ids, intent.model, args, cost],
+                      sort_keys=True, default=str)
 
 
 class Hands:
@@ -703,6 +721,12 @@ class Hands:
         is being done finishes. The mouse or Escape takes over: the lease rises, the cancel signal is set, and what is
         being done is stopped where its tool can stop. Either way the studio is answered with the time the server
         knew, and the UI waits for a fresh look."""
+        ack = self.take_control(message)
+        if ack:
+            await self._send(ack)
+
+    def take_control(self, message: dict) -> dict | None:
+        """Invalidate pending foreground plans synchronously, before the new turn captures its view."""
         at = time.time() * 1000
         why = str(message.get("why") or "")
         stale = message.get("version") not in (None, self.version)
@@ -725,7 +749,7 @@ class Hands:
         self.log({"kind": "partner-takeover", "why": why, "version": self.version, "epoch": self.epoch,
                   "atStudio": message.get("at"), "atServer": at, "stale": stale, "stopped": stopped,
                   "pause": why == "talk"})
-        await self._send({"type": "control", "version": self.version, "owner": "user", "ack": True, "at": at})
+        return {"type": "control", "version": self.version, "owner": "user", "ack": True, "at": at}
 
     def shown(self, message: dict) -> None:
         future = self._shown.get(str(message.get("id") or ""))
@@ -818,8 +842,12 @@ class Hands:
                 cost = await cost
             except Exception:  # its cost could not be read: nothing is asked, and the tool's own checks still hold
                 cost = None
-        if cost and not self._approved(approved, intent):
-            approval = Approval(f"ap-{next(self._ids)}", intent, self.clock() + APPROVAL_S)
+        if approved and not cost and tool == "start_researcher":
+            self._approvals.pop(approved, None)
+            return {"ok": False, "result": "failed", "error": "The research request changed. Ask again."}
+        if cost and not self._approved(approved, intent, plan.project, cost):
+            approval = Approval(f"ap-{next(self._ids)}", approval_binding(intent, plan.project, cost),
+                                self.clock() + APPROVAL_S)
             self._approvals[approval.id] = approval
             self._activity(intent, "done", f"Assistant: {intent.caption.lower()}: asked your permission ({cost}); "
                                            "nothing done yet")
@@ -953,10 +981,10 @@ class Hands:
         found = intent_of(intent.tool, args) or intent
         return found
 
-    def _approved(self, approval: str | None, intent: Intent) -> bool:
+    def _approved(self, approval: str | None, intent: Intent, project: str | None, cost: str) -> bool:
         found = self._approvals.pop(approval or "", None)
-        return (found is not None and found.expires > self.clock() and found.intent.tool == intent.tool
-                and found.intent.ids == intent.ids)
+        return (found is not None and found.expires > self.clock()
+                and found.binding == approval_binding(intent, project, cost))
 
     async def _run(self, intent: Intent, effect: Callable[[], Awaitable[dict]], line: str | None) -> dict:
         task = asyncio.ensure_future(effect())
@@ -1031,6 +1059,21 @@ class Hands:
             receipt = (getattr(run, "outcome", None) or {}) if run is not None else {}
             status = receipt.get("status") if isinstance(receipt, dict) else None
             shows = expected(intent, facts, result)
+            if (intent.kind == 'find' and shows is not True and status not in ('failed', 'timed_out', 'unobserved')
+                    and _output_ids(result, 'outline', 'named-outline')):
+                # Creating an outline precedes the browser's next overlay report. Give it a few
+                # frames to arrive. Never reissue the effect or accept evidence from a later Project.
+                project = self._project_now()
+                for _ in range(12):
+                    if self.cancel.is_set():
+                        break
+                    await asyncio.sleep(.05)
+                    if self._project_now() != project or self.cancel.is_set():
+                        break
+                    facts = self.facts()
+                    shows = expected(intent, facts, result)
+                    if shows is True:
+                        break
             outlined = self._outlined(result) if intent.kind == "outline" else 0
             unreported = (status == "unobserved" and isinstance(receipt, dict)
                           and (receipt.get("failure") or {}).get("code") == "STUDIO_UNREPORTED")

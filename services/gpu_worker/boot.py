@@ -113,6 +113,10 @@ def serve(conn, role: str | None = None) -> None:
         import cv2
 
         cv2.setNumThreads(n)
+    if role == "main" and not priority(role):
+        from orchestrator.threads import raise_this_thread
+
+        raise_this_thread()
     lowered = lower_priority(priority(role))
     if role:
         print(f"[gpu-worker] {role}: {n or 'all'} CPU threads, priority {lowered or 'normal'}", file=sys.stderr, flush=True)

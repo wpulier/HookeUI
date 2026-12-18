@@ -40,6 +40,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+from collections import deque
 import json
 import os
 import re
@@ -145,7 +146,7 @@ OPENER_RULE = ("Talk has just connected and the user has not spoken yet. Speak f
                "With nothing on the stage, say in one sentence how to start. No greeting on its own, no list of what "
                "you can do. A request in the recap was made before Talk connected and was already handled: never "
                "answer, refuse or mention it, never name a tool, and never say what you can't do.")
-# Decide silently first (option PARTNER_SPEAKS "after-deciding", the default): a user's turn is answered first in text
+# Decide silently first (option PARTNER_SPEAKS "after-deciding"): a user's turn is answered first in text
 # alone, so nothing is said before work is handed over (the 30 Oct journeys on b1e2727, three rounds of prompt rules
 # later: "I'm checking the current tabs to find the measurement table, then I'll open it.", "Starting the experiment…"
 # for a plan only drafted, each at 0.8-1.3 s, before do_in_hooke; judged "preliminary narration"). With a tool called,
@@ -376,10 +377,14 @@ class RealtimeSession(VoiceSession):
         self._rounds_open = 0  # tool rounds being answered (`_finish_round`), between a call ending and the next response
         self.started_tools: frozenset[str] = frozenset({"think"})  # answered "started", said when they land (partner)
         self.running_facts: Callable[[], str] = lambda: ""  # what is still running (partner_tools), for progress lines
-        # How a user's turn is answered (option PARTNER_SPEAKS, read at each turn): "after-deciding" (the default) or
-        # "as-it-decides" (the partner binds it to the app's setting).
+        # How a user's turn is answered (option PARTNER_SPEAKS, read at each turn). The partner binds this to
+        # the active profile. Standalone sessions keep the original acknowledgement policy.
         self.speaks: Callable[[], str] = lambda: SPEAKS_ACKNOWLEDGES
         self._acked: dict[int, bool] = {}  # turns whose handed-over work was acknowledged at once (ACK_HANDED)
+        self._input_turns: dict[str, int] = {}
+        self._commits: deque[int] = deque(maxlen=32)
+        self._playing_id = ""
+        self._interrupted_ids: deque[str] = deque(maxlen=64)
         self._heard: dict[int, str] = {}  # each recent turn's words as transcribed
         self._handed_words: dict[str, list[str]] = {}  # a response's hand-offs, in the voice's words for them
         # What the hand-off a do_in_hooke call started is doing now ({"facts", "stepS"}, or None: partner_tools).
@@ -422,8 +427,13 @@ class RealtimeSession(VoiceSession):
     # --- the session's config ------------------------------------------------------------------
     def session_config(self) -> dict:
         extra = self.config.extra
-        if self.talk == "open":
-            turn = {"type": "semantic_vad", "eagerness": extra.get("eagerness", "auto"),
+        if self.talk == "open" and self._speaks_now() == "as-it-decides" and "eagerness" not in extra:
+            # The fast voice uses a short end-of-speech pause. Hooke still owns
+            # response creation, so a commit cannot answer an interrupted turn twice.
+            turn = {"type": "server_vad", "threshold": 0.5, "prefix_padding_ms": 300,
+                    "silence_duration_ms": 360, "create_response": False, "interrupt_response": True}
+        elif self.talk == "open":
+            turn = {"type": "semantic_vad", "eagerness": extra.get("eagerness", "high"),
                     "create_response": False, "interrupt_response": True}
         else:
             turn = None  # hold to talk: the app says when a turn starts and ends
@@ -434,8 +444,8 @@ class RealtimeSession(VoiceSession):
         session: dict[str, Any] = {
             "type": "realtime", "model": self.config.model, "output_modalities": ["audio"],
             "audio": {"input": audio_in, **({"output": {"voice": self.config.voice}} if self.config.voice else {})},
-            # "low": the model's default and its better answers and tool choices; "minimal" was chosen for first-audio
-            # speed (0.82 s vs 1.10 s) and is undone (Will, 29 Oct: quality first, timing reported only).
+            # Keep low for ordinary reasoning. Only immediate voice dispatch
+            # and a checked receipt can opt into minimal per response.
             "reasoning": {"effort": extra.get("reasoning", "low")},
             "truncation": {"type": "retention_ratio", "retention_ratio": 0.8},
         }
@@ -505,6 +515,9 @@ class RealtimeSession(VoiceSession):
         self.closed = False
         self.opened_at = self.clock()
         self._epoch += 1
+        self._input_turns.clear()
+        self._commits.clear()
+        self._playing_id = ""
         self._recv_task = asyncio.create_task(self._receive())
         self._connected.set()
         await self._seed()
@@ -648,7 +661,7 @@ class RealtimeSession(VoiceSession):
         self._phase_changed()
         return ask
 
-    def _deciding(self) -> dict:
+    def _deciding(self, *, open_voice: bool = False) -> dict:
         """A user's turn's response: in text alone when it decides silently first (option PARTNER_SPEAKS), so nothing
         is said before work is handed over; in speech at once otherwise."""
         try:
@@ -656,6 +669,13 @@ class RealtimeSession(VoiceSession):
         except Exception:
             silent = True
         if not silent:
+            # Only the fast, hands-free dispatcher has a separate think tool
+            # for complex requests. Keep session reasoning for the work itself.
+            if (open_voice and self.talk == "open" and self._speaks_now() == "as-it-decides"
+                    and any(t.name == "think" for t in self.config.tools)
+                    and self.config.model in (MODEL, "gpt-realtime-2.1-mini")
+                    and "reasoning" not in self.config.extra):
+                return {"reasoning": {"effort": "minimal"}}
             return {}
         return {"output_modalities": ["text"], "metadata": {"decide": "1"},
                 "instructions": self.config.system_prompt + "\n\n" + DECIDE_RULE}
@@ -841,7 +861,13 @@ class RealtimeSession(VoiceSession):
         with contextlib.suppress(ConnectionError):  # reconnecting: the release waits for it
             await self._send({"type": "input_audio_buffer.clear"})
 
+    def _interrupt_ids(self) -> None:
+        for rid in (self._response, self._playing_id):
+            if rid and rid not in self._interrupted_ids:
+                self._interrupted_ids.append(rid)
+
     async def stop_speaking(self) -> None:
+        self._interrupt_ids()
         cancel_at = self.wall()
         if self._response is not None or self._requested is not None:
             with contextlib.suppress(Exception):
@@ -888,7 +914,13 @@ class RealtimeSession(VoiceSession):
                 return False
             await self._perceived(n, seen)
             await asyncio.sleep(RELEASE_TAIL_S)
-            await self._send({"type": "input_audio_buffer.commit"})
+            self._commits.append(n)
+            try:
+                await self._send({"type": "input_audio_buffer.commit"})
+            except BaseException:
+                with contextlib.suppress(ValueError):
+                    self._commits.remove(n)
+                raise
             committed = self.wall()
             self._rounds_this_turn = 0
             self._last_user_at = self.clock()
@@ -921,6 +953,8 @@ class RealtimeSession(VoiceSession):
         if n != self.n or self._sb is None or n in self._cancelled:
             return False
         await self._turn_start(n)
+        if n != self.n or self.closed or n in self._cancelled:
+            return False
         if note:
             self.notes.append(note[:600])
             del self.notes[:-NOTES_KEPT]
@@ -1591,6 +1625,9 @@ class RealtimeSession(VoiceSession):
             # Over WebRTC the browser plays the audio: only the output buffer's events (and the studio's own
             # voice-phase) say when it is audible; a response's audio is generated faster than it plays.
             rid = ev.get("response_id") or self._response or ""
+            if rid in self._interrupted_ids:
+                return
+            self._playing_id = rid
             if rid and rid not in self._first_audio:
                 self._first_audio[rid] = self.wall()
                 self._started_at[rid] = now
@@ -1609,6 +1646,14 @@ class RealtimeSession(VoiceSession):
                 self._emit(VoiceEvent("audio", audio=base64.b64decode(ev.get("delta") or ""), rate=RATE))
         elif kind in ("output_audio_buffer.stopped", "output_audio_buffer.cleared") or (
                 kind == "response.output_audio.done" and self.link != "webrtc"):
+            rid = ev.get("response_id") or self._playing_id
+            if rid and self._playing_id and rid != self._playing_id:
+                if kind == "output_audio_buffer.cleared":
+                    self._cut_off(rid, "older audio cleared")
+                else:
+                    self._heard_to_end(rid)
+                return
+            self._playing_id = ""
             if self._speaking:
                 self._speaking = False
                 self._last_audio_at = now
@@ -1623,6 +1668,8 @@ class RealtimeSession(VoiceSession):
                     self._cut_off(ev.get("response_id") or None, "its audio was cleared")
         elif kind in ("response.output_audio_transcript.delta", "response.output_text.delta"):
             rid = ev.get("response_id") or self._response or ""
+            if rid in self._interrupted_ids and kind == "response.output_audio_transcript.delta":
+                return
             delta = self._joined(rid, ev)
             if self._causes.get(rid, {}).get("cause") == "prep" or self._causes.get(rid, {}).get("decide"):
                 self._transcripts[rid] = self._transcripts.get(rid, "") + delta
@@ -1630,28 +1677,44 @@ class RealtimeSession(VoiceSession):
             self._transcripts[rid] = self._transcripts.get(rid, "") + delta
             self._emit(VoiceEvent("output_transcript", text=delta, data={"responseId": rid}))
         elif kind == "conversation.item.input_audio_transcription.delta":
+            if self._input_turns.get(ev.get("item_id"), self.n) != self.n:
+                return
             self._emit(VoiceEvent("input_transcript", text=ev.get("delta") or "",
                                   data={"interim": True, "delta": ev.get("delta") or "", "itemId": ev.get("item_id")}))
         elif kind == "conversation.item.input_audio_transcription.completed":
             text = (ev.get("transcript") or "").strip()
             if text:
-                self._heard[self.n] = text[:400]  # the user's words of this turn, for its acknowledgement (ACK_HANDED)
+                n = self._input_turns.get(ev.get("item_id"), self.n)
+                self._heard[n] = text[:400]
                 for old_n in [k for k in self._heard if k < self.n - 8]:
                     self._heard.pop(old_n, None)
-                self._emit(VoiceEvent("input_transcript", text=text, data={"itemId": ev.get("item_id"), "n": self.n}))
+                self._emit(VoiceEvent("input_transcript", text=text, data={"itemId": ev.get("item_id"), "n": n}))
         elif kind == "input_audio_buffer.speech_started":  # open mic only
             self._last_user_at = now
             self._emit(VoiceEvent("vad", data={"state": "start"}))
             if self.talk == "open":
                 self.n += 1
+                self._bind_input(ev, self.n)
+                # Semantic VAD does the server-side cancel. Retire local playback immediately,
+                # without sending a late clear that could stop the next answer.
+                if self.speaking() or self._maybe_audible():
+                    self._interrupt_ids()
+                    self._speaking = False
+                    self._audio_until = now
+                    self._cut_off(None, "the user spoke")
+                    self._emit(VoiceEvent("interrupted", data={"n": self.n}))
+                    self._phase_changed()
                 self.on_speech_started(self.n)
         elif kind == "input_audio_buffer.speech_stopped":
             self._last_user_at = now
             self._emit(VoiceEvent("vad", data={"state": "end"}))
-        elif kind == "input_audio_buffer.committed" and self.talk == "open":
-            # The server ended the user's turn: what was seen goes in, then the answer is asked for (in a task: this
-            # receiver must keep reading the events that answer depends on).
-            self._spawn(self._open_turn(self.n))
+        elif kind == "input_audio_buffer.committed":
+            if self.talk == "hold":
+                self._bind_input(ev, self._commits.popleft() if self._commits else self.n)
+            else:
+                n = self._input_turns.get(ev.get("item_id"), self.n)
+                self._bind_input(ev, n)
+                self._spawn(self._open_turn(n))
         elif kind == "response.function_call_arguments.done":
             self._call(ev.get("response_id") or self._response or "", ev.get("call_id") or "", ev.get("name") or "",
                        ev.get("arguments"))
@@ -1708,14 +1771,26 @@ class RealtimeSession(VoiceSession):
                 self._asks.insert(0, ask)
             self._gate_wake.set()
 
+    def _bind_input(self, event: dict, n: int) -> None:
+        item = event.get("item_id")
+        if item:
+            self._input_turns[item] = n
+            if len(self._input_turns) > 64:
+                self._input_turns.pop(next(iter(self._input_turns)))
+
     async def _open_turn(self, n: int) -> None:
+        if n != self.n:
+            return
+        self.heard(n)
         seen = self.turn_items(n)
         committed = self.wall()
         await self._perceived(n, seen)
+        if n != self.n:
+            return
         self._rounds_this_turn = 0
         self.respond("turn", n=n, sent=lambda: self._log({
             "kind": "partner-turn", "n": n, "how": "open", "releasedT": None, "committedT": committed,
-            "responseCreatedT": self.wall(), **seen.facts}), **self._deciding())
+            "responseCreatedT": self.wall(), **seen.facts}), **self._deciding(open_voice=True))
 
     def _spawn(self, coro) -> asyncio.Task:
         task = asyncio.ensure_future(coro)
@@ -1860,6 +1935,8 @@ class RealtimeSession(VoiceSession):
     def _call(self, rid: str, call_id: str, name: str, arguments, status: str | None = None) -> None:
         """A function call the model completed runs; one cut off (a cancelled response's incomplete call, arguments
         that don't parse) is dropped and logged, never run with what it lacked."""
+        if rid in self._interrupted_ids or (self._causes.get(rid) or {}).get('n', self.n) < self.n:
+            return
         if not call_id or call_id in self._seen_calls:
             return
         self._seen_calls.add(call_id)
@@ -1879,12 +1956,15 @@ class RealtimeSession(VoiceSession):
             words = args.get("request") or args.get("question") or args.get("label")
             if isinstance(words, str) and words.strip():
                 self._handed_words.setdefault(rid, []).append(" ".join(words.split())[:160])
-        event = VoiceEvent("tool_call", call_id=call_id, name=name, args=args)
+        event = VoiceEvent("tool_call", call_id=call_id, name=name, args=args, data={"n": self.n})
         self._emit(event)
         self._calls[call_id] = asyncio.ensure_future(self._run_tool(event))
         self._phase_changed()
 
     async def _run_tool(self, call: VoiceEvent) -> dict:
+        n = call.data.get("n", self.n)
+        if n != self.n or self.closed:
+            return {"ok": False, "error": "The user interrupted before dispatch."}
         spec = next((t for t in self.config.tools if t.name == call.name), None)
         started, t0 = self.wall(), time.perf_counter()
         try:
@@ -1898,7 +1978,7 @@ class RealtimeSession(VoiceSession):
         result = result if isinstance(result, dict) else {"result": result}
         ms = round((time.perf_counter() - t0) * 1000)
         log = result.pop("_log", {}) if isinstance(result.get("_log"), dict) else {}
-        self._log({"kind": "partner-tool", "n": self.n, "callId": call.call_id, "name": call.name,
+        self._log({"kind": "partner-tool", "n": n, "callId": call.call_id, "name": call.name,
                    "args": json.dumps(call.args, ensure_ascii=False)[:500], "startT": started, "endT": self.wall(),
                    "ok": result.get("ok", "error" not in result), **({"error": result["error"]} if result.get("error") else {}),
                    "screenChange": False, "reportT": None, "confirmed": None, **log})
@@ -2020,7 +2100,31 @@ class RealtimeSession(VoiceSession):
             self._log({"kind": "partner-rounds-stopped", "n": n, "rounds": self._rounds_this_turn})
             self.respond("tool", n=n, tool_choice="none")
             return
-        self.respond("look" if looked else "tool", n=n)
+        self.respond("look" if looked else "tool", n=n, **self._receipt_response(tasks))
+
+    def _receipt_response(self, tasks: dict[str, asyncio.Task]) -> dict:
+        """Use the faster voice path only to say a single, checked outcome.
+
+        Stay on the normal policy for uncertain results, permissions and multi-tool rounds.
+        Never copy a tool's free text into developer instructions.
+        """
+        if len(tasks) != 1 or self._speaks_now() != "as-it-decides":
+            return {}
+        cid, task = next(iter(tasks.items()))
+        if task.cancelled() or task.exception() is not None:
+            return {}
+        result = task.result()
+        name = self._call_names.get(cid)
+        if not isinstance(result, dict) or not result.get("ok") or not result.get("said"):
+            return {}
+        verified_zoom = name == "zoom" and result.get("result") == "verified"
+        admitted = name == "start_researcher" and result.get("result") == "running" and result.get("researcher")
+        # Keep the instructions and tool definitions stable across calls. The
+        # session's direct policy already covers how to say these receipts.
+        if ((verified_zoom or admitted) and self.config.model in (MODEL, "gpt-realtime-2.1-mini")
+                and "reasoning" not in self.config.extra):
+            return {"reasoning": {"effort": "minimal"}}
+        return {}
 
     def _handoff_due(self, ids: list[str], quiet: float) -> str | None:
         """The facts for a hand-off's one progress line when it is due (HANDOFF_PROGRESS_AFTER_S quiet and one of its

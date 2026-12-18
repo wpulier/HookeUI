@@ -1,0 +1,85 @@
+/* Project overview, Assistant and researcher request share the Studio's palette and keyboard focus. */
+.pf-interactions {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));
+  gap:12px;
+  margin-bottom:18px;
+}
+.pf-interactions:empty {display:none}
+#project-overview-page .project-front button.pf-interaction {
+  display:grid;
+  text-align:left;
+  align-content:center;
+  gap:7px;
+  padding:18px 38px 18px 18px;
+  min-height:90px;
+  background:var(--mm-card);
+  border:1px solid var(--mm-line-strong);
+  border-radius:14px;
+  color:var(--mm-text);
+  position:relative;
+  white-space:normal;
+}
+.pf-interaction strong {font:600 16px/1.25 var(--mm-sans)}
+.pf-interaction small {color:var(--mm-text-2);font:400 13px/1.45 var(--mm-sans)}
+.pf-interaction::after {
+  position:absolute;right:19px;top:calc(50% - 5px);content:"";
+  width:8px;height:8px;border:solid var(--mm-accent);border-width:1.5px 1.5px 0 0;transform:rotate(45deg);
+}
+#project-overview-page .project-front button.pf-interaction:is(:hover,:focus-visible) {
+  border-color:var(--mm-accent);
+  background:color-mix(in srgb,var(--mm-accent) 8%,var(--mm-card));
+}
+.pf-optional summary {color:var(--mm-text-2);cursor:pointer;font-size:13px;padding:6px 0}
+.pf-optional[open] summary {margin-bottom:8px}
+#starters [data-starter][hidden] {display:none}
+#starters [data-starter]:disabled {cursor:default;opacity:.64}
+body[data-workspace-study='true'] .researcher-draft .study-view-notice .draft-link {
+  margin:0 10px 0 0;
+  min-height:28px;
+  padding:0;
+  color:var(--mm-accent);
+  background:none;
+  border:none;
+}
+.researcher-draft .study-view-notice span {display:block}
+.researcher-draft .draft-uses {overflow-wrap:anywhere}
+@media(max-width:650px){
+  body[data-workspace-study='true'] .researcher-draft .draft-page {padding:24px 16px}
+  body[data-workspace-study='true'] .researcher-draft .draft-foot {flex-wrap:wrap}
+  .researcher-draft .draft-foot button {width:100%}
+}
+.study-advanced > summary {cursor:pointer;color:var(--mm-text-2);padding:8px 0}
+.study-initiation .study-local-launch {display:grid;gap:10px;margin:14px 0 22px;padding:16px;border:1px solid var(--mm-line);border-radius:12px;background:var(--mm-card)}
+.study-initiation .study-local-launch p {margin:0;font:400 13px/1.5 var(--mm-sans);color:var(--mm-text-2)}
+.study-local-launch form[hidden] {display:none!important}
+.study-local-launch select {max-width:100%}
+
+#ask .live-options { font: 16px/1 system-ui; flex:none; cursor:pointer; color:var(--mm-text-2); border:0; background:none; border-radius:8px; min-width:22px; height:30px; padding:0 4px 6px; margin-left:-6px; }
+#ask .live-options:hover,#ask .live-options[aria-expanded=true] { background:var(--mm-hover);color:var(--mm-text); }
+.live-picker { position:fixed; inset:auto; margin:0; padding:10px; width:min(268px,calc(100vw - 32px)); max-height:70vh; overflow:auto; background:var(--mm-card); color:var(--mm-text); border:1px solid var(--mm-line-strong); border-radius:16px; box-shadow:0 14px 52px #0003; font-size:13px; }
+.live-picker strong,.live-picker small {display:block; padding:8px 10px}
+.live-picker small {line-height:1.45; color:var(--mm-text-2)}
+.live-picker button { display:flex; width:100%; align-items:center; justify-content:space-between; text-align:left; background:none; border:none; border-radius:9px; padding:9px 10px; color:inherit; font:inherit;cursor:pointer }
+.live-picker button:hover { background:var(--mm-hover) }
+.live-picker button:disabled {opacity:.65;cursor:default}
+.live-picker button[aria-pressed=true] {color:var(--mm-accent);background:color-mix(in srgb,var(--mm-accent) 8%, transparent)}
+.live-picker button[aria-pressed=true]::after {content:'✓'}
+.live-picker hr {border:none;border-top:1px solid var(--mm-line-strong); margin:8px}
+
+/* Keep the Stage visible and the four entry points scannable at narrow panel widths. */
+body[data-workspace-study='true'] #starters.starters:not([hidden]) { gap:3px; }
+body[data-workspace-study='true'] #starters.starters button[data-starter] {
+  min-height:38px; padding:9px 12px; border-radius:10px; box-shadow:none; background:transparent;
+}
+body[data-workspace-study='true'] #starters.starters button[data-starter]:is(:hover,:focus-visible):enabled {background:var(--mm-hover)}
+body[data-workspace-study='true'] #starters.starters [data-starter] > svg { grid-row:1; }
+body[data-workspace-study='true'] #starters.starters [data-starter] > span {
+  position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);
+}
+body[data-workspace-study='true'] #starters.starters [data-starter=research] { background:var(--mm-accent-soft); }
+body[data-workspace-study='true'] #starters.starters [data-starter=research] strong {color:var(--mm-accent)}
+body[data-workspace-study='true'] #starters.starters [data-starter=research] svg {stroke:var(--mm-accent)}
+body[data-workspace-study='true'] #ask .mm-composer-model:has(.mm-composer-model-needs:not([hidden])) .mm-composer-model-words {display:none}
+body[data-workspace-study='true'] #ask .mm-composer-model-needs:not([hidden])::before {content:'AI '}
+body[data-workspace-study='true'] #ask .mm-composer-where {max-width:62%}
