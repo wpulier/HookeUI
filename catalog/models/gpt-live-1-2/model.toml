@@ -1,0 +1,12 @@
+id = "gpt-live-1-2"
+name = "GPT-Live 1.2"
+runs = "cloud"
+version = "gpt-live-1.2"
+licence = ["openai-api"]
+kind = "cloud-model"
+what = "Hands-free or press-to-send voice with optional live specimen video"
+runner = "cloud"
+service = "openai"
+source = { url = "https://developers.openai.com/api/docs/models/gpt-live-1.2" }
+needs_to_run = ["key:OPENAI_API_KEY"]
+credit = { authors = "OpenAI", link = "https://developers.openai.com/api/docs/models/gpt-live-1.2" }

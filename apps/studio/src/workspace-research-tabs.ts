@@ -5,7 +5,7 @@ import {stopRequested} from './research-stop';
 import {tabMark} from './tab-marks';
 import {researchShows,type ResearchShows} from './workspace-model';
 
-/** Virtual researchers share the work Tab row but never enter the server layout or its 24-Tab cap. */
+/** Virtual researchers share the work Tab row but never enter the server layout or its 64-arrangement cap. */
 type Host={current:()=>boolean;row:HTMLElement;project:string;activeWorkId:string;homeWorkId?:string;activateWork:(id:string)=>Promise<boolean>;reorderWork:(ids:string[])=>void;refit?:()=>void};
 /** A researcher's or Study's Tab the person closed: what to say, and where its copy flies from (workspace-views.ts researchClosed). */
 export type ClosedTab={id:string;name:string;text:string;from:DOMRect|null;mark:Element|null;reopen:()=>void};

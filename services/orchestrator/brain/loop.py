@@ -1952,6 +1952,9 @@ class Brain:
         # Kept while the voice is off too: the next voice session gets them in its recap.
         self.voice_notes.append(text)
         del self.voice_notes[:-12]
+        update = getattr(self.voice, "chat_update", None)
+        if callable(update):
+            update(text)
 
 
 def step_key(tool: str, args: dict, aliases: dict) -> tuple:

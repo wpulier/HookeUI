@@ -416,6 +416,8 @@
     else (document.querySelector('.voice-session-controls .voice-session-end') || button).click();
     for (let i = 0; i < 120 && live() !== on; i++) await sleep(250);
     if (live() !== on) throw new Error(`Talk did not turn ${on ? 'on' : 'off'}`);
+    // The connecting press started capture. Discard it before the first clip.
+    if(on && state.talk==='press') window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
   }
 
   // The talk key: Playwright's trusted Control+Option when the driver lends it, else the Talk button held.
@@ -636,6 +638,19 @@
           if (step.interrupt) record.interrupt = true;
           const startedBefore = step.waitFor ? known() : null;
           if (step.assistant) record.assistant = step.assistant;
+          if (document.querySelector('.live-dock:not([hidden])') && plan.shareStage === true) {
+            const share = [...document.querySelectorAll('.live-dock button')].find(b=>b.textContent==='Share Stage');
+            if (share) {
+              share.click();
+              document.querySelector('.live-access button:last-child')?.click();
+              for(let n=0;n<30&&!document.querySelector('.live-dock')?.innerText.includes('Sharing');n++)await sleep(100);
+              if (!document.querySelector('.live-dock')?.innerText.includes('Sharing'))throw Error('Stage video was not shared');
+              ev({e:'stage-sharing',step:step.id});
+            }
+          }
+          if (mode === 'press') {
+            talkButton().click();record.down=Date.now();await sleep(150);
+          }
           if (mode === 'hold') {
             record.down = await hold(true);
             await sleep(150);
@@ -643,6 +658,7 @@
           const { start, end } = await play(`/voice-test/${plan.id}/${step.id}.wav`);
           Object.assign(record, { start, end });
           if (mode === 'hold') { await sleep(200); record.up = await hold(false); }
+          if (mode === 'press') { await sleep(80); talkButton().click();record.up=Date.now(); }
           state.steps.push(record);
           if (step.kind === 'restart') continue;
           if (step.takeover) { // the person takes over while the partner acts: at its first cue (a drive) after release,

@@ -8,6 +8,47 @@ const browser = await chromium.launch({ executablePath, headless: true });
 const page = await browser.newPage({ viewport: {width:1440, height:900} });
 page.setDefaultTimeout(20000);
 const errors = [];
+if(mode==='live'){
+  await page.context().grantPermissions(['microphone'], {origin:url});
+  await page.addInitScript(()=>{
+    window.voiceEvents=[];
+    // No physical capture, provider or public ICE servers. The remote endpoint
+    // runs in this page and counts decoded frames without retaining images.
+    const RTC=window.RTCPeerConnection;
+    let audio;
+    navigator.mediaDevices.getUserMedia=async()=>{
+      audio=new AudioContext();
+      const oscillator=audio.createOscillator(),dest=audio.createMediaStreamDestination();
+      oscillator.connect(dest); oscillator.start();
+      await audio.resume();
+      return dest.stream;
+    };
+    window.RTCPeerConnection=class extends RTC{
+      async setRemoteDescription(description){
+        console.log('Ask peer response',description.sdp==='answer',this.getSenders().map(s=>s.track?.kind||'no track').join());
+        if(description.sdp!=='answer')throw Error('Expected the isolated provider');
+        if(this.getSenders().some(s=>s.track?.kind==='audio'))throw Error('Manual microphone on peer');
+        const peer=window.remotePeer=new RTC();
+        peer.ontrack=e=>{
+          if(e.track.kind!=='video')return;
+          const remote=window.decoder=document.createElement('video');
+          remote.muted=true;remote.srcObject=new MediaStream([e.track]);void remote.play();
+        };
+        await peer.setRemoteDescription(this.localDescription);
+        const silence=audio.createMediaStreamDestination();
+        const transceiver=peer.getTransceivers().find(t=>t.receiver.track.kind==='audio');
+        transceiver.direction='sendonly';
+        await transceiver.sender.replaceTrack(silence.stream.getAudioTracks()[0]);
+        await peer.setLocalDescription(await peer.createAnswer());
+        if(peer.iceGatheringState!=='complete')await new Promise(resolve=>{
+          peer.onicegatheringstatechange=()=>{if(peer.iceGatheringState==='complete')resolve();};
+          setTimeout(resolve,1500);
+        });
+        return super.setRemoteDescription(peer.localDescription);
+      }
+    };
+  });
+}
 page.on('console', m => { if (m.text().startsWith('Ask')) console.log(m.text()); });
 page.on('pageerror', e => { errors.push(e.message); console.log(e.message); });
 await page.addInitScript(() => {
@@ -15,6 +56,15 @@ await page.addInitScript(() => {
   window.WebSocket = class extends WS {
     constructor(...args) {
       super(...args);
+      if (new URL(this.url).pathname === '/ws/voice' && window.voiceEvents) {
+        console.log('Ask voice options',new URL(this.url).searchParams.get('model'),new URL(this.url).searchParams.get('talk'));
+        this.addEventListener('message',e=>{
+          if(typeof e.data!=='string')return;
+          const {kind,data}=JSON.parse(e.data);
+          window.voiceEvents.push({kind,message:data?.message,at:performance.now()});
+          if(data?.message)console.log('Ask voice',data.message);
+        });
+      }
       if (new URL(this.url).pathname !== '/ws') return;
       this.addEventListener('message', event => {
         if (typeof event.data === 'string') {
@@ -56,7 +106,7 @@ try {
   await page.waitForFunction(() => document.querySelector('[data-starter="feed"]')?.getClientRects().length ||
     (document.body.dataset.studyNeutral !== 'true' && document.body.dataset.workspaceProject));
   if (await page.locator('[data-starter="feed"]').isVisible()) {
-    if (mode === 'start') await page.locator('[data-starter="feed"]').click();
+    if (mode !== 'reopen') await page.locator('[data-starter="feed"]').click();
     else await page.locator('.inv-recent-link[data-starter="recent:'+previous.project+'"]').click();
   }
   await page.waitForFunction(() => document.body.dataset.studyNeutral !== 'true' && document.body.dataset.workspaceProject);
@@ -78,7 +128,76 @@ try {
       await new Promise(resolve => setTimeout(resolve, 200));
     }
   }
-  if (mode === 'start') {
+  if(mode==='live'){
+    await page.screenshot({path:join(out,'first.png')});
+    const pick=async name=>{
+      await page.locator('.live-options').click();
+      await page.locator('.live-picker button').filter({hasText:name}).click();
+    };
+    await pick('GPT Live 1.2');
+    await pick('Press once');
+    await page.locator('.study-talk').click();
+    const dock=page.locator('.live-dock');
+    await dock.waitFor();
+    assert.match(await dock.innerText(),/Listening.*Stage private/);
+    console.log('Private audio session ready before connecting camera');
+    await page.keyboard.press('Escape');
+    const started=await page.request.post(bridge+'/feed?source=footage&footage=corpus%2Ftest-000.mp4');
+    assert.ok(started.ok());
+    await page.waitForFunction(()=>document.querySelector('.study-talk')?.getAttribute('aria-pressed')==='true');
+    await page.waitForTimeout(1200);
+    await dock.getByText('Share Stage',{exact:true}).click();
+    await page.locator('.live-access button').last().click();
+    await page.waitForFunction(()=>window.decoder?.videoWidth>0&&window.decoder.currentTime>.25);
+    console.log('Decoded Stage frames',await page.evaluate(()=>window.decoder.videoWidth));
+    const key=async()=>{await page.keyboard.down('Control');await page.keyboard.press('Alt');await page.keyboard.up('Control');};
+    const stage=page.locator('.stage canvas').first();
+    let prior;
+    for(const [index,x] of [0.41,0.56].entries()){
+      const bounds=await stage.boundingBox();
+      await page.mouse.move(bounds.x+bounds.width*x,bounds.y+bounds.height*.5);
+      await key();
+      await page.waitForTimeout(600);
+      await key();
+      await page.waitForFunction(n=>window.voiceEvents.filter(e=>e.kind==='tool_result').length===n,index+1);
+      const {regions}=await send({type:'scripted-provider',inspect:true});
+      console.log('Outline after request',index+1,regions);
+      assert.equal(regions.length,1);
+      if(prior){assert.notEqual(prior.id,regions[0].id);assert.ok(regions[0].center[0]>prior.center[0]);}
+      prior=regions[0];
+      await page.screenshot({path:join(out,'target-'+index+'.png')});
+    }
+    const targets=await page.evaluate(()=>window.voiceEvents.splice(0));
+    writeFileSync(join(out,'target-events.json'), JSON.stringify(targets));
+    const jobs=[];
+    for(const n of [1,2,3,4])jobs.push((await send({type:'scripted-provider',start:n})).researcher);
+    assert.equal(new Set(jobs).size,4);
+    await Promise.all(jobs.map(id=>waitForJob(id,'running')));
+    for(let n=1;n<=20;n++)await send({type:'scripted-provider',extra:n});
+    assert.ok((await tabs()).length>20);
+    await key();
+    await page.waitForTimeout(1300);
+    assert.deepEqual(await page.evaluate(()=>window.voiceEvents.filter(e=>['tool_call','output_transcript','live_submitted'].includes(e.kind))),[]);
+    assert.match(await dock.innerText(),/Listening.*Sharing/);
+    await page.screenshot({path:join(out,'listening.png')});
+    await key();
+    await page.waitForFunction(()=>window.voiceEvents.some(e=>e.kind==='tool_result'));
+    const events=await page.evaluate(()=>window.voiceEvents);
+    assert.equal(events.filter(e=>e.kind==='live_submitted').length,1);
+    assert.equal(events.filter(e=>e.kind==='tool_call').length,1);
+    assert.equal(events.filter(e=>e.kind==='live_status').length,0);
+    assert.ok((await tabs()).includes('Results'));
+    assert.deepEqual(await Promise.all(jobs.map(async id=>(await research(id)).status)),Array(4).fill('running'));
+    console.log('Verified voice action with', (await tabs()).length,'tabs and four researchers',jobs);
+    if(await dock.getByText('Stop sharing',{exact:true}).isVisible()){
+      await dock.getByText('Stop sharing',{exact:true}).click();
+    }
+    await page.waitForFunction(()=>document.querySelector('.live-dock').innerText.includes('Stage private'));
+    await dock.getByText('End',{exact:true}).click();
+    await dock.waitFor({state:'hidden'});
+    assert.ok((await research(jobs[0])).status==='running');
+    writeFileSync(join(out,'live-events.json'), JSON.stringify(events));
+  }else if (mode === 'start') {
     const staged = await page.request.post(bridge + '/feed?source=footage&footage=corpus%2Ftest-000.mp4');
     assert.ok(staged.ok());
     await page.waitForFunction(() => !!document.querySelector('#question'));
@@ -155,6 +274,7 @@ try {
   assert.deepEqual(errors,[]);
   console.log(mode,'passed');
 } catch(e) {
+  if(mode==='live')console.log(await page.evaluate(()=>[window.voiceEvents,document.querySelector('.voice-session-status')?.textContent,document.querySelector('#talk')?.dataset.state]));
   console.log((await page.locator('body').innerText()).slice(0,1150));
   throw e;
 } finally {

@@ -119,6 +119,10 @@ export class SessionHome {
     root.hidden = true;
     this.title.id = 'session-home-title';
     const lead = node('p', 'home-lead', 'Open a specimen');
+    const art = node('span','home-diatom');
+    art.setAttribute('aria-hidden','true');
+    const welcome = node('div','home-welcome');
+    welcome.append(art,lead,node('p','home-intro','Open a file, connect a camera, or start by talking to Hooke.'));
     const back = node('button', 'home-overview', 'View Project overview');
     back.type = 'button'; back.hidden = !actions.overview; back.onclick = () => actions.overview?.();
     const example = node('section', 'home-example');
@@ -131,7 +135,7 @@ export class SessionHome {
     this.exampleButton.type = 'button';
     this.exampleButton.addEventListener('click', () => this.actions.example());
     exampleText.append(node('h3', '', 'New here?'),
-      node('p', '', 'Try a real microscope image, with a short walkthrough. No account or API key needed.'));
+      node('p', '', 'Explore a real slide. No account or API key needed.'));
     example.append(preview, exampleText, this.exampleButton);
 
     // The live camera: its state, then what can be done.
@@ -229,7 +233,10 @@ export class SessionHome {
     } else research.hidden = true;
     // Under the ways in, once: a few small models to add, or Not now (starter-models.ts; Will, 2026-10-26). A fresh profile
     // lands here, on its current Project's empty Stage, so this is where a first launch sees it.
-    root.replaceChildren(this.title, lead, back, pair, research, example, starterOffer('stage'), this.recent, more, this.fileInput);
+    const extras=node('details','home-extras');
+    extras.append(node('summary','','Research and local models'),research,starterOffer('stage'));
+    if(research.hidden)extras.classList?.add('home-models-only');
+    root.replaceChildren(this.title,back,welcome,pair,example,extras,this.recent,more,this.fileInput);
   }
 
   isOpen(): boolean {
@@ -288,7 +295,7 @@ export class SessionHome {
   }
 
   private draw(): void {
-    const live = this.live.tone === 'live';
+    const live = this.live.tone === 'live' && !(this.mode==='camera' && this.problem);
     const none = this.live.tone === 'none'; // No camera chosen: calm, nothing to connect
     const problem = this.mode === 'camera' && !none ? this.problem : null;
     this.camera.dataset.tone = live ? 'live' : none ? 'none' : 'off';

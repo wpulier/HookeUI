@@ -1913,7 +1913,11 @@ class App:
                 if self.hub.execution.enabled:
                     self.hub.broadcast_execution(self.execution_wire())
                 voice = self.brain.voice
-                if voice is not None and not voice.closed and self.day.local_only:
+                if (voice is not None and not voice.closed and kind == "session-opened"
+                        and callable(getattr(voice, "invalidate", None))):
+                    voice.invalidate()
+                    asyncio.ensure_future(voice.close())
+                elif voice is not None and not voice.closed and self.day.local_only:
                     asyncio.ensure_future(voice.close())
                 elif voice is not None and not voice.closed:
                     asyncio.ensure_future(voice.inject(self.brain.voice_recap(), respond=False, source="recap",

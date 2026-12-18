@@ -403,7 +403,7 @@ private revision=0;private generation=0;private revealSequence=0;
     const next=structuredClone(this.layout),added:StudyRetainedView[]=[];
     for(const {tab,item,view:descriptor} of reply.completionAdditions){
      let view=next.views.find(v=>v.id===tab);
-     if(!view&&descriptor?.id===tab&&descriptor.kind==='output'&&next.views.length<24){
+     if(!view&&descriptor?.id===tab&&descriptor.kind==='output'&&next.views.length<64){
       view=structuredClone(descriptor) as WorkspaceView;next.views.push(view);bumpForSchema5(next);if(!this.openIds.includes(tab)&&!this.besideItsResearcher(view))this.openIds.push(tab);
      }else if(view&&descriptor&&(view.kind!=='output'||JSON.stringify(view.provenance)!==JSON.stringify(descriptor.provenance))){
       this.conflict=true;this.say('Not saved · Review completed results');this.recover.hidden=false;return;
@@ -607,7 +607,7 @@ private revision=0;private generation=0;private revealSequence=0;
    }
   }
   if(!target){
-   if(this.layout.views.length>=24)throw new Error('24 Tabs are saved. Remove one you no longer use to make room; its Data stays.');
+   if(this.layout.views.length>=64)throw new Error('64 Tabs are saved. Remove one you no longer use to make room; its Data stays.');
    target={id:uuid(),title:title.slice(0,80),input:{...input},specimen:{visible:true,rect:null},items:[],notes:[]};
    this.layout.schema=Math.max(4,this.layout.schema) as LayoutSchema;this.layout.views.push(target);this.changed();await this.flush();
    if(project!==this.session||generation!==this.generation)return false;
@@ -718,7 +718,7 @@ private revision=0;private generation=0;private revealSequence=0;
   * input, small in its corner, which goes away once something is placed there (Will, 30 Oct; feedAway). A Tab made for
   * or from something passes its specimen: hidden, so what it holds fills it; a run's result Tab filling, as it draws
   * there. */
- private async addView(title?:string,activate=true,specimen?:WorkspaceView['specimen']){if(this.changing||this.navigating||this.openingInput)return;const session=this.session,generation=this.generation;if(this.layout.views.length>=24){this.opts.notice('24 Tabs are saved. Remove one you no longer use to make room; its Data stays.');this.manage();return;}
+ private async addView(title?:string,activate=true,specimen?:WorkspaceView['specimen']){if(this.changing||this.navigating||this.openingInput)return;const session=this.session,generation=this.generation;if(this.layout.views.length>=64){this.opts.notice('64 Tabs are saved. Remove one you no longer use to make room; its Data stays.');this.manage();return;}
   this.capture();await this.flush();if(session!==this.session||generation!==this.generation||this.changing||this.navigating||this.openingInput||this.dirty||this.conflict)return;const input=this.opts.captureInput?.();const v:WorkspaceView={...(input?{input:{...input}}:{}),id:uuid(),title:(title?.trim()||`Tab ${this.layout.views.length+1}`).slice(0,80),specimen:specimen??{visible:true,rect:this.floatingRect()},items:[],notes:[]};if(!specimen)this.pips().add(v.id);this.layout.views.push(v);this.openIds.push(v.id);this.loaded.add(v.id);this.changed();if(activate)await this.activate(v.id);else{this.navSave();this.render();}return v.id;
  }
  private render(){
@@ -801,7 +801,7 @@ private revision=0;private generation=0;private revealSequence=0;
   if(this.opts.leaveResearch&&!this.opts.leaveResearch(()=>{void this.openReaderTab(item,owner).catch(error=>this.opts.notice(error));}))return false;
   const same=this.layout.views.find(v=>{const shown=readerItem(v);return !!shown&&shown.resource.day===item.resource.day&&shown.resource.id===item.resource.id&&shown.resource.version===item.resource.version;});
   if(same)return this.goTo(same.id,owner);
-  if(this.layout.views.length>=24)throw new Error('24 Tabs are saved. Remove one you no longer use to make room; its Data stays.');
+  if(this.layout.views.length>=64)throw new Error('64 Tabs are saved. Remove one you no longer use to make room; its Data stays.');
   this.capture();await this.flush();
   if(!this.ownsTabChoice(owner)||this.dirty||this.conflict)throw new Error('The layout isn’t saved. Use Retry on the layout line, then open it again.');
   const view=readerView(uuid(),item);
@@ -989,7 +989,7 @@ private revision=0;private generation=0;private revealSequence=0;
   * moving or closing one leaves the other Tab as it was. */
  private async duplicateTab(){
   let source=this.active();if(!source||this.changing||this.navigating||this.openingInput)return;
-  if(this.layout.views.length>=24){this.opts.notice('24 Tabs are saved. Remove one you no longer use to make room; its Data stays.');this.manage();return;}
+  if(this.layout.views.length>=64){this.opts.notice('64 Tabs are saved. Remove one you no longer use to make room; its Data stays.');this.manage();return;}
   const session=this.session,generation=this.generation,sourceId=source.id;this.capture();await this.flush();
   if(session!==this.session||generation!==this.generation||this.changing||this.navigating||this.openingInput||this.dirty||this.conflict)return;
   // The save may have brought newly placed results (and a new layout object): copy the Tab as it is now.
@@ -1550,7 +1550,7 @@ private revision=0;private generation=0;private revealSequence=0;
    const latest=await this.readLayout(project);
    if(!current())return;if(!latest.ok){report(latest.error);return;}
    const copies=candidate.value.layout.views.filter((v:WorkspaceView)=>chosen.has(v.id));
-   if(latest.layout.views.length+copies.length>24){report('Not enough room. Your recovery is kept. Choose Use saved layout, keep recovery, then Remove an arrangement to free space.');return;}
+   if(latest.layout.views.length+copies.length>64){report('Not enough room. Your recovery is kept. Choose Use saved layout, keep recovery, then Remove an arrangement to free space.');return;}
    const recoveredIds:string[]=[];
    for(const old of copies){const v=structuredClone(old);v.id=uuid();recoveredIds.push(v.id);v.title=`${v.title} (recovered)`.slice(0,80);renewPlacements(v,uuid);for(const item of v.items){if(!LAYOUT_SCHEMAS.includes(candidate.value.layout.schema)){delete item.position;item.geometryUnavailable=true;}}latest.layout.views.push(v);}
    latest.layout.schema=Math.max(latest.layout.schema,candidate.value.layout.schema);

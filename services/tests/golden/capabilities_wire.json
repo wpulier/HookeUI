@@ -14525,6 +14525,34 @@
     },
     {
      "available": true,
+     "id": "gpt-live-1.2",
+     "label": "GPT Live 1.2",
+     "licence": "OpenAI API: OpenAI services agreement",
+     "models": [
+      "OpenAI API"
+     ],
+     "note": "Hands-free or press to talk with optional specimen video",
+     "readiness": {
+      "group": "Ready",
+      "next": null,
+      "status": "ready",
+      "steps": [],
+      "word": "Ready"
+     },
+     "runs": "cloud",
+     "said": "GPT Live 1.2 (cloud)",
+     "sources": [
+      {
+       "licence": "OpenAI services agreement",
+       "title": "OpenAI API (GPT-Live voice, GPT vision, research, GPT Image)",
+       "url": "https://openai.com/policies/services-agreement"
+      }
+     ],
+     "tier": "terms",
+     "why": ""
+    },
+    {
+     "available": true,
      "id": "gpt-live-1.1",
      "label": "GPT-Live 1.1",
      "licence": "OpenAI API: OpenAI services agreement",
@@ -16220,6 +16248,26 @@
    "id": "talk",
    "kind": "method",
    "options": [
+    {
+     "available": true,
+     "id": "press",
+     "label": "Press to talk",
+     "licence": "",
+     "models": [],
+     "note": "press once to listen, press again to send, Escape to discard",
+     "readiness": {
+      "group": "Ready",
+      "next": null,
+      "status": "ready",
+      "steps": [],
+      "word": "Ready"
+     },
+     "runs": "",
+     "said": "Press to talk",
+     "sources": [],
+     "tier": "open",
+     "why": ""
+    },
     {
      "available": true,
      "id": "hold",

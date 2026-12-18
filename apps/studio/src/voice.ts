@@ -13,7 +13,8 @@ import { chooseMicrophone, listInputs, MicChoiceError, onMicrophonePick, openMic
 import { PARTNER_MESSAGES, studioSocketURL, type PartnerCommand, type PartnerMessage } from './protocol';
 
 /** The voice that hears, sees and acts in one model (options.py VOICE "gpt-realtime-2.1"). */
-import {fullVoice,isGemini,needsPeer} from './live-voice';
+import type {LiveStage} from './live-stage';
+import {fullVoice,isGemini,needsPeer,live12} from './live-voice';
 export const PARTNER_VOICE = fullVoice;
 /** After release the microphone stays on this long: the last word is still in flight when the server commits. */
 export const MIC_TAIL_MS = 300;
@@ -42,7 +43,7 @@ export type VoiceState = 'off' | 'connecting' | 'live' | 'error';
 
 export interface VoiceTarget {
   route?: 'auto';
-  talk?: 'open'|'hold';
+  talk?: 'open'|'hold'|'press';
   model?: string;
   trial?: string;
   arm?: string;
@@ -162,7 +163,12 @@ export class VoiceClient {
   private duplex = false;
   /** How this session hears you (its model announcement): "hold" (hold to talk), "open", or null (GPT-Live); undefined
    * until the session has announced its model. */
-  talkMode: 'hold' | 'open' | null | undefined = undefined;
+  stage?:LiveStage;
+  anchor:()=>{frame?:number; point?:number[]} = ()=>({});
+  isLive12=false;
+  private separate=false;
+  private get manual(){return this.talkMode==='hold'||this.talkMode==='press';}
+  talkMode: 'hold' | 'press' | 'open' | null | undefined = undefined;
   /** The partner's own messages (snapshot requests, marks): main.ts answers them. */
   onPartner: ((message: PartnerMessage) => void) | null = null;
   /** The voice's audio silenced (true) by a press, or heard again (false). */
@@ -172,7 +178,10 @@ export class VoiceClient {
   private inputTimer: ReturnType<typeof setTimeout> | null = null;
 
   private signalInput(): void {
-    if (this.inputTimer === null) this.onInput?.(true);
+    if (this.inputTimer === null) {
+      if(this.isLive12 && this.stage?.shared) this.tellVoice({type:'live-anchor',...this.anchor()});
+      this.onInput?.(true);
+    }
     else clearTimeout(this.inputTimer);
     this.inputTimer = setTimeout(() => this.clearInput(), 220);
   }
@@ -271,7 +280,7 @@ export class VoiceClient {
           if (attempt === this.connectionAttempt && !this.muted) this.report('capture-stalled');
         }, 5_000);
         this.onLevel(this.muted ? 0 : event.data.level);
-        const active = this.providerReady && !this.muted && this.talkMode !== 'hold' && gate.observe(event.data.pcm);
+        const active = this.providerReady && !this.muted && !this.manual && gate.observe(event.data.pcm);
         if (active) this.signalInput();
         if (active && (this.outputSpeaking || this.outputMuted)) {
           if (!this.outputMuted) this.muteOutput();
@@ -281,7 +290,7 @@ export class VoiceClient {
         // Over WebRTC the microphone goes to OpenAI on its own track; here it only drives the meter.
         // The provider must acknowledge session.start before accepting input. Do not
         // retain pre-ready speech and replay it after setup or into another session.
-        if (this.providerReady && !this.peer && !this.muted && (this.talkMode !== 'hold' || this.micOpen)
+        if (this.providerReady && (!this.peer || this.separate) && !this.muted && (!this.manual || this.micOpen)
             && this.socket?.readyState === WebSocket.OPEN && this.socket.bufferedAmount < 24_000) this.socket.send(event.data.pcm);
       };
       source.connect(capture);
@@ -311,6 +320,8 @@ export class VoiceClient {
       return;
     }
     if (attempt !== this.connectionAttempt) return;
+    this.isLive12=resolved.model===live12;
+    this.separate=this.isLive12 && (resolved.talk==='hold'||resolved.talk==='press');
     this.duplex = resolved.model === 'gemini-live-duplex-1';
     const { connectionGrant, ...queryTarget } = resolved;
     const params = new URLSearchParams(Object.entries(queryTarget).filter(([, v]) => v) as [string, string][]);
@@ -370,7 +381,7 @@ export class VoiceClient {
           }
           if (message.kind === 'model') {
             const talk = message.data?.talk;
-            this.talkMode = talk === 'hold' ? 'hold' : talk === 'open' ? 'open' : null;
+            this.talkMode = talk === 'press' ? 'press' : talk === 'hold' ? 'hold' : talk === 'open' ? 'open' : null;
             this.applyMic();
           }
           if (message.kind === 'ready') { this.providerReady = true; this.maybeReady(); }
@@ -383,7 +394,7 @@ export class VoiceClient {
           if (message.kind === 'turn_complete' && !this.outputSpeaking) this.phase(this.muted ? 'muted' : 'listening');
           if (message.kind === 'interrupted') {
             this.clearResponseTimer();
-            if (this.talkMode !== 'hold') {
+            if (!this.manual) {
               this.muteOutput();
               this.restoreOutputSoon();
             } else this.flush();
@@ -452,7 +463,7 @@ export class VoiceClient {
       this.applyMic(); // keep a replacement track muted before attaching it
       for (const peer of [this.peer, this.nextPeer]) {
         for (const sender of peer?.getSenders?.() ?? []) {
-          if (!sender.track || sender.track.kind === 'audio') void sender.replaceTrack(track ?? null).catch(() => {});
+          if (!this.separate && (sender.track?.kind === 'audio'||(!sender.track&&!this.isLive12))) void sender.replaceTrack(track ?? null).catch(() => {});
         }
       }
       if (this.micContext && this.capture) {
@@ -474,7 +485,9 @@ export class VoiceClient {
     if (!mic) return null;
     const peer = new RTCPeerConnection();
     this.applyMic(); // wait for the server to announce the turn mode before transmitting
-    mic.getTracks().forEach((track) => peer.addTrack(track, mic));
+    if(this.separate)peer.addTransceiver('audio',{direction:'recvonly'});
+    else mic.getTracks().forEach((track) => peer.addTrack(track, mic));
+    if(this.isLive12)this.stage?.prepare(peer);
     peer.createDataChannel('oai-events');
     peer.onconnectionstatechange = () => {
       // Only the connection in use speaks for the call: a renewed one's old connection may fail on its way out.
@@ -562,6 +575,7 @@ export class VoiceClient {
    * audio element, again every RECOVER_RETRY_MS until one connects; after RECOVER_MS Talk ends and says so. */
   private recover(attempt: number): void {
     if (attempt !== this.connectionAttempt) return;
+    if (this.isLive12) { this.fail(RECOVER_FAILED); return; }
     if (!this.recovery) {
       this.phase('reconnecting');
       const deadline = setTimeout(() => {
@@ -599,7 +613,7 @@ export class VoiceClient {
   }
 
   /** One of the partner's messages to the server (talk, snapshot, marks-shown, offer); false when not connected. */
-  tellVoice(command: PartnerCommand): boolean {
+  tellVoice(command: PartnerCommand | {type:'live-anchor'|'live-share'|'live-correct'; enabled?:boolean;frame?:number;point?:number[]}): boolean {
     if (this.socket?.readyState !== WebSocket.OPEN) return false;
     this.socket.send(JSON.stringify(command));
     return true;
@@ -616,13 +630,13 @@ export class VoiceClient {
     this.muteOutput();
     if (this.micTimer !== null) { clearTimeout(this.micTimer); this.micTimer = null; }
     this.micOpen = true; this.applyMic();
-    this.tellVoice({ type: 'talk', down: true, n });
+    this.tellVoice({ type: 'talk', down: true, n, ...(this.isLive12 ? this.anchor() : {}) });
   }
 
   /** Released: the turn goes to the model; the microphone closes a moment later (MIC_TAIL_MS). */
   talkUp(n: number): void {
     this.tellVoice({ type: 'talk', down: false, n });
-    this.closeMicSoon(MIC_TAIL_MS);
+    this.closeMicSoon(this.separate || this.talkMode==='press' ? 0 : MIC_TAIL_MS);
     this.restoreOutputSoon();
   }
 
@@ -641,7 +655,7 @@ export class VoiceClient {
 
   /** In hold mode the microphone is on only while held; otherwise as muted says. */
   private applyMic(): void {
-    const on = !this.muted && this.talkMode !== undefined && (this.talkMode !== 'hold' || this.micOpen);
+    const on = !this.muted && this.talkMode !== undefined && (!this.manual || this.micOpen);
     this.mic?.getAudioTracks().forEach((track) => (track.enabled = on));
   }
 
@@ -819,6 +833,7 @@ export class VoiceClient {
     this.silent?.disconnect();
     this.silent = null;
     this.flush();
+    this.stage?.reset();
     this.peer?.close();
     this.peer = null;
     this.nextPeer?.close();

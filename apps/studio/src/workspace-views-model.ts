@@ -68,7 +68,7 @@ export function rebasedLayout(local:WorkspaceLayout,server:{schema?:number;views
  const knownViews=new Set((known.views??[]).map(v=>v.id)),knownPlaced=placements(known.views),here=placements(next.views);
  for(const view of server.views??[]){
   const mine=next.views.find(v=>v.id===view.id);
-  if(!mine){if(!knownViews.has(view.id)&&next.views.length<24)next.views.push(structuredClone(view));continue;}
+  if(!mine){if(!knownViews.has(view.id)&&next.views.length<64)next.views.push(structuredClone(view));continue;}
   for(const item of view.items)if(item.placementId&&!here.has(item.placementId)&&!knownPlaced.has(item.placementId))mine.items.push(structuredClone(item));
   for(const note of view.notes)if(note.placementId&&!here.has(note.placementId)&&!knownPlaced.has(note.placementId))mine.notes.push(structuredClone(note));
  }

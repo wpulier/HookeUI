@@ -296,3 +296,122 @@ body[data-workspace-study=true] .stage-corner .player { --mm-iodine: var(--mm-se
 body[data-workspace-study=true] .stage-corner .play-pause { color: var(--mm-page); }
 body[data-workspace-study=true] .stage-corner .playhead { height: 16px; }
 body[data-workspace-study=true] .stage-corner .play-pause:hover { box-shadow: 0 0 0 3px var(--mm-selection-soft); }
+
+body[data-study-neutral=true] .study-talk,
+.study-window-actions button[hidden] { display:none; }
+.study-window-actions .study-talk {
+  color:var(--mm-selection);
+  background:var(--mm-selection-soft);
+  padding-inline:12px;
+  font-weight:550;
+}
+.study-window-actions .study-talk::before {
+  content:'';
+  width:12px;
+  height:14px;
+  background:linear-gradient(currentColor 0 0) 0 50% / 2px 5px,
+             linear-gradient(currentColor 0 0) 33% 50% / 2px 11px,
+             linear-gradient(currentColor 0 0) 66% 50% / 2px 14px,
+             linear-gradient(currentColor 0 0) 100% 50% / 2px 7px;
+  background-repeat:no-repeat;
+}
+@media (max-width:850px) {
+  .study-window-actions .study-talk { font-size:0; gap:0; }
+}
+/* Keep camera consent and the microphone reachable even with Assistant closed. */
+.live-dock, .live-access {
+  color: var(--mm-text);
+  background: var(--mm-card);
+  border: 1px solid var(--mm-line-strong);
+  box-shadow: 0 4px 20px #0002;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.live-dock:not([hidden]) {
+  display:flex;
+  position:fixed;
+  z-index: 155;
+  top: 54px;
+  left: 50%;
+  transform:translateX(-50%);
+  max-width:calc(100vw - 32px);
+  width:max-content;
+  padding:4px 6px 4px 12px;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:4px;
+  border-radius:14px;
+}
+.live-dock span { margin-right:8px; }
+.live-dock button, .live-access button {
+  cursor:pointer;
+  font:inherit;
+  font-weight: 500;
+  color:inherit;
+  padding:6px 10px;
+  border-radius:9px;
+  background:var(--mm-hover);
+  border:0;
+}
+.live-dock button:hover, .live-access button:hover { background:var(--mm-selection-soft); }
+.live-access { max-width:min(326px,85vw); padding:18px; border-radius:16px; font-size:14px; }
+.live-access button:last-child { background:var(--mm-text); color:var(--mm-card); margin-left:6px; }
+@media (min-width:980px) {
+  .study-bar .live-dock:not([hidden]) {
+    position:static;
+    transform:none;
+    flex:0 1 auto;
+    flex-wrap:nowrap;
+    font-size:12px;
+    padding:3px 4px 3px 10px;
+    box-shadow:none;
+    border-color:var(--mm-line);
+  }
+  .study-bar .live-dock button { white-space:nowrap; }
+}
+.live-dock[hidden] { display:none; }
+/* A quiet first view. Both acquisition paths and the example remain direct actions. */
+body.studio-shell[data-workspace-study=true] .stage .session-home {
+  width:min(590px,calc(100% - 32px));
+  border-radius:20px;
+  background:color-mix(in srgb,var(--mm-bar) 96%,transparent);
+  box-shadow:0 16px 56px #0002;
+}
+.session-home .home-welcome { text-align:center; padding: 8px 0 20px; }
+body.studio-shell[data-workspace-study=true] .session-home .home-welcome .home-lead {
+  font: 550 28px/1.2 var(--mm-sans);
+  letter-spacing:-.85px;
+  margin:8px 0;
+}
+.session-home .home-welcome .home-intro {font-size:13px; color:var(--mm-text-2); margin:0;}
+.session-home .home-diatom {
+  display:inline-block;
+  position:relative;
+  width:74px;
+  height:28px;
+  border:1px solid currentColor;
+  color:var(--mm-selection);
+  border-radius:65% 35% 65% 35% / 70% 35% 65% 30%;
+  transform:rotate(-24deg);
+  margin:14px 0 8px;
+  background:repeating-linear-gradient(86deg,transparent 0 3px,color-mix(in srgb,currentColor 42%,transparent) 3px 4px);
+  box-shadow:0 0 32px var(--mm-selection-soft),inset 0 0 0 2px var(--mm-bar);
+}
+.home-diatom::before,.home-diatom::after {
+  content:''; position:absolute; inset:46% 8%; background:currentColor; border-radius:50%;
+}
+.home-diatom::after {inset:32% 43%; box-shadow:0 0 0 2px var(--mm-bar);}
+body.studio-shell[data-workspace-study=true] .session-home .home-camera {
+  background:var(--mm-hover); box-shadow:inset 0 0 0 1px var(--mm-line);
+}
+body.studio-shell[data-workspace-study=true] .session-home .home-add {border-radius:12px;}
+body.studio-shell[data-workspace-study=true] .session-home .home-extras {
+  padding:12px 0; margin-top:12px; border-top:var(--df-rule); color:var(--mm-text-2);
+}
+.home-extras summary {cursor:pointer; font-size:13px; font-weight:500;}
+.home-extras summary:hover { color:var(--mm-text); }
+.home-models-only:not(:has(.starter-offer-in-stage:not([hidden]))) { display:none; }
+@media (max-height:730px) {
+  .session-home .home-diatom {display:none;}
+  .session-home .home-welcome {padding:0 0 10px;}
+}

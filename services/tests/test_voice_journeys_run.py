@@ -157,7 +157,7 @@ def test_score_only_rescores_kept_runs_without_starting_anything(tmp_path, monke
     assert "Standard met: yes" in (out / "scoreboard.md").read_text()
 
 
-def test_compare_switches_the_default_only_when_the_one_brain_meets_every_line(tmp_path):
+def test_compare_separates_microphones_and_never_promotes_a_model(tmp_path):
     rt, live = tmp_path / "rt", tmp_path / "live"
     kept_run(rt)
     plan = {**PLAN, "id": "synthetic"}
@@ -166,9 +166,10 @@ def test_compare_switches_the_default_only_when_the_one_brain_meets_every_line(t
     live_result = run.write_results(live, plan, {"voice": "gpt-live-1", "talk": "open"})
     board = compare.compare([live_result, good_result])
     assert "gpt-live-1 (open, 1 runs)" in board and "gpt-realtime-2.1 (hold, 1 runs)" in board
-    assert "default to the one brain with hold to talk: yes**" in board
+    assert "Hold microphone trials" in board and "Open microphone trials" in board
+    assert "No default change" in board and "gpt-realtime-2.1 meets standard" in board
     good_result["meets"] = False
-    assert "default to the one brain with hold to talk: no**" in compare.compare([live_result, good_result])
+    assert "gpt-realtime-2.1 incomplete or below standard" in compare.compare([live_result, good_result])
 
 
 def expects_of(plan: dict, step_id: str) -> dict:
