@@ -135,7 +135,12 @@ final class BetaUI: XCTestCase {
             XCTAssertTrue(log.contains("installing update 0.11.0 after user approval"))
             let running = XCUIApplication(url:installed)
             XCTAssertTrue(running.wait(for:.runningForeground,timeout:35))
-            if running.buttons["OK"].waitForExistence(timeout:8) { running.buttons["OK"].click() }
+            // The Mac also exposes a Touch Bar copy of OK. Confirm the post-update sheet itself.
+            let ok = running.windows["HookeUI Beta"].sheets.buttons["OK"].firstMatch
+            XCTAssertTrue(ok.waitForExistence(timeout:12))
+            running.typeKey(.return,modifierFlags:[])
+            try await sleepBriefly()
+            XCTAssertFalse(ok.exists)
         } else {
             let before = log.components(separatedBy: "studio ready at").count
             print("Checkpoint closing test instance through XCUITest")
