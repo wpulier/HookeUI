@@ -505,10 +505,10 @@ body[data-workspace-study='true'] .study-overlay[data-surface='settings'], body[
 /* Sans-serif only (#440 decision): the start page's headline and lead in the shell's own face. */
 body[data-workspace-study='true'] .session-home :is(.home-title, .home-lead, .home-add-title), body[data-workspace-study='true'] .home-add .home-add-title { font-family: var(--mm-sans) !important; font-style: normal !important; font-weight: 600; letter-spacing: -0.01em; }
 
-body[data-workspace-study='true'] .project-launcher-sheet {
-  width: min(920px, calc(100vw - clamp(16px, 9vw, 120px)));
-  height: auto; max-height: calc(100dvh - clamp(16px, 9vh, 96px));
+body[data-workspace-study='true'] dialog.study-overlay.project-launcher-sheet[open] {
+  width: min(660px, calc(100vw - 24px));
+  height: fit-content; max-height: calc(100dvh - clamp(16px, 9vh, 96px));
 }
 .project-launcher-sheet > header { flex: none; }
 .project-launcher-sheet > header button[hidden] { display: none; }
-.project-launcher-sheet > header h2:focus { outline: none; }
+body[data-workspace-study=true] .study-overlay.project-launcher-sheet > header h2:focus-visible { outline: none; }

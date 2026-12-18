@@ -1,0 +1,47 @@
+name: Installed Mac app
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published Beta version
+        required: true
+        type: string
+      previous:
+        description: Previous Beta version
+        required: true
+        type: string
+      revision:
+        description: Exact accepted candidate source SHA
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  installed:
+    runs-on: macos-15
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [first, update]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise the signed Beta on a fresh Mac
+        working-directory: packaging/macos/tests/installed
+        env:
+          HOST_TYPE: ${{ runner.environment }}
+          VERSION: ${{ inputs.version }}
+          PREVIOUS: ${{ inputs.previous }}
+          REVISION: ${{ inputs.revision }}
+          SCENARIO: ${{ matrix.scenario }}
+        run: bash check.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installed-${{ matrix.scenario }}
+          path: packaging/macos/tests/installed/*.xcresult
+          retention-days: 7

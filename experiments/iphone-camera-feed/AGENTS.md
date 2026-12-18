@@ -169,3 +169,7 @@ success only while the bridge reports live, health is good and the preview
 has pixels. A disconnect clears success. Studio keeps its existing menu.
 The Assistant reads the quiet checklist via camera_status. It never opens
 the phone or changes the input.
+
+The packaged Mac launcher supplies a random, non-secret HOOKE_LAUNCH_ID for each start. Both services
+include it as launchId in /api/health only when present. This lets the native app reject a server left
+from another launch. It grants no access and must never be used for authentication.

@@ -1656,6 +1656,12 @@ launcher.hidden=true;
 launcher.setAttribute('aria-label','Start or open a Project');
 const launcherAssistant = new LauncherAssistant();
 const starter = new InvestigationLauncher({
+  talk: async () => {
+    const visit = launcherVisit;
+    if (!await beginStarter()) return;
+    if (launcherVisit !== visit + 1 || !launcher.hidden || !tabs?.active || tabs.active !== bridge.state().session) return;
+    document.dispatchEvent(new Event('hooke-header-talk'));
+  },
   microscope: async () => {
     const token=(window as Window & {hookeStudioToken?:string}).hookeStudioToken;
     const response=await fetch('/api/launcher-microscope',{method:'POST',cache:'no-store',headers:{
@@ -1700,16 +1706,17 @@ const starter = new InvestigationLauncher({
 });
 let researchRequest:{content:string;id:string}|undefined;
 const starterModels=starterOffer('welcome');
-launcher.append(starter.root,starterModels);
+starter.more.append(starterModels);
+launcher.append(starter.root);
 const launcherSheet = el('dialog', 'study-overlay project-launcher-sheet');
 const launcherHeader = el('header', 'study-overlay-header');
-const launcherTitle = el('h2', '', 'New Project');
+const launcherTitle = el('h2', '', 'Projects');
 launcherTitle.id = 'new-project-sheet-title';
 launcherTitle.tabIndex = -1;
 launcherSheet.setAttribute('aria-labelledby', launcherTitle.id);
 const closeLauncher = button('×', cancelLauncher, 'study-close');
 closeLauncher.setAttribute('aria-label', 'Close New Project');
-launcherHeader.append(launcherTitle, closeLauncher);
+launcherHeader.append(hookeImage.cloneNode(), hookeLightImage.cloneNode(), launcherTitle, closeLauncher);
 launcherSheet.append(launcherHeader, launcher);
 document.body.append(launcherSheet);
 launcherSheet.addEventListener('cancel', event => {

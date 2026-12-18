@@ -132,6 +132,7 @@ class StatusMixin:
                 last_start_age=last_start_age,
             )
             return {
+                **({"launchId": launch} if (launch := os.environ.get("HOOKE_LAUNCH_ID")) else {}),
                 "ok": state == "live",
                 "state": state,
                 "stateLabel": state_label,

@@ -1,0 +1,35 @@
+name: VerifyBeta
+options:
+  deploymentTarget:
+    macOS: '14.0'
+settings:
+  SWIFT_VERSION: '5.0'
+  GENERATE_INFOPLIST_FILE: YES
+  CODE_SIGN_IDENTITY: "-"
+  CODE_SIGN_STYLE: Manual
+  ENABLE_HARDENED_RUNTIME: NO
+targets:
+  RunnerHost:
+    type: application
+    platform: macOS
+    sources: [Host]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: org.hookeui.qa.host
+  PublishedTests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources: [Tests]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: org.hookeui.qa.published
+      TEST_TARGET_NAME: RunnerHost
+    dependencies:
+      - target: RunnerHost
+schemes:
+  VerifyBeta:
+    build:
+      targets:
+        RunnerHost: all
+        PublishedTests: [test]
+    test:
+      targets:
+        - PublishedTests
