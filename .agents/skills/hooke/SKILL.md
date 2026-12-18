@@ -17,10 +17,10 @@ Project, recorded as done by you, and visible to the researcher in the Hooke win
 ## Find the command
 
 - Stable: `/Applications/HookeUI.app/Contents/Helpers/hooke`
-- Beta: `/Applications/HookeUI Beta.app/Contents/Helpers/hooke`
+- Beta installed by your agent: `"$HOME/Applications/HookeUI Beta.app/Contents/Helpers/hooke"`
+- Beta installed for all users: `/Applications/HookeUI Beta.app/Contents/Helpers/hooke`
 
-If both are installed, ask the researcher which one they use. Call it by its full path, and quote the path because it
-may contain a space.
+Use the channel the researcher requested. For repository tasks prefer the user-installed Beta, then the system Beta. If Stable and Beta are both installed and the requested channel is unclear, ask which to use. Quote the full path.
 
 Pass `--agent <claude-code|codex|cursor|other>` on every command: it says which connection is yours. Below, `hooke`
 means the path with your `--agent`.
