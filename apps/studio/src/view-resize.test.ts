@@ -4,6 +4,7 @@
 // the whole frame and eyepiece switch stays.
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { View, placeFrame } from './view';
+import { stageFraming } from './stage-framing';
 import type { Frame, FrameHeader } from './protocol';
 
 const noop: unknown = new Proxy(function () {}, { get: () => noop, apply: () => noop });
@@ -74,4 +75,59 @@ test('the same size again changes nothing: no snap, a glide in progress goes on'
   expect(inner.placement.scale).toBe(between);
   now += 16; inner.draw();
   expect(Math.abs(inner.placement.scale - target(1008, 736, true).scale)).toBeGreaterThan(1e-4);
+});
+
+function control(view: View) {
+  let click!: () => void;
+  let pressed = '';
+  const button = {
+    addEventListener: (_: string, handler: () => void) => { click = handler; },
+    setAttribute: (key: string, value: string) => { if (key === 'aria-pressed') pressed = value; },
+  };
+  const framing = stageFraming(view, button as unknown as HTMLButtonElement, vi.fn());
+  return { ...framing, click, pressed: () => pressed };
+}
+
+test('the live view holds the entire camera frame and pointer position as the inferred disc comes and goes', () => {
+  const view = new View(canvas as unknown as HTMLCanvasElement);
+  const inner = view as unknown as Inner;
+  const framing = control(view);
+  expect(framing.pressed()).toBe('true');
+  const discs: FrameHeader['fov'][] = [null, [98, 183, 1145], [618, 300, 626], [489, 328, 779], [640, 360, 312]];
+  const scale = size.width / 1280;
+  const top = (size.height - 720 * scale) / 2;
+  for (let i = 0; i < 120; ++i) {
+    const fov = discs[i % discs.length];
+    view.setFrame({ ...frame(), header: { ...header, id: i, w: 1280, h: 720, fov } });
+    now += 16; inner.draw();
+    expect(inner.placement).toMatchObject({ ox: 0, oy: top, scale });
+    expect(view.toFrame(40 * scale, top + 50 * scale)).toEqual([40, 50]);
+    expect(view.toFrame(200, top - 1)).toBeNull();
+    expect(view.header?.fov).toEqual(fov);
+  }
+});
+
+test('a saved image or an old preference cannot reframe the camera, and explicit camera choices survive reload', () => {
+  const storage = new Map([['whole-frame', '']]);
+  vi.stubGlobal('localStorage', { getItem: storage.get.bind(storage), setItem: storage.set.bind(storage) });
+  const view = new View(canvas as unknown as HTMLCanvasElement);
+  const framing = control(view);
+  expect(view.wholeFrame).toBe(true);
+  framing.show('asset');
+  expect(framing.pressed()).toBe('false');
+  framing.restoreAsset(true);
+  expect(framing.pressed()).toBe('true');
+  framing.show('live');
+  framing.restoreAsset(false);
+  expect(view.wholeFrame).toBe(true);
+  framing.click();
+  expect(framing.pressed()).toBe('false');
+  framing.show('asset');
+  framing.click();
+  framing.show('live');
+  expect(view.wholeFrame).toBe(false);
+  const reopened = control(view);
+  expect(reopened.pressed()).toBe('false');
+  reopened.click();
+  expect(control(view).pressed()).toBe('true');
 });

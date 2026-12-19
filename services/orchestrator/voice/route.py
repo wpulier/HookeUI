@@ -40,7 +40,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from ..options import VOICE
 from .. import execution
 from ..prompts import LIVE_VOICE_DELEGATE, PARTNER
-from .diagnostics import VoiceDiagnostics
+from .diagnostics import VOICE_FAILURES, VoiceDiagnostics, provider_refusal
 from .events import bus_of
 from .base import ToolSpec, VoiceConfig, VoiceEvent
 from ..brain import context
@@ -214,7 +214,15 @@ def add_voice_route(app: FastAPI, hub, brain, dialogue, workspace_transport=None
             else:
                 await session.start()
         except BaseException as exc:
-            diagnostics.record("error")
+            stage = "error"
+            if camera_live:
+                stage = provider_refusal({"code": getattr(exc, "code", None)})
+                if not stage:
+                    status = getattr(exc, "status_code", None)
+                    stage = ("provider-access" if status in (401, 403) else
+                             "provider-rate-limit" if status == 429 else
+                             "live-timeout" if isinstance(exc, TimeoutError) else "live-start")
+            diagnostics.record(stage)
             # Whatever it acquired (a connection, a created WebRTC session, its sideband) is closed first, then its
             # allowance settled, also when cancelled, once or again (Codex's diagnosis of 89e834b5, point 4; its review of
             # 2026-10-14): the route owns that cleanup to its end.
@@ -224,7 +232,7 @@ def add_voice_route(app: FastAPI, hub, brain, dialogue, workspace_transport=None
             if not isinstance(exc, Exception):
                 raise
             with contextlib.suppress(Exception):
-                await websocket.send_text(json.dumps({"type": "voice", "kind": "error", "data": {"message": "Couldn’t start Live. Check model access in Models or choose another voice." if camera_live else f"{type(exc).__name__}: {exc}"[:300]}}))
+                await websocket.send_text(json.dumps({"type": "voice", "kind": "error", "data": {"message": VOICE_FAILURES[stage] if camera_live else f"{type(exc).__name__}: {exc}"[:300]}}))
             with contextlib.suppress(Exception):
                 await websocket.close()
             return
@@ -296,6 +304,8 @@ def add_voice_route(app: FastAPI, hub, brain, dialogue, workspace_transport=None
                         observed.call_used(session.config.model, True)
                 if event.kind == 'error':
                     diagnostics.provider_error(event.data)
+                elif event.kind == 'live_status' and event.data.get('stage') == 'live-rejected':
+                    diagnostics.record('live-rejected')
                 else:
                     diagnostics.record(event.kind)
                 if event.kind == "usage":

@@ -577,7 +577,7 @@ def add_magnifier_tools(registry: Registry, services) -> None:
         except reference.NotFound as exc:
             attach(values={"referenceLookup": {"status": "failed"}})
             raise ToolFailed(f"no reference photo of {subject} returned by this lookup: {exc}",
-                             next="try a broader search if useful") from None
+                             next=exc.next_step) from None
         # Photos searched for side by side in one request (Tool.alongside) are different photos: one a step beside it
         # took first is searched again past it (live, 30 Oct: "two photos of stomata" showed the same photo twice).
         taken = _taken_in(ctx)

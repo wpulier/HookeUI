@@ -51,13 +51,15 @@ class FakeSession:
         self.closed = True
 
 
-def app_with(monkeypatch, moment=None, sight=None):
+def app_with(monkeypatch, moment=None, sight=None, conversation=None):
     FakeSession.made = []
     monkeypatch.setattr(route, "OpenAILiveSession", FakeSession)
     monkeypatch.setattr(route, "voice_prompt", lambda brain: "prompt")
     logged = []
     brain = SimpleNamespace(agent=SimpleNamespace(log=logged.append), voice=None, voice_notes=[], sight=sight,
                             voice_recap=lambda: "Earlier: a leaf.", moment=lambda: moment, registry=SimpleNamespace(tools={}))
+    if conversation is not None:
+        brain.conversation = conversation
     hub = SimpleNamespace(settings=Settings(), latest_info=None)
     app = FastAPI()
     route.add_voice_route(app, hub, brain, dialogue=None)

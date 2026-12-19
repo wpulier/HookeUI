@@ -22,6 +22,8 @@ from tests.test_workspace_actions_app import (
 from tests.waiting import HANG_S
 
 
+EXPECTED_LOOKUP = ('Original request: Arrange retained views\n'
+                   'Topic hint only (resolve references, no extra requirements): leaf pore')
 DESCRIPTION = 'Two guard cells surround the pore; this is a reference example, not the current slide.'
 # What the scripted look at the pixels says they show (retrieval.look_at_photo): the picture's description, never the
 # caller's DESCRIPTION, which is written before anyone has seen the picture (live 2026-10-29 17:16).
@@ -100,7 +102,7 @@ def test_default_reference_still_shows_and_retains_one_original_photo(retained_r
         assert run.outcome['status'] == 'confirmed'
         assert entry.id in run.summary and WEB['title'] in run.summary and PAGE in run.summary
         assert entry.summary == run.summary, 'a finished retained photo must not stay labelled still working'
-        assert external['searches'] == ['leaf pore\nOriginal request (preserve its relevant constraints): Arrange retained views'] and external['fetches'] == [PAGE]
+        assert external['searches'] == [EXPECTED_LOOKUP] and external['fetches'] == [PAGE]
     asyncio.run(go())
 
 
@@ -178,7 +180,7 @@ def test_grounded_selection_is_displayed_without_catalogue_or_research(retained_
     async def go():
         run, _, entry = await fetch_reference(app)
         assert_retained(app, entry, pixels)
-        assert requested == [('leaf pore\nOriginal request (preserve its relevant constraints): Arrange retained views', True)]
+        assert requested == [(EXPECTED_LOOKUP, True)]
         assert external['searches'] == [] and external['fetches'] == [PAGE]
         assert run.outcome['status'] == 'confirmed'
         assert len(app.services.presentations.list(WORKSPACE)) == 1
@@ -398,7 +400,7 @@ def test_same_plan_opens_actual_retained_reference_without_predicting_resource_i
         source = studio.store().get(WORKSPACE, iid).source.to_wire()
         assert source['identity']['resource'] == output['source']
         assert source['digest'] == digest(pixels)
-        assert external['searches'] == ['leaf pore\nOriginal request (preserve its relevant constraints): Arrange retained views']
+        assert external['searches'] == [EXPECTED_LOOKUP]
         assert len(external['fetches']) == 1
         assert not app.services.magnifier.open
     asyncio.run(go())

@@ -2592,3 +2592,70 @@ def test_only_immediate_open_voice_with_a_deeper_thinking_route_uses_minimal_for
     assert decide(extra={"reasoning": "medium"}) is None
     assert decide(talk="hold") is None
     assert decide(model="other") is None
+
+
+def test_voice_motion_starts_once_for_the_requested_outline_and_reports_its_actual_trail(monkeypatch):
+    async def go():
+        t = await partner_session(monkeypatch, tools={"follow_cells": "following", "resources": "available"})
+        gate = asyncio.Event()
+        started, delivered = [], []
+
+        async def measure(ctx, args):
+            started.append((args, ctx.question))
+            await gate.wait()
+            return "Saved the selected trail as m9. The Stage did not confirm drawing it."
+
+        async def landed(task, name, facts, say, points, **kwargs):
+            delivered.append((name, facts))
+
+        t.brain.registry.add(Tool("track_motion", "Motion", schema({"of": {"type": "string"}}), measure,
+                                  kind="query", family="motion"))
+        specs = {s.name: s for s in t.partner.tools.specs()}
+        assert "track_motion" in specs and "follow_cells" in specs
+        assert "whole field" in specs["track_motion"].description
+        t.partner.tools.said_when_landed = landed
+        await press(t, 1)
+        await release(t, 1)
+        t.sb.emit({"type": "conversation.item.input_audio_transcription.completed", "item_id": "a1",
+                   "transcript": "Show the motion trail of this one"})
+        await settle()
+        args = {"of": "o3", "_call_id": "one"}
+        first = await asyncio.wait_for(t.partner.tools.run("track_motion", args, n=1), 1)
+        assert first["started"] and not delivered
+        assert (await t.partner.tools.run("track_motion", args, n=1))["task"] == first["task"]
+        await until_async(lambda: bool(started))
+        assert (await t.partner.tools.run("resources", {}, n=1))["ok"]
+        gate.set()
+        await until_async(lambda: bool(delivered))
+        assert started == [({"of": "o3"}, "Show the motion trail of this one")]
+        name, facts = delivered[0]
+        assert name == "track_motion" and "did not confirm" in facts["summary"]
+        assert not facts.get("shown_confirmed")
+        assert len(delivered) == 1
+        await t.session.close()
+    asyncio.run(go())
+
+
+def test_direct_voice_checks_real_tracker_state_and_can_open_model_card(monkeypatch):
+    async def go():
+        t = await partner_session(monkeypatch, tools={"models": "available", "open_models": "opened",
+                                                     "get_model": "queued", "turn_on": "setup"})
+        t.hub.settings.track = "objects"
+        t.hub.follower = SimpleNamespace(followed={})
+        worker = t.hub.gpu_follow = SimpleNamespace(ready=True, hung="", resident={"edgetam-video": {}})
+        direct = {s.name: s for s in t.partner.tools.specs()}
+        assert {"models", "open_models"} <= set(direct)
+        assert "get_model" in direct["models"].description
+        assert "turn_on" in direct["models"].description
+        t.partner.capture(1)
+        worker.resident.clear()
+        t.hub.follower.followed["o4"] = {}
+        note = t.partner._note(1, t.partner._seen[1])
+        assert "EdgeTAM video is loaded" in note and "0 active" in note
+        t.partner.capture(2)
+        later = t.partner._note(2, t.partner._seen[2])
+        assert "is loaded" not in later and "1 active" in later
+        assert "not installed" not in later
+        assert not t.ran
+        await t.session.close()
+    asyncio.run(go())

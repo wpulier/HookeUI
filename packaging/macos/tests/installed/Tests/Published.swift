@@ -56,34 +56,65 @@ import XCTest
             try await Task.sleep(nanoseconds: 500_000_000)
         }
         XCTAssertTrue(served, "The signed app must open a connected Studio")
-        if plan != "previous" {
-            let talk = button("Talk to Hooke")
-            if !talk.waitForExistence(timeout: 8) || !talk.isHittable {
-                // Returning users can arrive in their saved workspace.
-                let add = button("New project")
-                XCTAssertTrue(add.waitForExistence(timeout: 10))
-                add.click()
-            }
-            XCTAssertTrue(button("Start a live feed").waitForExistence(timeout: 20))
-            XCTAssertTrue(button("New Project").exists)
-            XCTAssertTrue(button("Open Project…").exists)
-            XCTAssertFalse(button("Start blank").exists)
-            let snapshot = XCTAttachment(screenshot: app.screenshot())
-            snapshot.name = "Installed Projects"
-            snapshot.lifetime = .keepAlways
-            add(snapshot)
-            let previous = await get(8870, "api/sessions")["current"] as? String
-            button("New Project").click()
-            var opened = false
-            for _ in 0..<40 {
-                if let session = await get(8870, "api/sessions")["current"] as? String, session != previous {
-                    opened = true
-                    break
-                }
-                try await Task.sleep(nanoseconds: 500_000_000)
-            }
-            XCTAssertTrue(opened, "Create a Project in the installed Mac app")
+        if plan == "update" {
+            let expected = try String(contentsOfFile: "/private/tmp/previous-project", encoding: .utf8)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            XCTAssertFalse(expected.isEmpty)
+            let projects = await get(8870, "api/sessions")["sessions"] as? [[String: Any]]
+            XCTAssertTrue(projects?.contains(where: { $0["id"] as? String == expected }) == true)
         }
+        if !button("Open Project…").waitForExistence(timeout: 12) {
+            // Returning users can arrive in their saved workspace.
+            let add = button("New project")
+            XCTAssertTrue(add.waitForExistence(timeout: 15))
+            add.click()
+        }
+        XCTAssertTrue(button("Open Project…").waitForExistence(timeout: 30))
+        let legacy = plan == "previous" && button("Start blank").exists
+        if !legacy {
+            XCTAssertTrue(button("Start a live feed").exists)
+            XCTAssertTrue(button("Talk to Hooke").exists)
+            XCTAssertTrue(button("New Project").exists)
+            XCTAssertFalse(button("Start blank").exists)
+        }
+        let snapshot = XCTAttachment(screenshot: app.screenshot())
+        snapshot.name = "Installed Projects"
+        snapshot.lifetime = .keepAlways
+        add(snapshot)
+        let previous = await get(8870, "api/sessions")["current"] as? String
+        button(legacy ? "Start blank" : "New Project").click()
+        var opened = false
+        for _ in 0..<60 {
+            if let session = await get(8870, "api/sessions")["current"] as? String, session != previous {
+                if plan == "previous" { print("RecordedPreviousProject \(session)") }
+                opened = true
+                break
+            }
+            try await Task.sleep(nanoseconds: 500_000_000)
+        }
+        XCTAssertTrue(opened, "Create a Project in the installed Mac app")
+        // The server allocates the session before WebKit has switched to the new workspace.
+        XCTAssertTrue(button("Open Project…").waitForNonExistence(timeout: 30))
+        if plan != "previous" {
+            // A new project opens on Overview. Framing belongs to the specimen tab.
+            let tab = app.windows.descendants(matching: .any)
+                .matching(NSPredicate(format: "label == 'Specimen stage' OR title == 'Specimen stage'")).firstMatch
+            XCTAssertTrue(tab.waitForExistence(timeout: 30))
+            tab.click()
+            let frame = app.windows.descendants(matching: .any)
+                .matching(NSPredicate(format: "label == 'Whole frame' OR title == 'Whole frame'")).firstMatch
+            XCTAssertTrue(frame.waitForExistence(timeout: 30))
+            XCTAssertTrue(frame.isHittable)
+            let original = String(describing: frame.value)
+            frame.click()
+            XCTAssertNotEqual(String(describing: frame.value), original)
+            frame.click()
+            XCTAssertEqual(String(describing: frame.value), original)
+        }
+        let ready = XCTAttachment(screenshot: app.screenshot())
+        ready.name = "Opened Project"
+        ready.lifetime = .keepAlways
+        add(ready)
         print("Verified installed \(plan) revision \(revision)")
         app.typeKey("q", modifierFlags: .command)
         XCTAssertTrue(app.wait(for: .notRunning, timeout: 45))
