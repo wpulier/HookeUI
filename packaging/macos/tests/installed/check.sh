@@ -38,7 +38,11 @@ install_beta() {
 
 exercise() {
   printf '%s' "$1" >/private/tmp/hooke-installed-test
-  "${build[@]}" test-without-building -resultBundlePath "$1.xcresult"
+  "${build[@]}" test-without-building -resultBundlePath "$1.xcresult" | tee "$1.log"
+  if [[ "$1" == previous ]]; then
+    awk '$1 == "RecordedPreviousProject" {print $2}' previous.log >/private/tmp/previous-project
+    [[ -s /private/tmp/previous-project ]]
+  fi
   codesign --verify --strict --deep "$app"
 }
 if [[ "$SCENARIO" == update ]]; then

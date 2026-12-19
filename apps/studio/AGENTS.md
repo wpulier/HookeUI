@@ -325,6 +325,9 @@ change a menu that is open.
 In `data-roles.ts` every listed entry belongs to exactly one section (Other catches the rest), and the
 rail's Data count counts Data's rows. Data's Open in Tab… opens a result in a chosen or new Tab
 only once that Tab is in view. Camera and Record (with its Data light) stay at the right of the Stage bar.
+Whole frame beside Float keeps the live picture and its overlays at a fixed fit as the detected eyepiece
+changes. Turning it off opts into eyepiece fitting. The live choice survives project switches independently
+of a picture or recording's saved framing.
 The camera menu opens under its control. Inputs and Search use the same camera setup page.
 Overview and the research draft include recordings and images in the input list, counting a retained alias once. The Assistant control in the Project bar is
 pressed while the Assistant is open and closes it. An opened tool says what is on the Stage in
