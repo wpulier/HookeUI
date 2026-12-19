@@ -1073,6 +1073,7 @@ const talkLabel = talkButton.querySelector<HTMLSpanElement>('.talk-label')!;
 const liveVoice = new LiveVoice(talkButton,changes=>{
   // A permission prompt belongs to the mode that opened it.
   if (micCard.state) { micCard.hide(); pressTalk.discard(); talkHold.cancel(); }
+  if (changes.voice && voice.state === 'error' && !voice.micBlocked) voice.stop();
   sendSettings(changes);
   renderTalk();
 }, connectVoice);
@@ -1089,7 +1090,14 @@ const voiceEnd = Object.assign(document.createElement('button'), {type: 'button'
 voiceEnd.onclick = () => voice.stop();
 // After the voice gave up on a lost connection (or any failure): one press to talk again.
 const voiceSetup = Object.assign(document.createElement('button'), {type: 'button', className: 'voice-session-setup', textContent: 'Voice settings', hidden: true});
-voiceSetup.onclick = () => { setChatHidden(false,false); liveVoice.openPicker(); };
+voiceSetup.onclick = () => {
+  if (voice.state !== 'error' || voice.micBlocked) return;
+  setChatHidden(false, false);
+  if (liveVoice.switchToRealtime()) {
+    talkButton.focus();
+    showHint('GPT Realtime 2.1 selected. Start Talk when you’re ready.');
+  } else liveVoice.openPicker();
+};
 const voiceRetry = Object.assign(document.createElement('button'), {type: 'button', className: 'voice-session-retry', textContent: 'Talk again', hidden: true});
 voiceRetry.onclick = () => { if (pressMode()) pressTalk.toggle(); else startTalk(); };
 voiceControls.append(voiceEnd, voiceSetup, voiceRetry);
@@ -2359,6 +2367,7 @@ function renderTalk(): void {
   voiceEnd.hidden = (!hold && !pressMode()) || (state !== 'live' && state !== 'connecting');
   voiceRetry.hidden = state !== 'error';
   voiceSetup.hidden = state !== 'error' || !!voice.micBlocked;
+  voiceSetup.textContent = liveVoice.canSwitchToRealtime ? 'Use GPT Realtime 2.1' : 'Voice settings';
   voiceMute.hidden = state !== 'live' || hold || pressMode(); // held turns: the microphone is on only while held
   const holding = !!talkHold.held && (turns.open || turns.pending);
   if (holding) talkButton.dataset.holding = ''; else delete talkButton.dataset.holding;

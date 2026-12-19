@@ -1,6 +1,6 @@
 import {PlaybackGate} from './voice';
 import {expect,it} from 'vitest';
-import {chooseVoice,canHold,needsPeer,isGemini,fullVoice} from './live-voice';
+import {chooseVoice,canHold,needsPeer,isGemini,fullVoice,LiveVoice,live12} from './live-voice';
 import type {RoleOption} from './protocol';
 const voices=[{id:fullVoice,available:true},{id:'gemini-live-1',available:true}] as RoleOption[];
 it('Auto uses a ready visual partner and skips a broken one before connecting',()=>{
@@ -28,4 +28,26 @@ it('quiets playback on sustained speech, ignoring a click or quiet microphone',(
   expect(gate.observe(samples(3100))).toBe(false);
   expect(gate.observe(samples(3100))).toBe(true);
   expect(gate.observe(samples(0))).toBe(false);
+});
+
+it('offers a deliberate switch after Live ends, keeping mode and the microphone off',()=>{
+  const changes:unknown[]=[];
+  // Exercise selection independently of the native popover.
+  const picker:LiveVoice=Object.assign(Object.create(LiveVoice.prototype),{
+    active:live12,selected:live12,setting:live12,mode:'press',choices:voices,
+    change:(value:unknown)=>changes.push(value),render:()=>{},
+  });
+  expect(picker.switchToRealtime()).toBe(false);
+  picker.connected();
+  picker.available([{...voices[0],available:false}]);
+  expect(picker.switchToRealtime()).toBe(false);
+  picker.available([{...voices[0],check:{state:'broken',at:'today',why:'refused'}}]);
+  expect(picker.switchToRealtime()).toBe(false);
+  expect(changes).toEqual([]);
+  picker.available(voices);
+  expect(picker.switchToRealtime()).toBe(true);
+  expect(picker.model).toBe(fullVoice);
+  expect(picker.talk).toBe('press');
+  expect(changes).toEqual([{voice:fullVoice}]);
+  expect(picker.switchToRealtime()).toBe(false);
 });

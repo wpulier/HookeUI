@@ -416,3 +416,22 @@ def test_live_start_failure_gives_action_without_exposing_provider_details(monke
         assert "private-" not in str((failure, logs))
     sdk.live.create.assert_awaited_once()
     assert not socket.out
+
+
+def test_shared_live_turn_reports_tracker_at_anchor_without_exposing_private_stage(monkeypatch):
+    async def run():
+        s, _ = session()
+        ticket(monkeypatch)
+        s.hub.settings = NS(track="objects")
+        s.hub.follower = NS(followed={})
+        s.hub.gpu_follow = NS(ready=True, hung="", resident={"edgetam-video": {}})
+        s.sharing = True
+        await s.command(dict(type="talk", n=1, down=True, frame=19))
+        s.hub.follower.followed["o7"] = {}
+        await s.command(dict(type="talk", n=1, down=False))
+        await drained(s)
+        prompt = s.brain.turn.await_args.args[0]
+        assert "EdgeTAM video is loaded" in prompt and "0 active" in prompt
+        assert "EdgeTAM" not in s.brain.turn.await_args.kwargs["said"]
+        await s.close()
+    asyncio.run(run())

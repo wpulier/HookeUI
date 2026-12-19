@@ -2312,6 +2312,11 @@ The Blackmagic walkthrough stays on the separate camera page.
 
 ### Darkfield voice controls
 
+After GPT Live ends with an error, the composer can offer an available GPT Realtime 2.1.
+Selecting a different voice clears the stale error, keeps the microphone mode and waits
+for Talk. No automatic call or transfer. A blocked microphone still uses its own recovery.
+
+
 The study header and the composer use the same VoiceClient. The voice picker keeps Auto on the
 existing qualified choices. Hands-free is the initial microphone setting. A saved hold or
 two-press choice stays selected. The active controls stay above the tabs even in compact windows.

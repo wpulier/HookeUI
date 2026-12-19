@@ -36,7 +36,7 @@ from ..screen import fresh_report
 # reference_photo; documents and windows are present.
 PARTNER_TOOLS = ("present", "tabs", "show_measurements", "highlight", "find", "outline_cells", "select", "zoom", "clear",
                  "start_researcher", "research_status", "researcher_note", "cancel_researcher", "show_me", "resources",
-                 "models_in_use", "capabilities", "workflow", "new_project", "switch_session", "retrieve_page",
+                 "models_in_use", "models", "open_models", "capabilities", "workflow", "new_project", "switch_session", "retrieve_page",
                  "run_capability", "reference_photo", "follow_cells", "track_motion", "use", "set_default",
                  "show_web", "camera_status", "set_level")
 # What `think`'s backend may call besides the voice's own (voice/think.py): the brain's longer tools, comparisons of
@@ -55,7 +55,7 @@ THINK_TOOLS = PARTNER_TOOLS + ("compare_models", "count", "measure", "query_popu
                                "register_volume", "describe_capability", "find_workflows", "assets", "add_asset",
                                # Driving Hooke (Will, 2026-11-03): turning capabilities on, fetching and showing models,
                                # experiments and writing up, each with its receipt (records.py).
-                               "models", "turn_on", "get_model", "open_models", "experiment", "experiment_status",
+                               "turn_on", "get_model", "experiment", "experiment_status",
                                "write_document",
                                # Guiding the user's hands (guide.py): its lines go to the voice word for word
                                "guide", "stop_guiding", "guiding",
@@ -111,7 +111,7 @@ DISTINCT = {"distinct_from": {"type": "string", "description": (
 # Tools that change what is on screen: the model gets a fresh look after them (act, then look).
 SCREEN_CHANGING = frozenset({"present", "tabs", "show_measurements", "highlight", "find", "outline_cells", "select",
                              "zoom", "clear", "new_project", "switch_session", "reference_photo", "show_me",
-                             "run_capability", "show_web"})
+                             "run_capability", "show_web", "open_models"})
 
 
 def pointing_at(actions) -> list[str]:
@@ -248,12 +248,18 @@ MARK = {
 }
 
 
-def realtime_tool(declaration: dict) -> dict:
+def realtime_tool(declaration: dict, *, direct_voice: bool = False) -> dict:
     """A Responses function declaration as the realtime API takes it: name, description and parameters, without the
     brain's plan metadata (after_steps)."""
     params = json.loads(json.dumps(declaration.get("parameters") or {"type": "object"}))
     params.get("properties", {}).pop("after_steps", None)
     description = declaration.get("description") or ""
+    if direct_voice and declaration["name"] == "models":
+        description = ("Check the current catalog before claiming something is missing or needs access. "
+                       "Use does=['track'] for following one outline. Read status and the offered next step. "
+                       "Use open_models for a card or private key entry. For an authorized download or setup, "
+                       "call think with the user's exact request and offer ID to use get_model or turn_on. "
+                       "Never request a key in chat or speech.")
     if declaration["name"] == "track_motion":
         description = ("Measure movement in the background. For ONE target pass its verified outline ID in of. "
                        "If needed, use follow_cells on that outline first and let a trail build. If the target "
@@ -529,7 +535,7 @@ class PartnerTools:
         declared = {d["name"]: d for d in self.brain.registry.responses_tools()}
         specs = []
         for name in self.names():
-            shaped = realtime_tool(declared[name])
+            shaped = realtime_tool(declared[name], direct_voice=True)
             specs.append(ToolSpec(name, shaped["description"], shaped["parameters"], self._runner(name)))
         specs.append(ToolSpec("mark", "Point at things on Hooke's screen while you talk about them: an outline, window, "
                               "Tab, researcher card or panel by its id, or a region of the camera picture. Returns which "

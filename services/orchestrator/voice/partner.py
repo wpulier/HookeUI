@@ -262,7 +262,9 @@ class Partner:
                     self._spawn(self.send(ack))
                 self._spawn(self.clear_marks())
             hands.fresh_look()  # control may come back to the partner: this turn looks afresh
+        from ..camera_status import tracking_note
         seen["screen"] = self.screen_now()
+        seen["tracking"] = tracking_note(self.hub)
         seen["project"] = self.tools._project()
         seen["voice"] = self.session
         board = getattr(self.brain, "board", None)
@@ -322,7 +324,8 @@ class Partner:
     @staticmethod
     def _note(n: int, seen: dict) -> str:
         when = time.strftime("%H:%M:%S", time.localtime(seen.get("at") or time.time()))
-        return f"Turn {n} at {when}. Screen now: {seen.get('screen') or 'no report from the studio'}."
+        note = f"Turn {n} at {when}. Screen now: {seen.get('screen') or 'no report from the studio'}."
+        return note + (" " + seen["tracking"] if seen.get("tracking") else "")
 
     def _camera_image(self, seen: dict):
         camera = seen.get("camera_task")

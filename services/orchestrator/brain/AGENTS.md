@@ -141,6 +141,9 @@ other files.
     undo it (will-research "stop-video", 30 Oct: every run judged "the stop action failed").
     A cancelled step is stopped, never a failure. Its row ends `unknown` with `stopped`. Researchers are still stopped
     through `do_in_hooke` (the brain's `cancel_researcher`). Tests: `tests/test_one_way_in.py`.
+- Direct voice reads model availability with models and can open a setup card with open_models.
+  Downloads and activation use the existing get_model and turn_on checks through think. Active tracker
+  count and worker residency are captured with the voice turn. Loading and targeting are separate.
 - Direct voice can call follow_cells and track_motion. A single trail requires a confirmed outline.
   A fresh Stage report missing the requested outline must not produce a positive receipt or a pointing cue.
   A whole-field spot measurement is separate from one target's trajectory. Motion runs in the background.

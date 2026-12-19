@@ -9,7 +9,7 @@ from collections import deque
 from dataclasses import dataclass
 from uuid import uuid4
 
-from ..camera_status import camera_report
+from ..camera_status import camera_report, tracking_note
 from ..ticket import issue
 from .base import VoiceEvent
 from .diagnostics import VOICE_FAILURES, provider_refusal
@@ -34,6 +34,7 @@ class Anchor:
     frame: object
     point: tuple | None
     source: str | None
+    tracking: str = ""
 
 
 class Live12Session:
@@ -294,7 +295,7 @@ class Live12Session:
                     all(type(n) in (int, float) and 0 <= n <= 1 for n in point)):
                 point = None
             self.anchor = Anchor(request, pin, selected, frame, tuple(point) if point else None,
-                                 getattr(getattr(self.brain, "day", None), "on_stage", None))
+                                 getattr(getattr(self.brain, "day", None), "on_stage", None), tracking_note(self.hub))
             self.anchor_timeout = asyncio.get_running_loop().call_later(105, self._forget)
         except Exception:
             request.seal()
@@ -354,6 +355,8 @@ class Live12Session:
                     ticket.workspace_store = lambda: day.elsewhere(origin["session"])
             self.emit("tool_call", name="ask_app", call_id=call, data={"offsetMs": offset})
             prompt = words
+            if anchor.tracking:
+                prompt += f"\n[At capture: {anchor.tracking}]"
             if anchor.point:
                 prompt += f"\n[Pointer on this frame, normalized from top left: {anchor.point}]"
             result = await self.brain.turn(prompt, "voice", said=words, frame_id=anchor.frame.id,

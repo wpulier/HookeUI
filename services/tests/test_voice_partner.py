@@ -2634,3 +2634,28 @@ def test_voice_motion_starts_once_for_the_requested_outline_and_reports_its_actu
         assert len(delivered) == 1
         await t.session.close()
     asyncio.run(go())
+
+
+def test_direct_voice_checks_real_tracker_state_and_can_open_model_card(monkeypatch):
+    async def go():
+        t = await partner_session(monkeypatch, tools={"models": "available", "open_models": "opened",
+                                                     "get_model": "queued", "turn_on": "setup"})
+        t.hub.settings.track = "objects"
+        t.hub.follower = SimpleNamespace(followed={})
+        worker = t.hub.gpu_follow = SimpleNamespace(ready=True, hung="", resident={"edgetam-video": {}})
+        direct = {s.name: s for s in t.partner.tools.specs()}
+        assert {"models", "open_models"} <= set(direct)
+        assert "get_model" in direct["models"].description
+        assert "turn_on" in direct["models"].description
+        t.partner.capture(1)
+        worker.resident.clear()
+        t.hub.follower.followed["o4"] = {}
+        note = t.partner._note(1, t.partner._seen[1])
+        assert "EdgeTAM video is loaded" in note and "0 active" in note
+        t.partner.capture(2)
+        later = t.partner._note(2, t.partner._seen[2])
+        assert "is loaded" not in later and "1 active" in later
+        assert "not installed" not in later
+        assert not t.ran
+        await t.session.close()
+    asyncio.run(go())
