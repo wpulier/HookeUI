@@ -17,6 +17,19 @@ CLIENT_STAGES = {
     'capture-stalled': 'Microphone audio stopped; check the selected microphone and start Talk again',
     'response-wait': 'No voice response yet; inspect the connection or end Talk and retry explicitly',
 }
+VOICE_FAILURES = {
+    'provider-credit': 'Voice needs API credit. The provider refused this session; add credit in your provider account, then start Talk again',
+    'provider-access': 'Voice provider access was refused. Check the saved key and model permission in Models, then start Talk again',
+    'provider-rate-limit': 'The voice provider is rate limited. Wait for its limit to reset, then start Talk again',
+    'live-start': 'Live couldn’t start. Try GPT Realtime 2.1 from the Talk menu.',
+    'live-timeout': 'Live timed out. Check your connection and try Talk again.',
+    'live-transport': 'Live lost the connection. Try Talk again or use GPT Realtime 2.1.',
+    'live-protocol': 'Hooke couldn’t read a Live update. Try GPT Realtime 2.1 from the Talk menu.',
+    'live-handler': 'Hooke couldn’t process a Live update. Try GPT Realtime 2.1 from the Talk menu.',
+    'live-expired': 'This Live session reached its time limit. Start Talk again.',
+    'live-content': 'A safety filter ended this Live session. You can continue in chat.',
+    'live-ended': 'The Live session ended. Start Talk again to continue.',
+}
 SERVER_STAGES = {
     'connecting': 'Connecting to the voice provider',
     'ready': 'The voice provider acknowledged the session',
@@ -25,14 +38,28 @@ SERVER_STAGES = {
     'output_transcript': 'The provider returned response text',
     'audio': 'The provider returned response audio',
     'error': 'The voice provider reported a failure; inspect the conversation and provider access',
-    'provider-credit': 'Voice needs API credit. The provider refused this session; add credit in your provider account, then start Talk again',
-    'provider-access': 'Voice provider access was refused. Check the saved key and model permission in Models, then start Talk again',
-    'provider-rate-limit': 'The voice provider is rate limited. Wait for its limit to reset, then start Talk again',
+    **VOICE_FAILURES,
+    'live-rejected': 'Live rejected a request. The call stayed open',
     'response-failed': 'Hooke could not deliver the voice response. Your conversation is kept; start Talk again and copy diagnostics if it repeats',
     'closed': 'The voice connection closed',
     'ended': 'Talk ended; delegated work keeps its own Stop control',
 }
-FAILURES = {'error', 'provider-credit', 'provider-access', 'provider-rate-limit', 'response-failed', 'playback-blocked', 'capture-stalled', 'response-wait'}
+FAILURES = {'error', *VOICE_FAILURES, 'response-failed', 'playback-blocked', 'capture-stalled', 'response-wait'}
+
+
+def provider_refusal(data):
+    from research_worker.api_usage import CREDIT_CODES
+
+    code, message = data.get('code'), data.get('message')
+    if ((isinstance(code, str) and code in CREDIT_CODES)
+            or (isinstance(message, str) and message.startswith('You have no credits remaining.'))):
+        return 'provider-credit'
+    if code in ('invalid_api_key', 'permission_denied', 'model_not_found'):
+        return 'provider-access'
+    if code == 'rate_limit_exceeded':
+        return 'provider-rate-limit'
+    return None
+
 
 class VoiceDiagnostics:
     def __init__(self, hub, asked, model):
@@ -50,18 +77,9 @@ class VoiceDiagnostics:
         supports those records without copying the provider's URL or account details.
         """
         data = data if isinstance(data, dict) else {}
-        code = data.get('code')
-        message = data.get('message')
-        from research_worker.api_usage import CREDIT_CODES  # the one mapping of why a model could not be used
-
-        if code in CREDIT_CODES or (isinstance(message, str) and message.startswith('You have no credits remaining.')):
-            stage = 'provider-credit'
-        elif code in ('invalid_api_key', 'permission_denied', 'model_not_found'):
-            stage = 'provider-access'
-        elif code == 'rate_limit_exceeded':
-            stage = 'provider-rate-limit'
-        else:
-            stage = 'error'
+        stage = data.get('stage')
+        if not isinstance(stage, str) or stage not in VOICE_FAILURES:
+            stage = provider_refusal(data) or 'error'
         self.record(stage)
 
     def record(self, stage, *, client=False):

@@ -771,3 +771,7 @@ user commits, and previews are never treated as action requests. Releasing a key
 or pressing again in press mode commits once. Keep speech interruption, withdrawing foreground
 work and stopping a named researcher separate. The duration meter reserves at the video rate
 and reports estimates. Unconfirmed closure retains the unknown allowance.
+
+After startup, an individual Live event rejection leaves Talk open and never replays a command.
+Startup and access refusals stop admission. Keep reading for usage and session.closed during shutdown.
+Activity and Studio get fixed recovery messages without provider text, identifiers or credentials.

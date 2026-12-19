@@ -12,6 +12,7 @@ from uuid import uuid4
 from ..camera_status import camera_report
 from ..ticket import issue
 from .base import VoiceEvent
+from .diagnostics import VOICE_FAILURES, provider_refusal
 from .press_turn import PressTurn
 
 MODEL = "gpt-live-1.2"
@@ -139,6 +140,13 @@ class Live12Session:
             return False
         return await self._note(text, respond and not self.user_talking(), delegation_id)
 
+    def _fail(self, stage):
+        if not self.closed:
+            self.emit("error", data={"stage": stage, "message": VOICE_FAILURES[stage]})
+            # Stop admissions now. The receiver can still drain usage and the close
+            # acknowledgement while the route shuts down the transport.
+            self.invalidate()
+
     async def _receive(self):
         try:
             while not self.final.is_set():
@@ -146,10 +154,18 @@ class Live12Session:
                     raw = await self.connection.recv_bytes()
                 else:
                     raw = await asyncio.wait_for(self.connection.recv_bytes(), 15)
-                await self.handle(json.loads(raw))
+                try:
+                    await self.handle(json.loads(raw))
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    self._fail("live-protocol")
+                    return
+                except Exception:
+                    self._fail("live-handler")
+                    return
+        except TimeoutError:
+            self._fail("live-timeout")
         except Exception:
-            if not self.closed:
-                self.emit("error", data={"message": "Live disconnected. Your work is kept. Start Talk again."})
+            self._fail("live-transport")
         finally:
             self.emit("closed")
 
@@ -160,13 +176,18 @@ class Live12Session:
         self.seen.append(identity)
         kind = event["type"]
         if kind in ("session.usage.updated", "session.closed"):
-            seconds = event.get("usage", {}).get("seconds")
+            usage = event.get("usage")
+            seconds = usage.get("seconds") if isinstance(usage, dict) else None
             if type(seconds) in (int, float) and seconds >= 0:
                 self.usage_seconds = max(self.usage_seconds or 0, seconds)
                 self.emit("usage", data={"seconds": self.usage_seconds})
             if kind == "session.closed":
                 self.termination = "confirmed"
                 self.final.set()
+                if not self.closed:
+                    reason = event.get("reason")
+                    self._fail({"expired": "live-expired", "content": "live-content",
+                                "connection_lost": "live-transport"}.get(reason, "live-ended"))
             return
         if self.closed:
             return
@@ -176,7 +197,14 @@ class Live12Session:
             self.ready = True
             self.emit("ready", data={"link": self.link})
         elif kind in ("error", "session.error"):
-            raise ConnectionError("Live rejected an event")
+            # An error can reject a single command or interrupt one reply. Only
+            # session.closed confirms finalization. Never replay a rejected action.
+            error = event.get("error")
+            refusal = provider_refusal(error) if isinstance(error, dict) else None
+            if refusal or not self.ready:
+                self._fail(refusal or "live-start")
+            else:
+                self.feedback("Live couldn’t complete that request. You can keep talking.", stage="live-rejected")
         elif not self.ready or self.recording or self.submission:
             return
         elif kind == "session.input_transcript.delta" and self.talk == "open" and not self.muted:
