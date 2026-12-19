@@ -215,7 +215,7 @@ private revision=0;private generation=0;private revealSequence=0;
   this.stageHide.setAttribute('aria-label','Hide specimen from this Tab');this.stageHide.title='Hide the specimen from this Tab (The specimen stage always keeps it)';
   this.stageThumb.setAttribute('aria-hidden','true');this.stageThumb.hidden=true;this.stageCredit.hidden=true;this.stageName.textContent='Specimen';
   const framing = document.getElementById('whole-frame')!;
-  framing.className = 'workspace-stage-button';
+  framing.className = 'workspace-stage-button workspace-stage-framing';
   framing.textContent = 'Whole frame';
   this.stageWork.append(this.stageThumb,this.stageName,this.stageCredit,this.stageSize,framing,this.stageHide,this.specimenReturn);this.stageWork.dataset.heard='false';
   const synced=el('span','workspace-specimen-synced','Tab input');synced.title='The specimen: this Tab remembers which input it shows. Previewing Data leaves it unchanged.';this.specimenBar.append(document.querySelector('.study-source-bar')??el('span','','Specimen'),synced,size,hide);this.specimenBar.tabIndex=0;

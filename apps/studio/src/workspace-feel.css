@@ -228,8 +228,8 @@ body[data-workspace-study='true'] .workspace-stage-button:hover,
 body[data-workspace-study='true'] .workspace-specimen-return button:hover,
 body[data-workspace-study='true'] .study-research-back:hover,
 body[data-workspace-study='true'] .workspace-stage-right :is(.source, .record):hover { background: var(--mm-hover); color: var(--mm-text); }
-body[data-workspace-study='true'] #whole-frame::before { content: '✓' / ''; visibility: hidden; }
-body[data-workspace-study='true'] #whole-frame[aria-pressed='true']::before { visibility: visible; color: var(--mm-accent); }
+body[data-workspace-study='true'] .workspace-stage-framing::before { content: '✓' / ''; visibility: hidden; }
+body[data-workspace-study='true'] .workspace-stage-framing[aria-pressed='true']::before { visibility: visible; color: var(--mm-accent); }
 body[data-workspace-study='true'] .workspace-stage-button[hidden] { display: none; }
 /* The right's controls sit in the bar itself (no box of their own), so one appearing or changing width moves nothing
    that was there: the left gives it the room, and Record stays at the end. */
