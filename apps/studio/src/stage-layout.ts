@@ -62,13 +62,14 @@ export class StageLayout {
     const from = left > 0 ? edge : 0; // where the corners' room is measured from: the open rail, else the stage's edge
     // Work coming and going is the Working strip's, under the Stage (working-strip.ts): it never changes this layout.
     const controls = !!this.stage.querySelector('#feed-badge:not([hidden]), #layer-controls:not([hidden]), .layer-pill:not([hidden])');
-    const stamp = JSON.stringify([h?.w,h?.h,h?.fov,width,height,innerWidth,this.view.wholeFrame,controls,this.top.textContent,this.bottom.textContent,left,edge]);
+    const disc = this.view.wholeFrame ? null : h?.fov;
+    const stamp = JSON.stringify([h?.w,h?.h,disc,width,height,innerWidth,this.view.wholeFrame,controls,this.top.textContent,this.bottom.textContent,left,edge]);
     if (stamp === this.stamp) return;
     this.stamp = stamp;
     let room = Math.min(352, (width - from) * .4);
-    if (h?.fov && !this.view.wholeFrame) {
+    if (h && disc) {
       const p = placeFrame(h, width, height, 0, false, 0, left);
-      room = p.ox + h.fov[0] * p.scale - h.fov[2] * p.scale * .985 - 14 - 32 - from;
+      room = p.ox + disc[0] * p.scale - disc[2] * p.scale * .985 - 14 - 32 - from;
     }
     let mode = cornerMode(innerWidth, room, controls);
     this.corners(mode);
@@ -78,7 +79,7 @@ export class StageLayout {
       top = this.top.offsetHeight ? this.top.offsetTop + this.top.offsetHeight + 8 : 0;
       bottom = this.bottom.offsetHeight ? height - this.bottom.offsetTop + 8 : 0;
       // Do not buy control space by shrinking a previously usable eyepiece.
-      if (h?.fov) {
+      if (h && disc) {
         const before = placeFrame(h, width, height, 0, this.view.wholeFrame, 0, left);
         const after = placeFrame(h, width, height - top - bottom, 0, this.view.wholeFrame, 0, left);
         if (after.scale + .001 < before.scale) { mode = 'flow'; top = bottom = 0; this.corners(mode); }

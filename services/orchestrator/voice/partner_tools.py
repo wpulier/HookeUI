@@ -36,8 +36,9 @@ from ..screen import fresh_report
 # reference_photo; documents and windows are present.
 PARTNER_TOOLS = ("present", "tabs", "show_measurements", "highlight", "find", "outline_cells", "select", "zoom", "clear",
                  "start_researcher", "research_status", "researcher_note", "cancel_researcher", "show_me", "resources",
-                 "models_in_use", "capabilities", "workflow", "new_project", "switch_session", "retrieve_page",
-                 "run_capability", "reference_photo", "use", "set_default", "show_web", "camera_status", "set_level")
+                 "models_in_use", "models", "open_models", "capabilities", "workflow", "new_project", "switch_session", "retrieve_page",
+                 "run_capability", "reference_photo", "follow_cells", "track_motion", "use", "set_default",
+                 "show_web", "camera_status", "set_level")
 # What `think`'s backend may call besides the voice's own (voice/think.py): the brain's longer tools, comparisons of
 # models among them. Never think itself, mark or look_hard (the voice points; the backend has the pictures).
 # Every capability the Actions panel can run is reachable here too (tests/test_partner_reach.py): the panel's own tools
@@ -47,14 +48,14 @@ THINK_TOOLS = PARTNER_TOOLS + ("compare_models", "count", "measure", "query_popu
                                "revise_work", "make_table", "edit_table", "analyze", "make_graph", "read_analysis",
                                "recall", "where_is", "magnifier_picture", "show_result", "close_result",
                                "close_magnifier", "show_in_magnifier", "dissect", "contrast", "enhance", "snapshot",
-                               "outcomes", "individuals", "follow_cells", "track_motion", "watch", "watching",
+                               "outcomes", "individuals", "watch", "watching",
                                "stop_watching", "what_happened", "hold", "focus_check", "set_style", "name_outline",
                                "bookmark", "way_to_bookmark", "show_map", "calibrate_scale", "set_objective",
                                "measure_saved_objects", "retain_population_labels", "compare_retained_methods",
                                "register_volume", "describe_capability", "find_workflows", "assets", "add_asset",
                                # Driving Hooke (Will, 2026-11-03): turning capabilities on, fetching and showing models,
                                # experiments and writing up, each with its receipt (records.py).
-                               "models", "turn_on", "get_model", "open_models", "experiment", "experiment_status",
+                               "turn_on", "get_model", "experiment", "experiment_status",
                                "write_document",
                                # Guiding the user's hands (guide.py): its lines go to the voice word for word
                                "guide", "stop_guiding", "guiding",
@@ -110,7 +111,7 @@ DISTINCT = {"distinct_from": {"type": "string", "description": (
 # Tools that change what is on screen: the model gets a fresh look after them (act, then look).
 SCREEN_CHANGING = frozenset({"present", "tabs", "show_measurements", "highlight", "find", "outline_cells", "select",
                              "zoom", "clear", "new_project", "switch_session", "reference_photo", "show_me",
-                             "run_capability", "show_web"})
+                             "run_capability", "show_web", "open_models"})
 
 
 def pointing_at(actions) -> list[str]:
@@ -187,7 +188,7 @@ STILL_HANDED_OFF = ("still running in Hooke; its row in the chat shows it workin
 # Slow tools the voice starts and goes on from, as it does think: "started" at once (one short acknowledgement), a
 # progress line while they run, their result said once when it lands, with a mark on what they showed (think-broad-2:
 # a reference photo took ~20 s, a web lookup timed out at 12 s; both were narrated as waits and landed in later steps).
-BACKGROUND = frozenset({"reference_photo", "retrieve_page", "show_web"})
+BACKGROUND = frozenset({"reference_photo", "retrieve_page", "show_web", "track_motion"})
 STARTED_TOOLS = frozenset({"think"}) | BACKGROUND  # answered "started": their result is said on its own (openai_realtime)
 THINK_TOOL_WAIT_S = 70.0  # behind the voice, think waits this long for a long tool's real outcome (a comparison)
 # A hand-off is done when the work its request started is done, not when the brain first answers: Cellpose, a web
@@ -247,12 +248,27 @@ MARK = {
 }
 
 
-def realtime_tool(declaration: dict) -> dict:
+def realtime_tool(declaration: dict, *, direct_voice: bool = False) -> dict:
     """A Responses function declaration as the realtime API takes it: name, description and parameters, without the
     brain's plan metadata (after_steps)."""
     params = json.loads(json.dumps(declaration.get("parameters") or {"type": "object"}))
     params.get("properties", {}).pop("after_steps", None)
     description = declaration.get("description") or ""
+    if direct_voice and declaration["name"] == "models":
+        description = ("Check the current catalog before claiming something is missing or needs access. "
+                       "Use does=['track'] for following one outline. Read status and the offered next step. "
+                       "Use open_models for a card or private key entry. For an authorized download or setup, "
+                       "call think with the user's exact request and offer ID to use get_model or turn_on. "
+                       "Never request a key in chat or speech.")
+    if declaration["name"] == "track_motion":
+        description = ("Measure movement in the background. For ONE target pass its verified outline ID in of. "
+                       "If needed, use follow_cells on that outline first and let a trail build. If the target "
+                       "is unclear or lost, ask the user to click it. Never substitute a whole field measurement. "
+                       "Without of, measure moving spots across the whole field. Only report what the result "
+                       "confirms. A saved measurement need not be visible. Use present for existing tracks.")
+    elif declaration["name"] == "reference_photo":
+        description = ("Use the user's visual requirements. Never add a cell count, imaging method, stain or "
+                       "magnification of your own. Beside the live feed describes placement. " + description)
     if declaration["name"] == "present":
         # Direct voice calls and think calls each run in a new single-step plan.
         # Keep the full action-list schema only for the brain's multi-step plans.
@@ -519,7 +535,7 @@ class PartnerTools:
         declared = {d["name"]: d for d in self.brain.registry.responses_tools()}
         specs = []
         for name in self.names():
-            shaped = realtime_tool(declared[name])
+            shaped = realtime_tool(declared[name], direct_voice=True)
             specs.append(ToolSpec(name, shaped["description"], shaped["parameters"], self._runner(name)))
         specs.append(ToolSpec("mark", "Point at things on Hooke's screen while you talk about them: an outline, window, "
                               "Tab, researcher card or panel by its id, or a region of the camera picture. Returns which "
@@ -548,7 +564,8 @@ class PartnerTools:
             return specs
         specs.append(ToolSpec("think", "Hand a hard question, a request with several steps, a comparison of models or a "
                               "close look to Hooke's frontier mind, which sees this turn's pictures, uses Hooke's tools, "
-                              "checks the screen and reports back. Returns at once that it started; its result is told "
+                              "checks the screen and reports back. Use for any action without a direct tool before saying "
+                              "it is unavailable. Ask for any missing prerequisite. Returns at once; its result is told "
                               "to you to say. Use for corrections, annotations, naming, comparisons and saved results. "
                               "For changing conversations, scheduling acquisition or changing research limits, direct "
                               "the user to chat.",

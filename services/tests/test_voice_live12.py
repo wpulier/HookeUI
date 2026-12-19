@@ -310,3 +310,128 @@ def test_video_denial_and_recording_failure_only_address_their_own_request():
         assert s.queue.get_nowait().data["discardTurn"] == 2
         assert not s.recording
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("code", ["immutable_field_update", None, "private-code"])
+def test_rejected_command_does_not_disconnect_or_replay_in_the_voice_route(monkeypatch, code):
+    import openai
+    sdk, socket = make_sdk()
+    monkeypatch.setattr(openai, "AsyncOpenAI", lambda **kw: sdk)
+    conversation = Mock()
+    client, logs = app_with(monkeypatch, conversation=conversation)
+    error = {"code": code, "message": "private-message"}
+    if code:
+        error["client_event_id"] = "private-id"
+    for _ in range(2):
+        socket.events.put_nowait(json.dumps(dict(type="error", event_id="retry", error=error)).encode())
+    socket.publish("output_transcript.delta", start_ms=0, end_ms=230, delta="Still here")
+    url = "/ws/voice?model=gpt-live-1.2&rate=24000&link=webrtc&talk=open"
+    with client.websocket_connect(url, headers={"origin": "http://127.0.0.1:8770"}) as ws:
+        ws.send_json({"type": "offer", "sdp": "v=0"})
+        answer, model, ready, warning, reply = (ws.receive_json() for _ in range(5))
+        assert ready["kind"] == "ready"
+        assert warning["kind"] == "live_status"
+        assert reply["kind"] == "output_transcript" and reply["text"] == "Still here"
+        assert "private-" not in str((warning, logs))
+    conversation.add.assert_called_once()
+    assert conversation.add.call_args.args == ("assistant", "voice", "Still here")
+    assert [event["type"] for event in socket.out] == ["session.close"]
+    sdk.live.sessions.hangup.assert_not_called()
+
+
+@pytest.mark.parametrize("code,stage", [
+    ("invalid_api_key", "provider-access"), ("insufficient_quota", "provider-credit"),
+    ("rate_limit_exceeded", "provider-rate-limit"), ("private-code", "live-start"),
+])
+def test_terminal_refusal_reports_one_safe_reason_and_drains_final_usage(code, stage):
+    async def run():
+        s, socket = session("open")
+        s.ready = stage != "live-start"
+        socket.events.get_nowait()  # no startup acknowledgement for a refused call
+        socket.publish("error", error={"code": code, "message": "private-message"})
+        socket.publish("output_transcript.delta", start_ms=0, end_ms=5, delta="private-output")
+        socket.publish("closed", reason="connection_lost", usage={"seconds": 3})
+        await asyncio.wait_for(s._receive(), 1)
+        events = [event async for event in s.events()]
+        assert [e.kind for e in events] == ["error", "closed"]
+        assert events[0].data["stage"] == stage
+        assert "private-" not in str((events, s.noted.mock_calls))
+        assert s.final.is_set() and s.usage_seconds == 3
+        assert not s.brain.turn.called
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("reason,stage", [
+    ("expired", "live-expired"), ("content", "live-content"),
+    ("connection_lost", "live-transport"), ("remote_hangup", "live-ended"),
+])
+def test_provider_close_has_a_reason_after_usage(reason, stage):
+    async def run():
+        s, socket = session("open")
+        socket.publish("closed", reason=reason, usage={"seconds": 4})
+        await asyncio.wait_for(s._receive(), 1)
+        usage, error, closed = [e async for e in s.events()]
+        assert usage.data == {"seconds": 4} and error.data["stage"] == stage
+        assert closed.kind == "closed" and s.termination == "confirmed"
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("failure,stage", [
+    (TimeoutError("private"), "live-timeout"), (ConnectionError("private"), "live-transport"),
+    (b"private", "live-protocol"),
+])
+def test_lost_sideband_is_distinct_from_bad_data_and_user_stop(failure, stage):
+    async def run(stopped):
+        s, socket = session("open")
+        s.closed = stopped
+        socket.recv_bytes = AsyncMock(side_effect=[failure])
+        await asyncio.wait_for(s._receive(), 1)
+        events = [e async for e in s.events()]
+        assert [e.kind for e in events] == (["closed"] if stopped else ["error", "closed"])
+        if not stopped:
+            assert events[0].data["stage"] == stage
+        assert "private" not in str((events, s.noted.mock_calls))
+        assert not s.final.is_set()
+    asyncio.run(run(False))
+    asyncio.run(run(True))
+
+
+@pytest.mark.parametrize("status,code,reason", [
+    (401, None, "access"), (429, "insufficient_quota", "credit"), (429, None, "rate limited"),
+    (500, "private-code", "GPT Realtime 2.1"),
+])
+def test_live_start_failure_gives_action_without_exposing_provider_details(monkeypatch, status, code, reason):
+    import openai
+    sdk, socket = make_sdk()
+    error = RuntimeError("private-text")
+    error.status_code, error.code = status, code
+    sdk.live.create.side_effect = error
+    monkeypatch.setattr(openai, "AsyncOpenAI", lambda **kw: sdk)
+    client, logs = app_with(monkeypatch)
+    url = "/ws/voice?model=gpt-live-1.2&rate=24000&link=webrtc&talk=open"
+    with client.websocket_connect(url, headers={"origin": "http://127.0.0.1:8770"}) as ws:
+        ws.send_json({"type": "offer", "sdp": "v=0"})
+        failure = ws.receive_json()
+        assert failure["kind"] == "error" and reason in failure["data"]["message"]
+        assert "private-" not in str((failure, logs))
+    sdk.live.create.assert_awaited_once()
+    assert not socket.out
+
+
+def test_shared_live_turn_reports_tracker_at_anchor_without_exposing_private_stage(monkeypatch):
+    async def run():
+        s, _ = session()
+        ticket(monkeypatch)
+        s.hub.settings = NS(track="objects")
+        s.hub.follower = NS(followed={})
+        s.hub.gpu_follow = NS(ready=True, hung="", resident={"edgetam-video": {}})
+        s.sharing = True
+        await s.command(dict(type="talk", n=1, down=True, frame=19))
+        s.hub.follower.followed["o7"] = {}
+        await s.command(dict(type="talk", n=1, down=False))
+        await drained(s)
+        prompt = s.brain.turn.await_args.args[0]
+        assert "EdgeTAM video is loaded" in prompt and "0 active" in prompt
+        assert "EdgeTAM" not in s.brain.turn.await_args.kwargs["said"]
+        await s.close()
+    asyncio.run(run())

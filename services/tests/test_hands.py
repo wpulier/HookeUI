@@ -600,6 +600,20 @@ def test_find_waits_for_the_actual_outline_to_be_drawn_without_reissuing_the_too
     asyncio.run(go())
 
 
+def test_fresh_report_without_the_outline_never_signals_success_to_voice():
+    async def go():
+        hands, _, _ = make({"now": report(drawn=[])})
+        async def effect():
+            return {"ok": True, "summary": "outlined it", "_point": ["o3"], "pointed_at": ["o3"],
+                    "_log": {"confirmed": True}, "outputs": [{"kind": "named-outline", "id": "o3"}]}
+        result = await hands.act("find", {"like": "o3"}, effect)
+        assert result["result"] == "failed" and result["ok"] is False
+        assert result["_log"]["confirmed"] is False
+        assert "pointed_at" not in result and "_point" not in result
+        assert "Click" in result["said"] and "outlined it" not in str(result)
+    asyncio.run(go())
+
+
 def test_selective_clear_waits_for_the_new_paint_and_leaves_manual_outlines_alone():
     from types import SimpleNamespace
 

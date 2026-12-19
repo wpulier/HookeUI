@@ -81,7 +81,7 @@ other files.
   report no longer draws them. A manual outline can remain after clearing the assistant's marks. Wait briefly for
   the redraw without sending the mutation again.
 - **What the voice says of a result is its receipt** (`voice/hands.py`: verified, failed, uncertain, running): a
-  background tool's (`reference_photo`, `retrieve_page`) and a job's go with their facts to `deliver`, and the
+  background tool's (`reference_photo`, `retrieve_page`, `track_motion`) and a job's go with their facts to `deliver`, and the
   out-of-band wording follows `openai_realtime.RECEIPT_RULES` ("done" only for verified), falling back to the
   receipt's own `said`. `reference_photo` in a native workspace is two actions: the lookup as background work (no UI
   lease, no screen lock), then its window opened with `present` under a lease of its own, so a takeover meanwhile
@@ -141,6 +141,14 @@ other files.
     undo it (will-research "stop-video", 30 Oct: every run judged "the stop action failed").
     A cancelled step is stopped, never a failure. Its row ends `unknown` with `stopped`. Researchers are still stopped
     through `do_in_hooke` (the brain's `cancel_researcher`). Tests: `tests/test_one_way_in.py`.
+- Direct voice reads model availability with models and can open a setup card with open_models.
+  Downloads and activation use the existing get_model and turn_on checks through think. Active tracker
+  count and worker residency are captured with the voice turn. Loading and targeting are separate.
+- Direct voice can call follow_cells and track_motion. A single trail requires a confirmed outline.
+  A fresh Stage report missing the requested outline must not produce a positive receipt or a pointing cue.
+  A whole-field spot measurement is separate from one target's trajectory. Motion runs in the background.
+  For reference photos, preserve the original request. Search terms are hints, and the requested window
+  placement does not constrain imaging. Surface provider access failures with the appropriate recovery.
 - **The voice's state on screen** (`voice/presence.py`; W3): the one brain's session says its own phase
   (`RealtimeSession.phase`: listening, heard, thinking from the released turn to its first words and while a tool of its
   own runs, speaking, quiet) and `VoicePresence` adds Hooke's work in flight (this session's open hand-offs, the hub's
@@ -771,3 +779,7 @@ user commits, and previews are never treated as action requests. Releasing a key
 or pressing again in press mode commits once. Keep speech interruption, withdrawing foreground
 work and stopping a named researcher separate. The duration meter reserves at the video rate
 and reports estimates. Unconfirmed closure retains the unknown allowance.
+
+After startup, an individual Live event rejection leaves Talk open and never replays a command.
+Startup and access refusals stop admission. Keep reading for usage and session.closed during shutdown.
+Activity and Studio get fixed recovery messages without provider text, identifiers or credentials.

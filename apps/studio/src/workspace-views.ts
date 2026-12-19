@@ -214,7 +214,10 @@ private revision=0;private generation=0;private revealSequence=0;
   this.stageSize=button('Float',float);this.stageSize.className='workspace-stage-button';this.stageHide=button('Hide',hideSpecimen);this.stageHide.className='workspace-stage-button';
   this.stageHide.setAttribute('aria-label','Hide specimen from this Tab');this.stageHide.title='Hide the specimen from this Tab (The specimen stage always keeps it)';
   this.stageThumb.setAttribute('aria-hidden','true');this.stageThumb.hidden=true;this.stageCredit.hidden=true;this.stageName.textContent='Specimen';
-  this.stageWork.append(this.stageThumb,this.stageName,this.stageCredit,this.stageSize,this.stageHide,this.specimenReturn);this.stageWork.dataset.heard='false';
+  const framing = document.getElementById('whole-frame')!;
+  framing.className = 'workspace-stage-button workspace-stage-framing';
+  framing.textContent = 'Whole frame';
+  this.stageWork.append(this.stageThumb,this.stageName,this.stageCredit,this.stageSize,framing,this.stageHide,this.specimenReturn);this.stageWork.dataset.heard='false';
   const synced=el('span','workspace-specimen-synced','Tab input');synced.title='The specimen: this Tab remembers which input it shows. Previewing Data leaves it unchanged.';this.specimenBar.append(document.querySelector('.study-source-bar')??el('span','','Specimen'),synced,size,hide);this.specimenBar.tabIndex=0;
   const content=el('div','workspace-specimen-content');content.append(document.getElementById('view')!);this.specimen.append(this.specimenBar,content);this.stage.prepend(this.specimen);
   // Escape on the specimen does nothing: hiding it is only ever the bar's ×, never a stray key.

@@ -325,6 +325,9 @@ change a menu that is open.
 In `data-roles.ts` every listed entry belongs to exactly one section (Other catches the rest), and the
 rail's Data count counts Data's rows. Data's Open in Tab… opens a result in a chosen or new Tab
 only once that Tab is in view. Camera and Record (with its Data light) stay at the right of the Stage bar.
+Whole frame beside Float keeps the live picture and its overlays at a fixed fit as the detected eyepiece
+changes. Turning it off opts into eyepiece fitting. The live choice survives project switches independently
+of a picture or recording's saved framing.
 The camera menu opens under its control. Inputs and Search use the same camera setup page.
 Overview and the research draft include recordings and images in the input list, counting a retained alias once. The Assistant control in the Project bar is
 pressed while the Assistant is open and closes it. An opened tool says what is on the Stage in
@@ -2308,6 +2311,11 @@ camera_status can distinguish a selected input from the visible preview.
 The Blackmagic walkthrough stays on the separate camera page.
 
 ### Darkfield voice controls
+
+After GPT Live ends with an error, the composer can offer an available GPT Realtime 2.1.
+Selecting a different voice clears the stale error, keeps the microphone mode and waits
+for Talk. No automatic call or transfer. A blocked microphone still uses its own recovery.
+
 
 The study header and the composer use the same VoiceClient. The voice picker keeps Auto on the
 existing qualified choices. Hands-free is the initial microphone setting. A saved hold or

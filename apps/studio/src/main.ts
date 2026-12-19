@@ -73,6 +73,7 @@ import { ModelsPage, chipState, uploadModel } from './modelspage';
 import { configureStarterModels, noteCapabilities } from './starter-models';
 import { listVolumes } from './volumespanel';
 import { openAddKey } from './addkey';
+import { stageFraming } from './stage-framing';
 import { ARM_DASH, OUTLINE_COLORS, View } from './view';
 import { LiveVoice,canHold,live12,fullVoice,isGemini } from './live-voice';
 import { VoiceClient, type VoiceEvent, type VoiceState } from './voice';
@@ -123,6 +124,7 @@ function element<T extends HTMLElement>(id: string): T {
 
 const shell = new StudioShell();
 const view = new View(element<HTMLCanvasElement>('view'));
+const framing = stageFraming(view, element<HTMLButtonElement>('whole-frame'), showHint);
 // The stage between two sessions (session-view.ts): from a session's opening until its source lands, no frame is drawn.
 const stageGate = new StageGate();
 const stageOpening = element<HTMLElement>('stage-opening'); // what it says meanwhile ("Opening “…”…")
@@ -1071,6 +1073,7 @@ const talkLabel = talkButton.querySelector<HTMLSpanElement>('.talk-label')!;
 const liveVoice = new LiveVoice(talkButton,changes=>{
   // A permission prompt belongs to the mode that opened it.
   if (micCard.state) { micCard.hide(); pressTalk.discard(); talkHold.cancel(); }
+  if (changes.voice && voice.state === 'error' && !voice.micBlocked) voice.stop();
   sendSettings(changes);
   renderTalk();
 }, connectVoice);
@@ -1087,7 +1090,14 @@ const voiceEnd = Object.assign(document.createElement('button'), {type: 'button'
 voiceEnd.onclick = () => voice.stop();
 // After the voice gave up on a lost connection (or any failure): one press to talk again.
 const voiceSetup = Object.assign(document.createElement('button'), {type: 'button', className: 'voice-session-setup', textContent: 'Voice settings', hidden: true});
-voiceSetup.onclick = () => { setChatHidden(false,false); liveVoice.openPicker(); };
+voiceSetup.onclick = () => {
+  if (voice.state !== 'error' || voice.micBlocked) return;
+  setChatHidden(false, false);
+  if (liveVoice.switchToRealtime()) {
+    talkButton.focus();
+    showHint('GPT Realtime 2.1 selected. Start Talk when you’re ready.');
+  } else liveVoice.openPicker();
+};
 const voiceRetry = Object.assign(document.createElement('button'), {type: 'button', className: 'voice-session-retry', textContent: 'Talk again', hidden: true});
 voiceRetry.onclick = () => { if (pressMode()) pressTalk.toggle(); else startTalk(); };
 voiceControls.append(voiceEnd, voiceSetup, voiceRetry);
@@ -2357,6 +2367,7 @@ function renderTalk(): void {
   voiceEnd.hidden = (!hold && !pressMode()) || (state !== 'live' && state !== 'connecting');
   voiceRetry.hidden = state !== 'error';
   voiceSetup.hidden = state !== 'error' || !!voice.micBlocked;
+  voiceSetup.textContent = liveVoice.canSwitchToRealtime ? 'Use GPT Realtime 2.1' : 'Voice settings';
   voiceMute.hidden = state !== 'live' || hold || pressMode(); // held turns: the microphone is on only while held
   const holding = !!talkHold.held && (turns.open || turns.pending);
   if (holding) talkButton.dataset.holding = ''; else delete talkButton.dataset.holding;
@@ -2701,6 +2712,7 @@ function renderStatus(): void {
   // One of the user's own recordings or pictures (the server put it on stage: the bridge's `asset:<path>`), or test
   // footage (the camera menu's, which stands for the live camera).
   const asset = isAssetFeed(feed.state) || !!feed.choosing?.name.startsWith('asset:');
+  if (feed.state) framing.show(isAssetFeed(feed.state) ? 'asset' : 'live');
   const stageRow = isAssetFeed(feed.state) ? sourcesModel.state?.onStageAsset ?? sourcesModel.row(stageOf(feed.state, sourcesModel.state)) : undefined;
   // What plays is named by its title everywhere (the one being switched to, at once).
   const playingTitle = feed.choosing?.title ?? (footage ? stageRow?.title || feed.state?.footageTitle || footage.split('/').pop() || footage : '');
@@ -4150,28 +4162,6 @@ cellsButton.addEventListener('click', () => {
   connection.send({ type: 'cells' });
 });
 
-// Whole frame: the uncropped camera picture, for lining the phone up with the eyepiece.
-const wholeFrameButton = element<HTMLButtonElement>('whole-frame');
-function setWholeFrame(on: boolean): void {
-  view.wholeFrame = on;
-  wholeFrameButton.setAttribute('aria-pressed', String(on));
-  try {
-    localStorage.setItem('whole-frame', on ? '1' : '');
-  } catch {
-    // not remembered
-  }
-}
-wholeFrameButton.addEventListener('click', () => {
-  setWholeFrame(!view.wholeFrame);
-  showHint(view.wholeFrame ? 'Showing the whole camera picture. Centre the phone on the eyepiece, then switch back.'
-    : 'Zoomed to the eyepiece.');
-});
-try {
-  if (localStorage.getItem('whole-frame')) setWholeFrame(true);
-} catch {
-  // not remembered
-}
-
 spotsButton.addEventListener('click', () => {
   view.showCandidates = !view.showCandidates;
   spotsButton.setAttribute('aria-pressed', String(view.showCandidates));
@@ -4312,7 +4302,8 @@ export function workspaceStudyBridge() {
           if (error) missing.push(error);
         }
       }
-      view.wholeFrame = saved.wholeFrame;
+      // Older projects captured the former auto-fit default. The camera's own setting wins.
+      if (saved.source && saved.source !== 'live') framing.restoreAsset(saved.wholeFrame);
       if (saved.conversation && saved.conversation !== day?.active) {
         if (day?.threads.some(thread => thread.id === saved.conversation)) {
           await connection.request('thread', { action: 'switch', id: saved.conversation }); current();

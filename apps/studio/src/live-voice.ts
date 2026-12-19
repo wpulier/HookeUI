@@ -83,6 +83,22 @@ export class LiveVoice {
     this.repair=repair;this.render();
   }
   connected(model=''){this.active=model;this.render();}
+  get canSwitchToRealtime(){
+    return !this.active && this.model===live12 &&
+      this.choices.some(row=>row.id===fullVoice && row.available && row.check?.state!=='broken');
+  }
+  switchToRealtime(){
+    if(!this.canSwitchToRealtime)return false;
+    this.choose(fullVoice);
+    return true;
+  }
+  private choose(voice:string){
+    this.selected=voice;
+    try{localStorage.setItem('hooke.voice.preference',voice);}catch{/* session only */}
+    this.setting=voice==='auto'?fullVoice:voice;
+    this.change({voice:this.setting});
+    this.render();
+  }
   private render(){
     const pick=this.sheet;
     const label=names[this.model]??this.model;
@@ -99,21 +115,14 @@ export class LiveVoice {
       return button;
     };
     if(!this.active){
-      const choose=(voice:string)=>{
-        this.selected=voice;
-        try{localStorage.setItem('hooke.voice.preference',voice);}catch{/* session only */}
-        this.setting=voice==='auto'?fullVoice:voice;
-        this.change({voice:this.setting});
-        this.render();
-      };
       const auto=chooseVoice(this.choices,'auto');
       const ready=this.choices.some(row=>row.id===auto&&row.available&&row.check?.state!=='broken');
-      line(ready?'Auto · '+names[auto]:'Auto · Setup needed',this.selected==='auto',()=>choose('auto'));
+      line(ready?'Auto · '+names[auto]:'Auto · Setup needed',this.selected==='auto',()=>this.choose('auto'));
       for(const row of this.choices){
         if(row.id==='gpt-live-1'&&this.selected!==row.id)continue;
         const setup=!row.available && row.readiness?.next?.kind==='key' && !!this.setup;
         const btn=line(names[row.id]||row.label,row.id===this.selected,()=>{
-          if(setup)this.setup?.(row,()=>choose(row.id));else choose(row.id);
+          if(setup)this.setup?.(row,()=>this.choose(row.id));else this.choose(row.id);
         },!row.available&&!setup);
         if(setup){
           const connect=document.createElement('span');

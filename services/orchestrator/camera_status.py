@@ -9,6 +9,22 @@ import httpx
 from .workspace_observation import ObservationError
 
 
+def tracking_note(hub) -> str:
+    """Read only the live worker's in-memory facts. No discovery or model load on the audio path."""
+    mode = getattr(getattr(hub, "settings", None), "track", None)
+    follower = getattr(hub, "follower", None)
+    if mode == "slide":
+        return "Tracking is set to slide motion only."
+    if mode != "objects" or follower is None:
+        return ""
+    worker = getattr(hub, "gpu_follow", None) or getattr(hub, "gpu_heavy", None)
+    loaded = (getattr(worker, "ready", False) and not getattr(worker, "hung", False)
+              and "edgetam-video" in getattr(worker, "resident", {}))
+    state = "EdgeTAM video is loaded" if loaded else "check models for EdgeTAM video readiness"
+    count = len(getattr(follower, "followed", {}))
+    return f"Individual tracking selected, {state}, {count} active tracks. Verify the target before measuring its trail."
+
+
 async def checklist(source) -> dict:
     if not getattr(source, "bridge_url", None) or source.bridge_offline():
         return {}

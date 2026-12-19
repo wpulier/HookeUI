@@ -1180,6 +1180,16 @@ class Hands:
                 result["result"] = "uncertain"
                 result["error"] = ("the studio did not report it (it may be in the background)" if status == "unobserved"
                                    else "the studio's report cannot show whether it happened")
+        if intent.kind == "find" and ok is True and result.get("result") in ("failed", "uncertain"):
+            # A fresh report may show that the requested outline is absent. Don't
+            # offer the tool's provisional success or mark that outline as a target.
+            result["ok"] = False if result["result"] == "failed" else None
+            result.setdefault("_log", {})["confirmed"] = False
+            for key in ("_point", "pointed_at", "pointing"):
+                result.pop(key, None)
+            result["summary"] = result["error"] = "The Stage did not confirm that outline."
+            result["next"] = "Ask the user to click the target on the Stage before tracking it."
+            result["said"] = "I couldn’t confirm the outline. Click the one you mean on the Stage."
         if not result.get("said"):
             result["said"] = said(intent, result, facts, getattr(intent, "before", None))
         result.setdefault("_hands", {})["expected"] = result["result"]

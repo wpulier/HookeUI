@@ -420,17 +420,16 @@ export class View {
     this.candidates = { frameId, items };
   }
 
-  /** Canvas CSS pixel -> frame pixel, or null when outside the eyepiece. */
+  /** Canvas CSS pixel -> frame pixel, or null when outside the displayed frame or eyepiece. */
   toFrame(clientX: number, clientY: number): Point | null {
     const point = this.toFrameAnywhere(clientX, clientY);
     const h = this.header;
     if (!point || !h) return null;
     const [x, y] = point;
-    if (h.fov) {
+    if (x < 0 || y < 0 || x >= h.w || y >= h.h) return null;
+    if (!this.wholeFrame && h.fov) {
       const [cx, cy, r] = h.fov;
       if (Math.hypot(x - cx, y - cy) > r * CLICK_RADIUS) return null;
-    } else if (x < 0 || y < 0 || x > h.w || y > h.h) {
-      return null;
     }
     return [x, y];
   }
@@ -734,11 +733,15 @@ export class View {
     ctx.save();
     const opacity = overlayOpacity(Math.max(0, ...this.recentSpeeds));
     ctx.globalAlpha = opacity;
-    if (h.fov) {
-      // Outlines belong to the specimen, so they are only ever drawn inside the eyepiece.
-      const [cx, cy, r] = h.fov;
+    // Clip the outlines to the same image the user sees.
+    if (disc) {
+      const [cx, cy, r] = disc;
       ctx.beginPath();
       ctx.arc(p.ox + cx * p.scale, p.oy + cy * p.scale, r * p.scale * 0.985 + 12, 0, Math.PI * 2);
+      ctx.clip();
+    } else if (this.wholeFrame) {
+      ctx.beginPath();
+      ctx.rect(p.ox, p.oy, h.w * p.scale, h.h * p.scale);
       ctx.clip();
     }
     if (!this.hideOverlays) this.drawPopulation(h);
@@ -780,7 +783,7 @@ export class View {
    * after it ends done; the ring and arrow fade with the outlines while the slide moves fast. */
   private drawGuide(h: FrameHeader, p: { ox: number; oy: number; scale: number }): void {
     const g = this.guide;
-    if (!g || !h.fov || this.wholeFrame || this.hideOverlays) return;
+    if (!g || !h.fov || this.hideOverlays) return;
     const now = performance.now();
     const done = g.event === 'done';
     if (!g.active && (!done || now - g.at > GUIDE_DONE_MS)) {
@@ -823,7 +826,8 @@ export class View {
       ctx.setLineDash([]);
       ctx.font = '600 13px system-ui, sans-serif';
       const w = ctx.measureText(words).width;
-      const x = centre[0] - w / 2, y = p.oy + (fy + fr * 0.78) * p.scale;
+      const x = (this.wholeFrame ? p.ox + h.w * p.scale / 2 : centre[0]) - w / 2;
+      const y = p.oy + (this.wholeFrame ? h.h * 0.88 : fy + fr * 0.78) * p.scale;
       ctx.fillStyle = 'rgba(19, 26, 43, 0.78)';
       ctx.beginPath(); ctx.roundRect(x - 10, y - 18, w + 20, 26, 13); ctx.fill();
       ctx.fillStyle = PAPER;
@@ -869,10 +873,10 @@ export class View {
    * scale is an estimate from the objective rather than measured. */
   private drawScaleBar(h: FrameHeader, p: { ox: number; oy: number; scale: number }): void {
     const bar = scaleBar(this.scale?.umPerPx ?? null, p.scale);
-    if (!bar || !h.fov || this.wholeFrame) return;
+    if (!bar || !h.fov) return;
     const [cx, cy, r] = h.fov;
-    const x = p.ox + (cx - r * 0.62) * p.scale;
-    const y = p.oy + (cy + r * 0.74) * p.scale;
+    const x = p.ox + (this.wholeFrame ? 20 : (cx - r * 0.62) * p.scale);
+    const y = p.oy + (this.wholeFrame ? h.h * p.scale - 20 : (cy + r * 0.74) * p.scale);
     const ctx = this.ctx;
     ctx.save();
     ctx.strokeStyle = PAPER;
@@ -897,11 +901,11 @@ export class View {
   /** While the focus knob turns: a meter of sharpness against the sweep's best, and the cue. */
   private drawFocusMeter(h: FrameHeader, p: { ox: number; oy: number; scale: number }): void {
     const coach = this.coach;
-    if (!coach || coach.focus === null || !h.fov || this.wholeFrame) return;
+    if (!coach || coach.focus === null || !h.fov) return;
     const [cx, cy, r] = h.fov;
-    const width = Math.min(160, r * p.scale * 0.6);
-    const x = p.ox + cx * p.scale - width / 2;
-    const y = p.oy + (cy - r * 0.86) * p.scale;
+    const width = Math.min(160, (this.wholeFrame ? h.w / 2 : r) * p.scale * 0.6);
+    const x = p.ox + (this.wholeFrame ? h.w / 2 : cx) * p.scale - width / 2;
+    const y = p.oy + (this.wholeFrame ? 32 : (cy - r * 0.86) * p.scale);
     const ctx = this.ctx;
     ctx.save();
     ctx.fillStyle = 'rgba(19, 26, 43, 0.72)';
@@ -1411,7 +1415,7 @@ export class View {
       ctx.stroke();
       ctx.restore();
     }
-    const fov = h.fov;
+    const fov = this.wholeFrame ? null : h.fov;
     const centre: Point = fov
       ? [this.placement.ox + (fov[0]) * this.placement.scale, this.placement.oy + fov[1] * this.placement.scale]
       : [this.canvas.width / this.dpr / 2, this.canvas.height / this.dpr / 2];
@@ -1445,7 +1449,7 @@ export class View {
     if (!callouts.length) return;
     const ctx = this.ctx;
     const { scale, ox, oy } = this.placement;
-    const fov = h.fov ?? [h.w / 2, h.h / 2, Math.min(h.w, h.h) / 2];
+    const fov = (this.wholeFrame ? null : h.fov) ?? [h.w / 2, h.h / 2, Math.min(h.w, h.h) / 2];
     const cx = ox + fov[0] * scale;
     const cy = oy + fov[1] * scale;
     const ring = fov[2] * scale + 28;
