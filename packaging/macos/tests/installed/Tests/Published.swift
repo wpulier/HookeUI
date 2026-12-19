@@ -96,20 +96,22 @@ import XCTest
         // The server allocates the session before WebKit has switched to the new workspace.
         XCTAssertTrue(button("Open Project…").waitForNonExistence(timeout: 30))
         if plan != "previous" {
-            // A new project opens on Overview. Framing belongs to the specimen tab.
-            let tab = app.windows.descendants(matching: .any)
+            // Overview also contains a group called Specimen stage. Clicking that group leaves
+            // Overview open. Only the workspace tab reveals the Stage controls.
+            let tab = app.windows.descendants(matching: .tab)
                 .matching(NSPredicate(format: "label == 'Specimen stage' OR title == 'Specimen stage'")).firstMatch
             XCTAssertTrue(tab.waitForExistence(timeout: 30))
+            XCTAssertTrue(tab.isHittable)
             tab.click()
             let frame = app.windows.descendants(matching: .any)
                 .matching(NSPredicate(format: "label == 'Whole frame' OR title == 'Whole frame'")).firstMatch
             XCTAssertTrue(frame.waitForExistence(timeout: 30))
             XCTAssertTrue(frame.isHittable)
-            let original = String(describing: frame.value)
+            let original = String(describing: try XCTUnwrap(frame.value))
             frame.click()
-            XCTAssertNotEqual(String(describing: frame.value), original)
+            XCTAssertNotEqual(String(describing: try XCTUnwrap(frame.value)), original)
             frame.click()
-            XCTAssertEqual(String(describing: frame.value), original)
+            XCTAssertEqual(String(describing: try XCTUnwrap(frame.value)), original)
         }
         let ready = XCTAttachment(screenshot: app.screenshot())
         ready.name = "Opened Project"
