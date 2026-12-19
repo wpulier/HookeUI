@@ -1,7 +1,7 @@
 // HookeUI: the Mac app's launcher (packaging/macos/README.md).
 //
 // The bundle carries the app's source snapshot with its studio and capture app prebuilt, uv and FFmpeg. On launch it
-// copies the snapshot to ~/Library/Application Support/HookeUI/runtime/<build>/ (once per build), builds its Python
+// copies the snapshot to ~/Library/Application Support/HookeUI/runtime/<build>/ (fresh on each launch), builds its Python
 // there with uv from the hashed lockfile (first launch only), starts what `make start` starts (scripts/studio.sh, in
 // its packaged mode) and shows the studio in its own window. The user's data stays in ~/MicroscopeMind, as for
 // `make start`. A Beta (packaging/macos/channels.json) keeps all of that in folders, ports and a Keychain service of its
@@ -224,19 +224,12 @@ final class Services {
         return plan
     }
 
-    /// The snapshot copied out of the bundle once per build, so the app can write beside its code as a checkout does.
-    /// Returns whether it copied (false: this build's copy was there).
+    /// Copy only application files every time. A matching manifest cannot attest the bytes next to it,
+    /// additional Python modules, bytecode or a stale camera helper. Downloads live outside this directory.
     func installRuntime(_ id: String) throws -> (URL, ran: Bool) {
         let target = places.runtimes.appendingPathComponent(id)
-        if Services.runtimeInstalled(target) {
-            let bundled = try Data(contentsOf: places.payload.appendingPathComponent("packaged.json"))
-            let installed = try Data(contentsOf: target.appendingPathComponent("packaged.json"))
-            guard bundled == installed else {
-                throw Failure(message: "The cached app runtime does not match this update. Your Projects are unchanged. Reinstall this version or contact support.")
-            }
-            return (target, false)
-        }
-        if let plan = planned {
+        let installed = Services.runtimeInstalled(target)
+        if !installed, let plan = planned {
             let (heading, text) = SetupWords.setUp(plan, product: SetupWords.product(appName), version: Bundle.main.shortVersion)
             say(heading, text, .prepare)
         }
@@ -255,7 +248,7 @@ final class Services {
         try? fm.removeItem(at: target)
         try fm.moveItem(at: partial, to: target)
         fm.createFile(atPath: target.appendingPathComponent(".complete").path, contents: Data(id.utf8))
-        return (target, true)
+        return (target, !installed)
     }
 
     /// Every /usr/bin program that is only macOS's stub for the developer tools: the files identical to /usr/bin/git
@@ -404,6 +397,15 @@ final class Services {
         Log.shared.line("starting \(appName) \(id) from \(places.bundle.path)")
         try fm.createDirectory(at: places.support, withIntermediateDirectories: true)
         if planned == nil { _ = try plan() }
+        // Retire orphaned processes with this bundle's script. Never run a cached script or import its Python.
+        let cleanup = places.payload.appendingPathComponent("scripts/studio.sh")
+        for folder in (try? fm.contentsOfDirectory(at: places.runtimes, includingPropertiesForKeys: nil)) ?? []
+        where Services.runtimeInstalled(folder) {
+            guard try run("/bin/bash", [cleanup.path, "retire", folder.path], cwd: places.payload,
+                          env: ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"]) == 0 else {
+                throw Failure(message: "An earlier workspace is still running. Quit other copies of \(appName) and try again.")
+            }
+        }
         let (runtime, copied) = try installRuntime(id)
         finished(.prepare, copied)
         self.runtime = runtime
@@ -416,15 +418,10 @@ final class Services {
 
         say(SetupWords.openTitle, SetupWords.startingCamera, .open)
         let script = runtime.appendingPathComponent("scripts/studio.sh").path
-        // A copy left by a crash or a force quit, of this version or an earlier one (each version's studio.sh stops only
-        // the processes of its own folder): otherwise it keeps 8770 and the camera, and this one starts beside it.
-        for folder in (try? fm.contentsOfDirectory(at: places.runtimes, includingPropertiesForKeys: nil)) ?? []
-        where fm.isExecutableFile(atPath: folder.appendingPathComponent("scripts/studio.sh").path) {
-            _ = try? run("/bin/bash", [folder.appendingPathComponent("scripts/studio.sh").path, "stop"], cwd: folder, env: env)
-        }
         let orchestrator = choosePort(channel.orchestratorPort, avoiding: [])
         let camera = choosePort(channel.cameraPort, avoiding: [orchestrator])
         cameraPort = camera
+        env["HOOKE_LAUNCH_ID"] = UUID().uuidString
         env["ORCH_PORT"] = String(orchestrator)
         env["CAMERA_PORT"] = String(camera)
         environment = env
@@ -452,7 +449,7 @@ final class Services {
                 tail = Array((tail + [text]).suffix(12))
                 if text.hasPrefix("Starting the orchestrator") { self?.say(SetupWords.openTitle, SetupWords.startingWorkspace, .open) }
                 if text.hasPrefix("Starting analysis workers") { self?.say(SetupWords.openTitle, SetupWords.startingTools, .open) }
-                if text.contains(" is running") && !readyLine { readyLine = true; ready.signal() }
+                if text.hasPrefix("HookeUI is running") && !readyLine { readyLine = true; ready.signal() }
             }
         }
         process.terminationHandler = { _ in ready.signal() }
@@ -463,6 +460,13 @@ final class Services {
             Log.shared.line("services stopped while starting: " + tail.suffix(6).joined(separator: " | "))
             throw Failure(message: "Something stopped \(appName) while it was starting. Try again; if it happens again, "
                           + "Show log has the details to send us.")
+        }
+        // Verify the two responding processes, their source identity and the actual HTML before exposing Studio.
+        let verifier = places.payload.appendingPathComponent("scripts/verify_runtime.py")
+        guard try run(runtime.appendingPathComponent("services/.venv/bin/python").path,
+                      ["-I", verifier.path], cwd: places.payload, env: env) == 0, process.isRunning else {
+            stop()
+            throw Failure(message: "The workspace and camera didn’t match this copy of \(appName). Quit other copies and reopen the app from Applications. Your Projects are unchanged.")
         }
         studioURL = URL(string: "http://127.0.0.1:\(orchestrator)/")
         Log.shared.line("studio ready at \(studioURL!.absoluteString) after \(Int(Date().timeIntervalSince(begun))) s")
@@ -581,7 +585,7 @@ final class Studio: NSObject, WKUIDelegate, WKNavigationDelegate, WKDownloadDele
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
             guard let self else { return }
-            self.webView.load(URLRequest(url: self.url))
+            self.webView.load(URLRequest(url: self.url, cachePolicy: .reloadIgnoringLocalCacheData))
         }
     }
 

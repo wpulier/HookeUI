@@ -27,13 +27,14 @@ function setup(overrides: Partial<LauncherActions> = {}) {
 }
 afterEach(() => vi.unstubAllGlobals());
 
-test('available starts stay outside the disclosure, upcoming instruments and examples stay reachable', () => {
+test('every start stays reachable, with only advanced options and upcoming items behind disclosures', () => {
   const {launcher, actions} = setup();
-  const later = launcher.root.querySelector('details')!;
+  const later = launcher.more.querySelector('details')!;
+  expect(launcher.more.open).toBe(false);
   const ids = (node: Element) => Array.from(node.querySelectorAll('button'), b => b.dataset.starter).filter(Boolean);
   expect(ids(later)).toEqual(['onion-root','rosette','own-telescope','remote-microscope','remote-telescope']);
   const available = ids(launcher.root).filter(id => !ids(later).includes(id));
-  expect(available).toEqual(['open-project','blank','files','library','feed','example','light-my-cells-2','own-microscope']);
+  expect(available).toEqual(['blank','open-project','files','library','feed','example','light-my-cells-2','own-microscope']);
   expect(actions.microscope).not.toHaveBeenCalled();
   expect(actions.start).not.toHaveBeenCalled();
 });
@@ -138,4 +139,25 @@ test('uses the exact bundled CLI for the open channel without requiring a blank 
   expect(repoPrompt('stable')).toContain('"/Applications/HookeUI.app/Contents/Helpers/hooke"');
   expect(repoPrompt('beta')).toContain('Run start here once');
   expect(repoPrompt('beta')).toContain('InstanSeg on the included CC0 image');
+});
+
+test('Talk is a direct choice only and an assisted research link reveals the field', async () => {
+  const talk = vi.fn();
+  const {launcher} = setup({talk});
+  expect(launcher.assistantChoices()).not.toHaveProperty('talk');
+  await launcher.activate('talk');
+  expect(talk).not.toHaveBeenCalled();
+  await launcher.activate('research-link');
+  expect(launcher.more.open).toBe(true);
+  Array.from(launcher.root.querySelectorAll('button')).find(b=>b.textContent==='Talk to Hooke')!.dispatchEvent(new Event('click'));
+  expect(talk).toHaveBeenCalledOnce();
+});
+
+test('same-name recent Projects remain individually identifiable and open by id', async () => {
+  const {launcher,actions} = setup();
+  launcher.setRecent(['first', 'second'].map(id => ({id,name:'Untitled project',lastUsed:'Today'})));
+  const choices = launcher.assistantChoices();
+  expect(choices['recent:first']).not.toEqual(choices['recent:second']);
+  await launcher.activate('recent:second');
+  expect(actions.openRecent).toHaveBeenCalledWith('second');
 });

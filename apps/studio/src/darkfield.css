@@ -269,7 +269,7 @@ body[data-study-neutral=true] .study-talk,
   height:35px;
   font-weight:550;
 }
-.study-window-actions .study-talk::before {
+.study-window-actions .study-talk::before, .inv-talk::before {
   content:'';
   width:12px;
   height:14px;

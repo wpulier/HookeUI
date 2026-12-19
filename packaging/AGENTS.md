@@ -85,8 +85,12 @@ marks the camera live. Switching away or quitting cancels the native browser.
 
 The runtime fingerprint is finalized after compiled Studio/camera assets are added
 (`finalize_snapshot.py`), and includes build identity. UI-only/native-only rebuilds
-at one marketing version must never reuse an older extracted payload. A completed
-cached runtime is reused only when its packaged manifest exactly matches the bundle.
+at one marketing version must never reuse an older extracted payload. Each launch retires old processes with the bundled script, replaces the writable app code
+and helper from the signed bundle, and reuses the separate lockfile-keyed Python environment. Before
+opening the window it checks both local servers' per-launch IDs, their reported builds and the Studio
+and camera HTML against the bundle. A mismatch stops startup. The Installed Mac app workflow tests
+clean and previous-version installs on separate hosted Macs, including a relaunch after corrupting
+the extracted shell without changing its manifest. It never publishes a release.
 
 Dismissing Sparkle's update sheet is deferral, not evidence that an update disappeared.
 Keep the rail reminder until an update check reports no applicable update or the

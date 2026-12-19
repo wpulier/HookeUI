@@ -34,7 +34,7 @@ RUNTIME = (
     "services/uv.lock", "services/bench/__init__.py", "services/bench/corpus/",
     "experiments/iphone-camera-feed/scripts/", "experiments/iphone-camera-feed/capture-app/",
     "experiments/iphone-camera-feed/blackmagic-api.json",
-    "scripts/studio.sh", "scripts/studio_launch.py", "scripts/studio_setup.py",
+    "scripts/studio.sh", "scripts/verify_runtime.py", "scripts/studio_launch.py", "scripts/studio_setup.py",
     "contract/", "catalog/", "assets/manifest.json", "assets/examples/", "examples/three-particles/",
     ".agents/skills/add-a-capability/", ".agents/skills/hooke/", "docs/contributing/DCO.txt", "docs/licences.md",
 )

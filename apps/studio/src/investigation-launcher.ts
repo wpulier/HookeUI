@@ -13,6 +13,7 @@ export function repoPrompt(channel: 'stable' | 'beta'): string {
 export type ProjectStart = 'files' | 'library' | 'feed' | 'example' | 'blank' | 'microscope';
 type ActionResult = Promise<unknown> | void;
 export interface LauncherActions {
+  talk?(): ActionResult;
   start(kind: ProjectStart): ActionResult;
   microscope(): Promise<{status:'setup'|'unavailable'|'demo'|'connected'; name?:string; controls?:string[]}>;
   openProject(): ActionResult;
@@ -62,6 +63,7 @@ function labeled(label: string, field: HTMLInputElement | HTMLTextAreaElement) {
 export class InvestigationLauncher {
   readonly root = element('section', '', 'investigation-launcher');
   readonly assistantHost = element('div', '', 'inv-assistant');
+  readonly more = element('details', '', 'inv-more');
   private readonly recent = element('nav', '', 'inv-recent');
   private readonly url = element('input');
   private readonly status = element('p', '', 'inv-status');
@@ -78,15 +80,21 @@ export class InvestigationLauncher {
   constructor(actions: LauncherActions) {
     this.actions = actions;
     const header = element('header', '', 'inv-header');
-    const identity = element('div');
-    identity.append(element('h1', 'What would you like to investigate?'));
-    const controls = element('div', '', 'inv-controls');
-    controls.append(this.actionButton('open-project', 'Open Project…'), this.actionButton('blank', 'Start blank'));
-    header.append(identity, controls);
+    const open = this.actionButton('open-project', 'Open Project…');
+    const blank = this.actionButton('blank', 'New Project');
+    blank.append(tabMark('plus'));
+    blank.title = 'Start a blank Project';
+    header.append(blank, open);
+    // Starting the microphone is a direct user choice, never a launcher assistant action.
+    if (actions.talk) {
+      const talk = button('Talk to Hooke', () => void this.run(actions.talk!), 'inv-talk');
+      talk.title = 'Start a new Project with voice';
+      header.append(talk);
+    }
 
     const practical = element('section', '', 'inv-practical');
     const work = element('div', '', 'inv-start');
-    const dropHint = element('p', 'Or drop images, videos or research files here.', 'inv-secondary');
+    const dropHint = element('p', 'Drop images, videos or research files anywhere here', 'inv-secondary');
     const ways = element('div', '', 'inv-ways');
     const quickStarts = [
       ['files', 'Open files'], ['library', 'Choose from Library'], ['feed', 'Start a live feed'],
@@ -145,7 +153,8 @@ export class InvestigationLauncher {
     this.recent.setAttribute('aria-label', 'Recent Projects');
     this.recent.hidden = true;
     this.status.setAttribute('role', 'status');
-    this.root.append(header, this.recent, practical);
+    this.root.append(header, this.status, this.assistantHost, practical, this.recent);
+    this.more.append(element('summary', 'More ways to start'), starts);
     const channel = typeof window !== 'undefined' && (window as Window & {hookeAgentChannel?: string}).hookeAgentChannel;
     if (channel === 'beta' || channel === 'stable') {
       const repo = element('section', '', 'inv-repository');
@@ -164,10 +173,11 @@ export class InvestigationLauncher {
         catch { manual.hidden = false; manual.focus(); manual.select(); copy.textContent = 'Select prompt'; }
       };
       repo.append(info, copy, manual);
-      this.root.append(repo);
+      this.more.append(repo);
     }
     previews.append(explore, devices);
-    this.root.append(this.status, this.assistantHost, starts, previews);
+    this.more.append(previews);
+    this.root.append(this.more);
     this.root.addEventListener('dragover', event => {
       if (event.dataTransfer?.types.includes('Files')) {
         event.preventDefault(); event.stopPropagation(); event.dataTransfer.dropEffect = 'copy';
@@ -196,17 +206,24 @@ export class InvestigationLauncher {
   setRecent(rows: readonly RecentProject[]) {
     const visible = rows.slice(0, 8);
     if (visible.length === this.recentRows.length && visible.every((row, index) =>
-      row.id === this.recentRows[index].id && row.name === this.recentRows[index].name)) return;
+      row.id === this.recentRows[index].id && row.name === this.recentRows[index].name &&
+      row.lastUsed === this.recentRows[index].lastUsed)) return;
     for (const row of this.recentRows) this.cards.delete('recent:' + row.id);
-    this.recentRows = visible.map(({id, name}) => ({id, name}));
+    this.recentRows = visible.map(({id, name, lastUsed}) => ({id, name, lastUsed}));
     this.recent.hidden = !visible.length;
     const links = visible.map(row => {
-      const link = this.actionButton('recent:' + row.id, row.name, 'inv-recent-link');
-      if (row.lastUsed) link.title = row.name + ' · Last opened ' + row.lastUsed;
+      const link = this.actionButton('recent:' + row.id, '', 'inv-recent-link');
+      const sameName = visible.filter(other => other.name === row.name);
+      const number = /^(\d{4}-\d\d-\d\d)(?:\.(\d+))?$/.exec(row.id);
+      const detail = number ? number[1].slice(5).replace('-', '/') + '  № ' + (number[2] || 1) : row.id;
+      const hint = sameName.length > 1 ? ' · ' + detail : '';
+      link.append(tabMark('folder'), element('span', row.name + hint, 'inv-project-name'),
+        element('span', row.lastUsed || '', 'inv-project-time'), tabMark('right'));
+      link.title = row.name + (row.lastUsed ? ' · Last opened ' + row.lastUsed : '') + ' · ' + row.id;
       return link;
     });
     const expanded = this.recent.querySelector('details')?.open ?? false;
-    this.recent.replaceChildren(element('span', 'Recent Projects', 'inv-eyebrow'), ...links.slice(0, 3));
+    this.recent.replaceChildren(element('h2', 'Recent Projects'), ...links.slice(0, 3));
     if (links.length > 3) {
       const more = element('details', '', 'inv-more-recent');
       const list = element('div');
@@ -224,6 +241,7 @@ export class InvestigationLauncher {
     this.workingBrief = undefined;
     this.busy = false;
     this.url.value = '';
+    this.more.open = false;
     this.status.textContent = '';
     this.root.classList.remove('inv-dragging');
   }
@@ -250,7 +268,7 @@ export class InvestigationLauncher {
       if (id === 'create-research') this.preview.querySelector<HTMLFormElement>('.inv-preview-form')?.requestSubmit();
       return;
     }
-    if (id === 'research-link') { this.url.focus(); return; }
+    if (id === 'research-link') { this.more.open = true; this.url.focus(); return; }
     if (id === 'light-my-cells-2') return this.readLink(LIGHT_MY_CELLS_URL, this.cards.get(id)!);
     if (id === 'own-microscope') {
       const dialog=this.dialog('Connect your microscope', 'Local instrument', this.cards.get(id)!);
@@ -350,7 +368,10 @@ export class InvestigationLauncher {
         this.reader?.abort();
       }
       dialog.remove();
-      if (opener.isConnected && !this.root.closest('[hidden]')) opener.focus();
+      if (opener.isConnected && !this.root.closest('[hidden]')) {
+        if (this.more.contains(opener)) this.more.open = true;
+        opener.focus();
+      }
     }, {once: true});
     this.root.append(dialog);
     dialog.showModal();
@@ -411,7 +432,11 @@ export class InvestigationLauncher {
     if (brief.status === 'unreadable') {
       form.append(element('p', 'The page could not be read. Paste a brief below, or create the Project with the link alone.', 'inv-secondary'));
     }
-    form.append(labeled('Working brief', context));
+    const notes = element('details', '', 'inv-original');
+    notes.append(element('summary', 'Working brief'), context);
+    context.setAttribute('aria-label', 'Working brief');
+    notes.open = brief.status === 'unreadable';
+    form.append(notes);
     const errorMessage = element('p', '', 'inv-status'); errorMessage.setAttribute('role', 'status');
     const submit = element('button', 'Create Project', 'inv-button inv-primary'); submit.type = 'submit';
     form.append(errorMessage, submit);

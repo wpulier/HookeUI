@@ -134,7 +134,7 @@ export class LauncherAssistant {
     const speak = node('button', 'Dictate');
     speak.type = 'button';
     speak.title = 'Dictate a message to Hooke';
-    const composer = new Composer(null, {label:'Message to Hooke', placeholder:'Ask about a challenge, or tell Hooke where to start…', extra:[speak]});
+    const composer = new Composer(null, {label:'Message to Hooke', placeholder:'Ask Hooke where to start…', extra:[speak]});
     composer.set(this.draft);
     composer.field.maxLength = 4000;
     composer.field.addEventListener('input', () => { this.draft = composer.field.value; });

@@ -286,6 +286,8 @@ def create_app(bridge_url: str, use_gpu: bool = True, paths: Paths | None = None
         sight = {"looks": built.sight.looks} if getattr(built, "sight", None) is not None else None
         # Snapshot on the owner loop. Serialize the potentially large health report off it.
         report = {**hub.health(), 'build': runtime, 'sight': sight}
+        if launch := os.environ.get('HOOKE_LAUNCH_ID'):
+            report['launchId'] = launch
         return await asyncio.to_thread(JSONResponse, report, headers={"Cache-Control": "no-store"})
 
     @app.get("/api/spending")

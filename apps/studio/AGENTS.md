@@ -1547,7 +1547,9 @@ The Darkfield workspace builds on the workspace feel plan of 2026-10-24.
   and workspace destinations on demand. It rechecks the destination before using the original control or navigation
   path. Choosing a result can open a picker or setup page. It never starts research or changes the camera source directly. The left panel button parks docked tools through the same deck as
   the rail. The icon buttons before the tabs open Project overview and Project index. A line marks the selected tab.
-  In New Project the four starts stay visible alongside the research link, challenge and local instrument. Upcoming
+  In Projects the four starts, New Project, Open Project, recent rows and chat stay visible. Talk opens a new
+  Project before entering the usual voice flow. Only a direct click can request it. More ways to start holds
+  the research link, challenge, Git setup, models and local instrument. Upcoming
   previews share one disclosure. The empty Stage summarises the optional models with Choose to see the full list.
 - **Palette.** `workspace-theme.css` holds the `--mm-*` tokens. The dark theme uses page `#151618` (window and rail),
   bar `#1a1b1e` (panels), card `#232528` (rows, buttons and fields), raise `#292b2e` (menus and popovers), white 7 % and 11 % hairlines, one shadow for floating
@@ -2270,7 +2272,7 @@ Project overview covers all Studies and results in the selected Project. Specime
 
 The Project front page's `repository.ts` section shows the last reported branch, revision and authorized agents. Up to three recent repository operations offer saved previews or reports and a prompt for the next agent. Setup prompts go straight to a named task. Use the handoff prompt to read history without rerunning work. Disconnect removes the shortcut only. The owner window relays pending reviews to the native `hookeReview` handler. Browser-only pages cannot sign approvals. Project access remains managed separately in Connected agents (ADR 0032).
 
-The signed Mac launcher offers Copy setup prompt directly in New Project. It uses the native app’s channel and does not make a blank Project. The prompt calls `start` once for a named local analysis or the included microscopy field. A web-only launcher has no local app identity.
+The signed Mac launcher offers Copy setup prompt under More ways to start. It uses the native app’s channel and does not make a blank Project. The prompt calls `start` once for a named local analysis or the included microscopy field. A web-only launcher has no local app identity.
 
 ## Live controls and recovering work
 

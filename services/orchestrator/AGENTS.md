@@ -1305,3 +1305,7 @@ alone grants no microphone, video, tool execution or model-specific access.
 The GPT Live 1.2 preview and its manual turn transcriber require a browser journey.
 The capability checker reports the key requirement or an outstanding WebRTC check.
 Do not substitute a legacy voice relay or a file transcription check for that proof.
+
+The packaged Mac launcher supplies a random, non-secret HOOKE_LAUNCH_ID for each start. Both services
+include it as launchId in /api/health only when present. This lets the native app reject a server left
+from another launch. It grants no access and must never be used for authentication.
