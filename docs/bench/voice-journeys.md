@@ -382,3 +382,40 @@ audio was injected or played acoustically, and whether the camera was a still im
   the record's own time, which leaves out that wait.
 - **Faults.** Only a second stack started with faults on answers them (`MICROMIND_BENCH_FAULTS=1`, never in a
   packaged build).
+
+## Darkfield Live 1.2 preview
+
+The isolated browser journey supports an additional run after building Studio.
+
+    cd services
+    .venv/bin/python -m bench.voice_journeys.offline --live-preview --video /path/to/cleared.mp4 --out /tmp/live-preview
+
+Add \`--connect\` here or on the chat run to start with no provider. Studio exercises
+the real key route with an in-memory store and scripted rejection and acceptance.
+Check that dismissal keeps the draft, and that verifying a key leaves sending or
+starting Talk to the user. This fixture produces no evidence of paid provider access.
+
+The default exercises hands-free without changing the microphone setting. Repeat with
+`--talk press` and `--talk hold` in separate output directories. The three runs check
+private startup, compact navigation, distinct outline targets, four workers and over twenty tabs,
+a typed turn during the call, and reconnect without sharing. The manual runs also check a preview
+before submission. The open run exercises mute. The scripted provider generates transcripts on
+input and the fixture starts the workers explicitly. Assess natural choice of tools, accuracy of
+speech and independent researcher delegation separately with provider access.
+
+This starts a simulator with an empty key file. It exercises local WebRTC peers, generated
+microphone input, browser consent controls, provider fixtures, the real Studio socket, tool
+admission, local segmentation and researcher processes. It cannot qualify an online model,
+microphone permissions, physical camera, speaker echo or conversation quality.
+
+For separately authorized provider runs, set the plan field shareStage to true only with
+approved test media. Compare open with open, hold with hold and press with press. Keep source,
+judge, plan, repeated trial count, hardware, cold and warm state and input method with each run.
+Use nearest-rank p95. Report missing evidence, audible response from the end of input, interruption
+to silence, verified visible action, admission time and frame delay separately. A tool request,
+model transcript or screenshot alone cannot establish audible playback. Require 27 fps, p90 at
+most 150 ms, at least 90% of baseline fps and at most 50 ms added p90 delay. Any incorrect target,
+privacy violation, repeated side effect or false completion blocks promotion.
+
+For recovery, end Talk, select Realtime 2.1 or Gemini Live in the picker and start a new call.
+Do not automatically retry an ambiguous action. Check Activity and the Project's results first.

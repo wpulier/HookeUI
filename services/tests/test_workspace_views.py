@@ -74,3 +74,17 @@ def test_commands_refuse_stale_session_writes(tmp_path,monkeypatch):
         assert read(app.day)['revision']==0
         assert not app.day.annotations
     asyncio.run(go())
+
+
+def test_large_project_reopens_at_saved_position_and_overflow_is_atomic(tmp_path):
+    day = DayStore(root=tmp_path/'sessions')
+    state = layout()
+    for i in range(1, 64):
+        state['views'].append(dict(copy.deepcopy(state['views'][0]), id=f'tab-{i}', title=f'Field {i}'))
+    state['active'] = 'tab-57'
+    save(day, state, 0)
+    assert read(DayStore(root=day.root, day=day.sid))['layout'] == state
+    state['views'].append(dict(state['views'][0], id='overflow'))
+    with pytest.raises(ValueError, match='64'):
+        save(day, state, 1)
+    assert len(read(day)['layout']['views']) == 64

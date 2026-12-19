@@ -76,7 +76,7 @@ const scenes={
  'run-page':async page=>{await tools(page);const cells=page.locator('.trow[data-action=cells] .trow-hit');await (await cells.count()?cells:page.locator('.trow[data-available=true] .trow-hit')).first().click();await sleep(900);},
  'researchers':async page=>{await rail(page,'Researchers');await sleep(800);},
  // The Stage bar's Assistant toggles: press it only when the Assistant is closed.
- 'assistant':async page=>{await page.locator('.workspace-stage-bar .study-agent-toggle:not([aria-pressed=true])').click({timeout:1000}).catch(()=>{});await sleep(500);},
+ 'assistant':async page=>{await page.locator('.study-bar .study-agent-toggle:not([aria-pressed=true])').click({timeout:1000}).catch(()=>{});await sleep(500);},
  // The Working strip (workspace-feel step 3): a run's pill while it runs and once done, through the page's own run
  // events with a test id (nothing reaches the server); researchers' pills come from the stub or a real run.
  'strip-run':async page=>{await stripRun(page);await sleep(1400);},

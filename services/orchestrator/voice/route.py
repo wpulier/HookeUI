@@ -46,6 +46,7 @@ from .base import ToolSpec, VoiceConfig, VoiceEvent
 from ..brain import context
 from ..brain.speech import SpokenRequests
 from .openai_live import OpenAILiveSession
+from . import live12
 from .openai_realtime import MODEL as ONE_BRAIN, RealtimeSession
 from .partner import Partner
 from .google_interactions import GoogleSession, GOOGLE_MODELS
@@ -122,13 +123,15 @@ def add_voice_route(app: FastAPI, hub, brain, dialogue, workspace_transport=None
             return passive_workspace_pin(hub.screen, client)
         rate = 24000 if websocket.query_params.get("rate") == "24000" else 16000
         link = "webrtc" if websocket.query_params.get("link") == "webrtc" else "relay"
+        camera_live = model == live12.MODEL
+        talk = websocket.query_params.get("talk") or getattr(hub.settings, "talk", "open")
         google = model in GOOGLE_MODELS
         direct = google or model in REALTIME_MODELS
         if google and link != "relay":
             await websocket.send_json({"type":"voice","kind":"error","data":{"message":"Reconnect using Gemini audio."}})
             await websocket.close()
             return
-        if model in REALTIME_MODELS and link != "webrtc":
+        if (model in REALTIME_MODELS or camera_live) and link != "webrtc":
             await websocket.send_json({"type": "voice", "kind": "error", "data": {
                 "message": "The one-brain voice talks over WebRTC only. Reload the studio, then press Talk again."}})
             await websocket.close()
@@ -142,7 +145,8 @@ def add_voice_route(app: FastAPI, hub, brain, dialogue, workspace_transport=None
         recap = ""
         initial_view_key = None
         initial_question_view = None
-        with contextlib.suppress(Exception):
+        def initial_context():
+            nonlocal recap, initial_view_key, initial_question_view
             pin = workspace_pin()
             recap = brain.voice_recap(request_snapshot=pin) if client is not None else brain.voice_recap()
             # session.input already contains this workspace. A second identical
@@ -150,7 +154,10 @@ def add_voice_route(app: FastAPI, hub, brain, dialogue, workspace_transport=None
             moment = brain.moment(request_snapshot=pin) if client is not None else brain.moment()
             initial_view_key = context.view_key(moment)
             initial_question_view = getattr(brain.sight, "question_view", None)
-        instructions = partner_prompt(brain, hub) if direct else voice_prompt(brain)
+        if not camera_live:
+            with contextlib.suppress(Exception):
+                initial_context()
+        instructions = live12.PROMPT if camera_live else partner_prompt(brain, hub) if direct else voice_prompt(brain)
         try:  # under a monthly cap the session is admitted first (its first minutes at their most), never after it opens
             usage_meter = api_usage.VoiceUsage(model)
         except (api_usage.CapReached, api_usage.ProviderRefused) as exc:
@@ -158,7 +165,14 @@ def add_voice_route(app: FastAPI, hub, brain, dialogue, workspace_transport=None
             await websocket.close()
             return
         partner = None
-        if direct:
+        if camera_live:
+            config = VoiceConfig(model=model, system_prompt=instructions, input_rate=rate)
+            session = live12.Live12Session(config, hub, brain, spoken_requests, client, usage_meter,
+                                           talk if talk in ("press", "hold") else "open")
+            spoken_requests.voice = session
+            spoken_requests.user_line.caption = spoken_requests.reply_line.caption = True
+            spoken_requests.user_line.join = ""
+        elif direct:
             # One mind that hears, sees and acts (voice/partner.py): its own tools, what it sees each turn and the
             # Project brief; its lines go into the same conversation, and nothing is handed to the brain's hands.
             partner = Partner(hub, brain, dialogue, client=client, send=websocket.send_json, log=brain.agent.log)
@@ -166,7 +180,7 @@ def add_voice_route(app: FastAPI, hub, brain, dialogue, workspace_transport=None
             # said by this one, and what it said stays said.
             config = VoiceConfig(model=model, system_prompt=instructions, input_rate=rate)
             talk = websocket.query_params.get('talk') or getattr(hub.settings, 'talk', 'open')
-            kwargs = dict(talk='hold' if talk == 'hold' else 'open', bus=bus_of(brain), said=getattr(brain, "said", None))
+            kwargs = dict(talk='hold' if talk in ('hold', 'press') else 'open', bus=bus_of(brain), said=getattr(brain, "said", None))
             if google:
                 from .scene_tools import view_frame
                 session = GoogleSession(config, frame=lambda: view_frame(hub, 768),
@@ -210,7 +224,7 @@ def add_voice_route(app: FastAPI, hub, brain, dialogue, workspace_transport=None
             if not isinstance(exc, Exception):
                 raise
             with contextlib.suppress(Exception):
-                await websocket.send_text(json.dumps({"type": "voice", "kind": "error", "data": {"message": f"{type(exc).__name__}: {exc}"[:300]}}))
+                await websocket.send_text(json.dumps({"type": "voice", "kind": "error", "data": {"message": "Couldn’t start Live. Check model access in Models or choose another voice." if camera_live else f"{type(exc).__name__}: {exc}"[:300]}}))
             with contextlib.suppress(Exception):
                 await websocket.close()
             return
@@ -228,8 +242,8 @@ def add_voice_route(app: FastAPI, hub, brain, dialogue, workspace_transport=None
             said_model = {"model": model, "label": VOICE[model].label}
             if changed:
                 said_model["autoModels"] = changed
-            if partner is not None:  # the studio's Talk button holds to talk in this session, or listens (open mic)
-                said_model.update(talk=session.talk, talkKey=getattr(hub.settings, "talk_key", "control-option"))
+            if camera_live or partner is not None:  # the studio's Talk button holds to talk in this session, or listens (open mic)
+                said_model.update(talk="press" if talk == "press" and session.talk != "open" else session.talk, talkKey=getattr(hub.settings, "talk_key", "control-option"))
             await websocket.send_text(json.dumps({"type": "voice", "kind": "model", "data": said_model}))
             # What this session started knowing: its instructions by their hash (the same text every session until a
             # prompt or the tool list changes) and the recap whole, so a session's answers can be read against them.
@@ -314,7 +328,7 @@ def add_voice_route(app: FastAPI, hub, brain, dialogue, workspace_transport=None
                 if event.kind == "input_transcript" and event.data.get("interim"):
                     # Each piece of the user's speech as it arrives; the final transcript is only
                     # emitted when the model starts answering, so it says nothing about the wait.
-                    if (not timing["waiting"] and partner is None and brain.sight is not None
+                    if (not camera_live and not timing["waiting"] and partner is None and brain.sight is not None
                             and hasattr(brain.sight, "question_coming")):
                         # The first words of an utterance: the eyes look again now if the view may have changed,
                         # so the notes are fresh by the time the user finishes (ADR 0016's See loop).
@@ -355,9 +369,13 @@ def add_voice_route(app: FastAPI, hub, brain, dialogue, workspace_transport=None
                 if partner is not None:
                     pass  # its lines are filed by the partner itself (Partner.on_event); nothing goes to the hands
                 elif event.kind == "input_transcript" and event.data.get("interim"):
+                    if camera_live and not spoken_requests.user_line.text:
+                        spoken_requests.reply_line.close()
                     spoken_requests.user_line.add(event.data.get("delta", ""), span=event.data)
                 if partner is not None:
                     pass
+                elif event.kind in ("live_submitted", "live_input_closed"):
+                    spoken_requests.user_line.close()
                 elif event.kind == "input_transcript" and not event.data.get("interim"):
                     # Shown, and joined with what comes close after; its span on the server's clock is
                     # how a delegation is matched to it.
@@ -458,7 +476,7 @@ def add_voice_route(app: FastAPI, hub, brain, dialogue, workspace_transport=None
                 ended.set()
 
         tasks = [asyncio.create_task(deliver_responses()), asyncio.create_task(keep_allowance())]
-        if partner is None:  # GPT-Live sees through view notes; the one-brain voice sees pictures each turn
+        if partner is None and not camera_live:  # GPT-Live sees through view notes; the one-brain voice sees pictures each turn
             tasks.append(asyncio.create_task(keep_seeing()))
         tasks[0].add_done_callback(lambda _: ended.set())
         try:
@@ -484,6 +502,8 @@ def add_voice_route(app: FastAPI, hub, brain, dialogue, workspace_transport=None
                     await session.send_audio(message["bytes"])
                 elif message.get("text"):
                     command = json.loads(message["text"])
+                    if camera_live and await session.command(command):
+                        continue
                     if partner is not None and await partner.command(command):
                         continue
                     if command.get("type") == "diagnostic":

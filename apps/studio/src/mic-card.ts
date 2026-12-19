@@ -39,7 +39,7 @@ export function needsMicCard(permission: MicPermission, heardBefore: boolean, ma
 export interface MicCardWords { title: string; line: string; button: string | null; foot?: string }
 
 /** The card's words for its state: one line of what happens, then what to do. */
-export function micCardWords(state: MicCardState, keyWords: string, macApp: boolean): MicCardWords {
+export function micCardWords(state: MicCardState, keyWords: string, macApp: boolean, mode='hold'): MicCardWords {
   if (state === 'asking') {
     return { title: 'Allow the microphone', line: macApp ? 'Choose Allow when your Mac asks.' : 'Choose Allow in the browser’s prompt, at the top of the window.', button: null };
   }
@@ -51,7 +51,8 @@ export function micCardWords(state: MicCardState, keyWords: string, macApp: bool
       button: 'Try again',
     };
   }
-  return { title: 'Talk with Hooke', line: `Hold ${keyWords} and talk; Hooke listens only while you hold it.`, button: 'Turn on the microphone',
+  return { title: 'Talk with Hooke', line: mode==='press' ? "Press "+keyWords+" to listen. Press again to send, or Escape to discard." :
+    mode==='open' ? 'Hands-free listens until you mute or end Talk.' : `Hold ${keyWords} and talk; Hooke listens only while you hold it.`, button: 'Turn on the microphone',
     foot: 'Your browser will ask once.' };
 }
 
@@ -64,11 +65,11 @@ export class MicCard {
   private readonly foot: HTMLElement;
   private readonly button: HTMLButtonElement;
   private readonly close: HTMLButtonElement;
-  private readonly words: () => { keyWords: string; macApp: boolean };
+  private readonly words: () => { keyWords: string; macApp: boolean; mode?: string };
   /** Which microphone Talk listens with (mic-picker.ts), shown once the microphones can be listed by name. */
   readonly picker: MicPicker;
 
-  constructor(options: { act: () => void; words: () => { keyWords: string; macApp: boolean }; doc?: Document }) {
+  constructor(options: { act: () => void; dismiss?: () => void; words: () => { keyWords: string; macApp: boolean; mode?: string }; doc?: Document }) {
     const doc = options.doc ?? document;
     this.words = options.words;
     this.root = doc.createElement('section');
@@ -89,7 +90,7 @@ export class MicCard {
     this.button.addEventListener('click', () => options.act());
     this.close = Object.assign(doc.createElement('button'), { type: 'button', className: 'mic-card-close', textContent: '×' });
     this.close.setAttribute('aria-label', 'Not now');
-    this.close.addEventListener('click', () => this.hide());
+    this.close.addEventListener('click', () => { this.hide(); options.dismiss?.(); });
     this.picker = new MicPicker({ doc, caption: 'Microphone' });
     this.picker.root.hidden = true;
     body.append(this.title, this.line, this.button, this.foot, this.picker.root);
@@ -98,8 +99,8 @@ export class MicCard {
 
   show(state: MicCardState): void {
     this.state = state;
-    const { keyWords, macApp } = this.words();
-    const words = micCardWords(state, keyWords, macApp);
+    const { keyWords, macApp, mode } = this.words();
+    const words = micCardWords(state, keyWords, macApp, mode);
     this.root.dataset.state = state;
     this.title.textContent = words.title;
     this.line.textContent = words.line;

@@ -56,7 +56,7 @@ VOICE_USD_PER_MIN = 0.05
 # Voices billed by the tokens each response reports (voice/route.py records them): their open time writes no charge of
 # its own, and their minutes ahead are held at this estimate (audio both ways, the pictures and the context re-read).
 TOKEN_BILLED_USD_PER_MIN = {"gpt-realtime-2.1": 0.30, "gpt-realtime-2.1-mini": 0.15, "gemini-live-1": 0.15}
-VOICE_DURATION_RATES = {"gpt-live-1": VOICE_USD_PER_MIN, "gpt-live-1.1": VOICE_USD_PER_MIN,
+VOICE_DURATION_RATES = {"gpt-live-1.2": 0.07, "gpt-live-transcribe": 0.017, "gpt-live-1": VOICE_USD_PER_MIN, "gpt-live-1.1": VOICE_USD_PER_MIN,
                         "gemini-live-duplex-1": 0.105}
 _settling: contextvars.ContextVar = contextvars.ContextVar("api-usage-settling", default=None)
 
@@ -734,6 +734,9 @@ class VoiceUsage:
         # nothing, or another ledger's row).
         self.ledger: UsageLedger | None = _active
         self.finished = False
+        self.video_since = None
+        self.video_seconds = 0.0
+        self.initializing = False
         self.started = self.clock()
         self.seconds: float | None = None
         self.month = self._month_now()
@@ -771,6 +774,15 @@ class VoiceUsage:
             return True
         return self.ledger.renew(self._hold_of(nxt), VOICE_BOUND_MIN * self.per_min, self.model, self.provider, 'Voice', nxt)
 
+    def sharing(self, enabled: bool) -> None:
+        # Always hold at video's upper rate. Only charge for the authorized interval.
+        with self.lock:
+            if enabled and self.video_since is None:
+                self.video_since = self.used()
+            elif not enabled and self.video_since is not None:
+                self.video_seconds += max(0, self.used() - self.video_since)
+                self.video_since = None
+
     def used(self) -> float:
         """Its seconds so far: what the provider reported, or the time it has been open, whichever is more."""
         return max(self.seconds or 0.0, self.clock() - self.started)
@@ -786,6 +798,9 @@ class VoiceUsage:
         self._record(at_boundary, "Open time, to the end of the month")
         if self.ledger is not None:
             self.ledger.settle(self.hold, 0.0, "Voice session's minutes ahead: the month ended")
+        if self.video_since is not None:
+            self.video_since = max(at_boundary, self.video_since)
+        self.video_seconds = 0.0
         self.month_from, self.month, self.day = at_boundary, now, time.strftime('%Y-%m-%d', time.localtime(self.wall()))
         return self._hold_ahead()
 
@@ -831,7 +846,14 @@ class VoiceUsage:
             return
         if self.ledger is not None:  # its own ledger's row, as record() would write the app's
             try:
-                self.ledger.record(self.model, here * self.per_min / 60 if self.model in VOICE_DURATION_RATES else None,
+                cost = here * self.per_min / 60 if self.model in VOICE_DURATION_RATES else None
+                if self.model == "gpt-live-1.2":
+                    video = self.video_seconds + (max(0, seconds - self.video_since) if self.video_since is not None else 0)
+                    video = min(here, video)
+                    billable = max(here, 15 if self.initializing and self.month_from == 0 else 0)
+                    cost = (billable * .05 + video * .02) / 60
+                    basis = f"Estimated voice time, {video:.1f}s with video, initialization credited"
+                self.ledger.record(self.model, cost,
                                    provider=self.provider, area='Voice', basis=basis, units=here, key=f"{self.key}:{self.month}",
                                    day=self.day)
             except (OSError, sqlite3.Error, ValueError, TypeError):

@@ -77,6 +77,9 @@ other files.
   an idle event too, once per Talk session, withdrawn if the user speaks or types first. Detector state is never pushed into the prompt every turn: only events, and only
   by their rule (a standing note would be an option that must beat "model alone"). GPT-Live has no `happened`, so it
   gets none of them; every watcher event is still logged (`watch-event`).
+- A selective clear records the IDs actually removed during the tool call. Hands checks that a fresh Studio
+  report no longer draws them. A manual outline can remain after clearing the assistant's marks. Wait briefly for
+  the redraw without sending the mutation again.
 - **What the voice says of a result is its receipt** (`voice/hands.py`: verified, failed, uncertain, running): a
   background tool's (`reference_photo`, `retrieve_page`) and a job's go with their facts to `deliver`, and the
   out-of-band wording follows `openai_realtime.RECEIPT_RULES` ("done" only for verified), falling back to the
@@ -749,3 +752,22 @@ if the screen changed or a hold lasted over a second. Retain the initial
 pointing evidence and request fresh pixels for current observations.
 Realtime's minimal receipt path covers a single verified display action
 and respects an explicit reasoning setting.
+
+### GPT Live 1.2 preview
+
+voice/live12.py owns a server-created WebRTC call, its sideband, captures and delegation IDs.
+The Studio has no provider data-channel permissions. Voice starts without workspace imagery or
+the Project recap. Only a shared Stage authorizes visual action through Brain.turn. Its original
+Ticket holds the displayed capture, selection, normalized pointer and Studio observation.
+A Project switch revokes the session before adding context. Stop sharing blocks further input
+from the Stage, and earlier frames may remain in provider context until the call ends.
+
+Hands-free correlates a client delegation with a recent transcript. The first reply delta
+closes the user's caption once. The next question cannot inherit the last request or its frame.
+Typed chat context updates during manual recording wait for completion or discard, remain silent,
+and expire when the original sharing grant ends. Manual turns use
+voice/press_turn.py and a separate transcription stream. They do not enter Brain until the
+user commits, and previews are never treated as action requests. Releasing a key in hold mode
+or pressing again in press mode commits once. Keep speech interruption, withdrawing foreground
+work and stopping a named researcher separate. The duration meter reserves at the video rate
+and reports estimates. Unconfirmed closure retains the unknown allowance.

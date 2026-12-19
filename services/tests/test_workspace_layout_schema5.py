@@ -199,8 +199,8 @@ def test_schema5_stays_inside_the_layout_size_bound(tmp_path):
     layout = schema5(day)
     assert len(json.dumps(layout).encode()) < 262144
     layout['views'] = [dict(copy.deepcopy(layout['views'][1]), id=f'o{n}', items=[item(day, f'p{n}', 'r1', None)])
-                       for n in range(25)]
-    with pytest.raises(ValueError, match='between 1 and 24 tabs'):
+                       for n in range(65)]
+    with pytest.raises(ValueError, match='between 1 and 64 tabs'):
         w.checked_layout(layout, day.sid)
 
 

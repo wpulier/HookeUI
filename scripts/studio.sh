@@ -79,23 +79,25 @@ fi
 # Where the saves are (docs/saves.md): services/ and recordings/ as before, or the three homes in
 # ~/MicroscopeMind once `make saves-move` moved them (orchestrator/paths.py decides; it is asked here).
 SAVES_ROOT=""
-if [ -z "${MICROMIND_HOME:-}" ]; then
-  SAVES_ROOT="$(cd "$ROOT/services" && .venv/bin/python -m orchestrator.paths saves 2>/dev/null || true)"
+if [ "${1:-}" != retire ]; then
+  if [ -z "${MICROMIND_HOME:-}" ]; then
+    SAVES_ROOT="$(cd "$ROOT/services" && .venv/bin/python -m orchestrator.paths saves 2>/dev/null || true)"
+  fi
+  LOG_DIR="$(cd "$ROOT/services" && .venv/bin/python -m orchestrator.paths logs 2>/dev/null || true)"
+  RECORDINGS_DIR="$(cd "$ROOT/services" && .venv/bin/python -m orchestrator.paths recordings 2>/dev/null || true)"
+  # The datasets Record collects, where the orchestrator keeps them: the bridge plays a session's own recording
+  # from there (POST /feed?source=recording, the studio's camera menu).
+  DATASETS_DIR="$(cd "$ROOT/services" && .venv/bin/python -m orchestrator.paths datasets 2>/dev/null || true)"
+  # The app's snapshots and clearer pictures, where it keeps them: the bridge may play any picture or recording in them
+  # (POST /feed?source=asset, a session's sources), as it may in the datasets and footage folders.
+  SNAPSHOTS_DIR="$(cd "$ROOT/services" && .venv/bin/python -m orchestrator.paths snapshots 2>/dev/null || true)"
+  RESULTS_DIR="$(cd "$ROOT/services" && .venv/bin/python -m orchestrator.paths results 2>/dev/null || true)"
+  LOG_DIR="${LOG_DIR:-$ROOT/services/logs}"
+  RECORDINGS_DIR="${RECORDINGS_DIR:-$ROOT/recordings}"
+  DATASETS_DIR="${DATASETS_DIR:-${MICROMIND_DATASETS_DIR:-$ROOT/services/datasets}}"
+  SNAPSHOTS_DIR="${SNAPSHOTS_DIR:-$ROOT/services/snapshots}"
+  RESULTS_DIR="${RESULTS_DIR:-$ROOT/services/results}"
 fi
-LOG_DIR="$(cd "$ROOT/services" && .venv/bin/python -m orchestrator.paths logs 2>/dev/null || true)"
-RECORDINGS_DIR="$(cd "$ROOT/services" && .venv/bin/python -m orchestrator.paths recordings 2>/dev/null || true)"
-# The datasets Record collects, where the orchestrator keeps them: the bridge plays a session's own recording
-# from there (POST /feed?source=recording, the studio's camera menu).
-DATASETS_DIR="$(cd "$ROOT/services" && .venv/bin/python -m orchestrator.paths datasets 2>/dev/null || true)"
-# The app's snapshots and clearer pictures, where it keeps them: the bridge may play any picture or recording in them
-# (POST /feed?source=asset, a session's sources), as it may in the datasets and footage folders.
-SNAPSHOTS_DIR="$(cd "$ROOT/services" && .venv/bin/python -m orchestrator.paths snapshots 2>/dev/null || true)"
-RESULTS_DIR="$(cd "$ROOT/services" && .venv/bin/python -m orchestrator.paths results 2>/dev/null || true)"
-LOG_DIR="${LOG_DIR:-$ROOT/services/logs}"
-RECORDINGS_DIR="${RECORDINGS_DIR:-$ROOT/recordings}"
-DATASETS_DIR="${DATASETS_DIR:-${MICROMIND_DATASETS_DIR:-$ROOT/services/datasets}}"
-SNAPSHOTS_DIR="${SNAPSHOTS_DIR:-$ROOT/services/snapshots}"
-RESULTS_DIR="${RESULTS_DIR:-$ROOT/services/results}"
 # Logs per port, so a second stack (tests, other ports) never truncates the main logs.
 log_name() { if [ "$2" = "$3" ]; then echo "$LOG_DIR/$1.log"; else echo "$LOG_DIR/$1-$2.log"; fi; }
 BRIDGE_LOG="$(log_name camera-bridge "$CAMERA_PORT" 8765)"
@@ -178,7 +180,7 @@ stop_everything() {
     kill -9 $left 2>/dev/null || true  # a capture stuck on the camera can ignore a polite stop
     sleep 0.5
   fi
-  rm -f "$RUN_DIR"/studio-*.pid
+  if [ -z "${RETIRING:-}" ]; then rm -f "$RUN_DIR"/studio-*.pid; fi
 }
 
 cmd_stop() {
@@ -400,6 +402,15 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   case "${1:-}" in
     start) shift; cmd_start "${1:-}" ;;
     stop) cmd_stop ;;
+    retire)
+      # Only the signed bundle invokes this. Target a previous runtime by path without sourcing or
+      # executing any of its files. Never follow links out of the managed runtime directory.
+      [ -n "$PACKAGED" ] && [[ "$2" = /* ]] && [ ! -L "$2" ] && [ -f "$2/.complete" ] || exit 2
+      ROOT="$2"
+      RETIRING=1
+      stop_everything
+      [ -z "$(ours)" ] || exit 1
+      ;;
     status) cmd_status ;;
     *) echo "usage: scripts/studio.sh start [--dev] | stop | status" >&2; exit 2 ;;
   esac

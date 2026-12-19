@@ -3,6 +3,7 @@ and A/B tested. Nothing that works gets removed: new options are added here with
 measurements that justify their defaults (docs/bench/phase0.md)."""
 from __future__ import annotations
 
+import json
 import os
 import threading
 from collections.abc import Iterable, Mapping
@@ -176,6 +177,7 @@ VOICE = {
                "GPT Realtime 2.1, the live partner: sees each turn, acts in Hooke with a receipt, points as it talks",
                model="gpt-realtime-2-1"),
         Option("gpt-realtime-2.1-mini", "GPT Realtime 2.1 Mini", "Lighter voice with vision and direct actions", model="gpt-realtime-2-1-mini"),
+        Option("gpt-live-1.2", "GPT Live 1.2", "Hands-free or press to talk with optional specimen video", model="gpt-live-1-2"),
         Option("gpt-live-1.1", "GPT-Live 1.1", "Hands-free conversation with actions delegated to the Assistant", model="gpt-live-1-1"),
         Option("gemini-live-1", "Gemini Live 1", "Live vision and actions with hands-free or hold to talk", model="gemini-live-1"),
         Option("gemini-live-duplex-1", "Gemini Live Duplex 1", "Continuous hands-free audio and vision, beta", model="gemini-live-duplex-1"),
@@ -280,6 +282,7 @@ THINK = {
 TALK = {
     o.id: o
     for o in [
+        Option("press", "Press to talk", "press once to listen, press again to send, Escape to discard"),
         Option("hold", "Hold to talk", "hold the talk key or the Talk button while you speak; release to hear it answer"),
         Option("open", "Open mic", "it listens all the time and you can talk over it; use headphones, or it hears itself"),
     ]
@@ -340,6 +343,18 @@ RESEARCH_ENGINE = {
         Option("gemini-3.8-flash", "Gemini 3.8 Flash + Google Search", "S5: 3-6 s, ~$0.002, but often answers from memory without searching", model="gemini-3.8-flash"),
     ]
 }
+
+
+def assistant_pins(day) -> set[str]:
+    """Neither a new key nor an Auto connection can replace a saved or launch-time choice."""
+    pinned = set(day.prefs.get("defaults") or {})
+    try:
+        overrides = json.loads(os.environ.get("MICROMIND_SETTINGS") or "{}")
+    except ValueError:
+        return pinned
+    if isinstance(overrides, dict):
+        pinned.update(overrides)
+    return pinned
 
 
 def configured_assistant_defaults(settings, *, rejected=False, pinned=()) -> dict:

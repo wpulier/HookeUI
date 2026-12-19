@@ -159,7 +159,7 @@ private revision=0;private generation=0;private revealSequence=0;
  private strip=el('nav','workspace-view-strip');private tabs=el('div','workspace-view-tabs');private status=el('span','workspace-layout-status');
  private recover=button('Review recovery',()=>this.reviewRecovery());private retry=button('Retry save',()=>void this.flush());
  // The row holds only Tabs, then + and ⌄ (All Tabs) and, only while the layout needs the person, its status and Retry.
- private fade=el('span','workspace-tabs-fade');private tools=el('div','workspace-tab-tools');private allTabs!:HTMLButtonElement;private allCount=el('span','workspace-all-count');
+ private fade=el('span','workspace-tabs-fade');private tools=el('div','workspace-tab-tools');private allTabs!:HTMLButtonElement;private newTabButton!:HTMLButtonElement;private allCount=el('span','workspace-all-count');
  private fitFrame=0;private scrollTimer=0;private loadedRevision=0;private loadedProject='';private loadedViews='';
  // The Stage bar under the row, on every Tab (workspace-feel plan): the specimen on work Tabs (a researcher's page puts
  // its own bar in `stageResearch`), and the Project's camera, Record and Assistant on the right.
@@ -191,7 +191,7 @@ private revision=0;private generation=0;private revealSequence=0;
   this.recovery=new RecoveryStore(localStorage,opts.storageKey);
   this.strip.id='workspace-tabs-strip';this.strip.setAttribute('aria-label','Project tabs');this.tabs.setAttribute('role','tablist');this.tabs.setAttribute('aria-label','Workspace tabs');
   this.status.setAttribute('role','status');this.status.title=LAYOUT_STATUS_MEANING;
-  const add=button('',()=>this.addMenu(add));add.className='workspace-new-tab';add.setAttribute('aria-label','New Tab, note, researcher or study');add.setAttribute('aria-haspopup','menu');add.title='New Tab (⌘T), note, researcher or study';add.append(tabMark('plus'));
+  const add=button('',()=>this.addMenu(add));this.newTabButton=add;add.className='workspace-new-tab';add.setAttribute('aria-label','New Tab, note, researcher or study');add.setAttribute('aria-haspopup','menu');add.title='New Tab (⌘T), note, researcher or study';add.append(tabMark('plus'));
   const all=button('',()=>this.allMenu(all));all.className='workspace-all-tabs';all.setAttribute('aria-label','All Tabs');all.setAttribute('aria-haspopup','menu');all.title='All Tabs: open and closed, researchers, studies, and the layout';all.append(tabMark('down'),this.allCount);this.allTabs=all;
   // New note is in "+" (its enabled state follows this button, kept off the row).
   const note=button('+ Note',()=>void this.newNote());note.className='workspace-new-note';note.setAttribute('aria-label','New note in current tab');note.title='New note in this Tab; notes save to Project Data';note.replaceChildren(icon(ICON_NOTE));this.noteButton=note;
@@ -403,7 +403,7 @@ private revision=0;private generation=0;private revealSequence=0;
     const next=structuredClone(this.layout),added:StudyRetainedView[]=[];
     for(const {tab,item,view:descriptor} of reply.completionAdditions){
      let view=next.views.find(v=>v.id===tab);
-     if(!view&&descriptor?.id===tab&&descriptor.kind==='output'&&next.views.length<24){
+     if(!view&&descriptor?.id===tab&&descriptor.kind==='output'&&next.views.length<64){
       view=structuredClone(descriptor) as WorkspaceView;next.views.push(view);bumpForSchema5(next);if(!this.openIds.includes(tab)&&!this.besideItsResearcher(view))this.openIds.push(tab);
      }else if(view&&descriptor&&(view.kind!=='output'||JSON.stringify(view.provenance)!==JSON.stringify(descriptor.provenance))){
       this.conflict=true;this.say('Not saved · Review completed results');this.recover.hidden=false;return;
@@ -607,7 +607,7 @@ private revision=0;private generation=0;private revealSequence=0;
    }
   }
   if(!target){
-   if(this.layout.views.length>=24)throw new Error('24 Tabs are saved. Remove one you no longer use to make room; its Data stays.');
+   if(this.layout.views.length>=64)throw new Error('64 Tabs are saved. Remove one you no longer use to make room; its Data stays.');
    target={id:uuid(),title:title.slice(0,80),input:{...input},specimen:{visible:true,rect:null},items:[],notes:[]};
    this.layout.schema=Math.max(4,this.layout.schema) as LayoutSchema;this.layout.views.push(target);this.changed();await this.flush();
    if(project!==this.session||generation!==this.generation)return false;
@@ -718,7 +718,7 @@ private revision=0;private generation=0;private revealSequence=0;
   * input, small in its corner, which goes away once something is placed there (Will, 30 Oct; feedAway). A Tab made for
   * or from something passes its specimen: hidden, so what it holds fills it; a run's result Tab filling, as it draws
   * there. */
- private async addView(title?:string,activate=true,specimen?:WorkspaceView['specimen']){if(this.changing||this.navigating||this.openingInput)return;const session=this.session,generation=this.generation;if(this.layout.views.length>=24){this.opts.notice('24 Tabs are saved. Remove one you no longer use to make room; its Data stays.');this.manage();return;}
+ private async addView(title?:string,activate=true,specimen?:WorkspaceView['specimen']){if(this.changing||this.navigating||this.openingInput)return;const session=this.session,generation=this.generation;if(this.layout.views.length>=64){this.opts.notice('64 Tabs are saved. Remove one you no longer use to make room; its Data stays.');this.manage();return;}
   this.capture();await this.flush();if(session!==this.session||generation!==this.generation||this.changing||this.navigating||this.openingInput||this.dirty||this.conflict)return;const input=this.opts.captureInput?.();const v:WorkspaceView={...(input?{input:{...input}}:{}),id:uuid(),title:(title?.trim()||`Tab ${this.layout.views.length+1}`).slice(0,80),specimen:specimen??{visible:true,rect:this.floatingRect()},items:[],notes:[]};if(!specimen)this.pips().add(v.id);this.layout.views.push(v);this.openIds.push(v.id);this.loaded.add(v.id);this.changed();if(activate)await this.activate(v.id);else{this.navSave();this.render();}return v.id;
  }
  private render(){
@@ -801,7 +801,7 @@ private revision=0;private generation=0;private revealSequence=0;
   if(this.opts.leaveResearch&&!this.opts.leaveResearch(()=>{void this.openReaderTab(item,owner).catch(error=>this.opts.notice(error));}))return false;
   const same=this.layout.views.find(v=>{const shown=readerItem(v);return !!shown&&shown.resource.day===item.resource.day&&shown.resource.id===item.resource.id&&shown.resource.version===item.resource.version;});
   if(same)return this.goTo(same.id,owner);
-  if(this.layout.views.length>=24)throw new Error('24 Tabs are saved. Remove one you no longer use to make room; its Data stays.');
+  if(this.layout.views.length>=64)throw new Error('64 Tabs are saved. Remove one you no longer use to make room; its Data stays.');
   this.capture();await this.flush();
   if(!this.ownsTabChoice(owner)||this.dirty||this.conflict)throw new Error('The layout isn’t saved. Use Retry on the layout line, then open it again.');
   const view=readerView(uuid(),item);
@@ -989,7 +989,7 @@ private revision=0;private generation=0;private revealSequence=0;
   * moving or closing one leaves the other Tab as it was. */
  private async duplicateTab(){
   let source=this.active();if(!source||this.changing||this.navigating||this.openingInput)return;
-  if(this.layout.views.length>=24){this.opts.notice('24 Tabs are saved. Remove one you no longer use to make room; its Data stays.');this.manage();return;}
+  if(this.layout.views.length>=64){this.opts.notice('64 Tabs are saved. Remove one you no longer use to make room; its Data stays.');this.manage();return;}
   const session=this.session,generation=this.generation,sourceId=source.id;this.capture();await this.flush();
   if(session!==this.session||generation!==this.generation||this.changing||this.navigating||this.openingInput||this.dirty||this.conflict)return;
   // The save may have brought newly placed results (and a new layout object): copy the Tab as it is now.
@@ -1010,6 +1010,8 @@ private revision=0;private generation=0;private revealSequence=0;
  }
  /** "+": the one place to add to the Tab row (Will, 2026-10-23: the row holds Tabs only). A Tab, or a researcher or study
   * that opens as a Tab of its own. ⌘T still makes a Tab at once. */
+ showAllTabs(){ this.allTabs.click(); }
+ showNewTabMenu(){ this.newTabButton.click(); }
  private addMenu(anchor:HTMLElement){
   const extra=this.opts.addChoices?.()??[];
   document.querySelector('.workspace-add-menu')?.remove();
@@ -1027,6 +1029,13 @@ private revision=0;private generation=0;private revealSequence=0;
   const r=anchor.getBoundingClientRect();menu.style.right=`${Math.max(8,Math.round(viewportWidth()-r.right))}px`;menu.style.top=`${Math.round(r.bottom+4)}px`;
   document.body.append(menu);document.addEventListener('pointerdown',outside,true);first.focus();
  }
+ /** Shared by the switcher and local search, including Tabs folded out of the row. */
+ openTabButtons(){
+  return [...this.tabs.children].flatMap(wrap=>{
+   const tab=wrap.querySelector<HTMLButtonElement>('[role=tab]');
+   return tab?[{wrap,tab,name:wrap.querySelector('.workspace-tab-label')?.textContent||tab.textContent||'Tab'}]:[];
+  });
+ }
  /** ⌄ All Tabs (the mock's menu "all"): every open Tab in row order, the one showing marked; the closed ones (work,
   * researcher, Study) with Reopen; studies to open as Tabs; then the layout's status, its recovery copies and Manage
   * Tabs… (rename, duplicate, remove, arrange and restore stay there). Choosing a Tab goes the way a click on it would. */
@@ -1038,9 +1047,8 @@ private revision=0;private generation=0;private revealSequence=0;
   const item=(label:string,title:string,act:()=>void,key='',mark?:Element|null)=>{const b=button('',()=>{close();act();});b.setAttribute('role','menuitem');b.title=title;if(mark)b.append(mark);b.append(el('span','workspace-menu-label',label));if(key)b.append(el('kbd','',key));menu.append(b);return b;};
   const heading=(text:string)=>{const h=el('div','workspace-menu-heading',text);h.setAttribute('role','presentation');menu.append(h);};
   heading('Open');let showing:HTMLButtonElement|null=null;
-  for(const wrap of [...this.tabs.children] as HTMLElement[]){
-   const tab=wrap.querySelector<HTMLButtonElement>('[role=tab]');if(!tab)continue;
-   const selected=tab.getAttribute('aria-selected')==='true',name=wrap.querySelector('.workspace-tab-label')?.textContent||tab.textContent||'Tab';
+  for(const {wrap,tab,name} of this.openTabButtons()){
+   const selected=tab.getAttribute('aria-selected')==='true';
    const b=item(name,tab.title,()=>tab.click(),selected?'Showing':'',wrap.querySelector('.workspace-tab-icon,[data-kind="lit-cell"]')?.cloneNode(true) as Element|null);if(selected)showing=b;
   }
   const extra=this.opts.menuTabs?.()??{closed:[],studies:[]},closedWork=this.layout.views.filter(v=>!this.openIds.includes(v.id));
@@ -1542,7 +1550,7 @@ private revision=0;private generation=0;private revealSequence=0;
    const latest=await this.readLayout(project);
    if(!current())return;if(!latest.ok){report(latest.error);return;}
    const copies=candidate.value.layout.views.filter((v:WorkspaceView)=>chosen.has(v.id));
-   if(latest.layout.views.length+copies.length>24){report('Not enough room. Your recovery is kept. Choose Use saved layout, keep recovery, then Remove an arrangement to free space.');return;}
+   if(latest.layout.views.length+copies.length>64){report('Not enough room. Your recovery is kept. Choose Use saved layout, keep recovery, then Remove an arrangement to free space.');return;}
    const recoveredIds:string[]=[];
    for(const old of copies){const v=structuredClone(old);v.id=uuid();recoveredIds.push(v.id);v.title=`${v.title} (recovered)`.slice(0,80);renewPlacements(v,uuid);for(const item of v.items){if(!LAYOUT_SCHEMAS.includes(candidate.value.layout.schema)){delete item.position;item.geometryUnavailable=true;}}latest.layout.views.push(v);}
    latest.layout.schema=Math.max(latest.layout.schema,candidate.value.layout.schema);

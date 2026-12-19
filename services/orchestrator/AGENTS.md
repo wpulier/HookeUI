@@ -1296,3 +1296,16 @@ The direct Studio command for centered zoom passes its issuing client to the
 shared tool. The native camera window verifies feed identity at admission and
 for each frame. A source change or camera loss ends renewal of that original
 view. See docs/architecture/on-screen.md.
+
+On the first accepted OpenAI or Gemini key, KeyAdmin applies the same available
+chat defaults as startup before publishing settings. Keep saved and launch-time
+choices, other configured providers and explicit overrides intact. Key verification
+alone grants no microphone, video, tool execution or model-specific access.
+
+The GPT Live 1.2 preview and its manual turn transcriber require a browser journey.
+The capability checker reports the key requirement or an outstanding WebRTC check.
+Do not substitute a legacy voice relay or a file transcription check for that proof.
+
+The packaged Mac launcher supplies a random, non-secret HOOKE_LAUNCH_ID for each start. Both services
+include it as launchId in /api/health only when present. This lets the native app reject a server left
+from another launch. It grants no access and must never be used for authentication.

@@ -43,10 +43,11 @@ and scientific runtime code; the core remains runnable without a Hooke account.
   channel (`macos/channels.json`, `main.swift`'s `Channel`), never a fixed name, so a Beta never shares Stable's.
   Stable's identity never changes: installed copies update only within their own bundle identifier.
 - **The launch screen claims only what ran** (ADR 0006; `macos/README.md` "What happens on a Mac"): each launch is
-  planned from the same marker files its steps check, only planned stages show, and a stage is ticked only when its
-  step reports it ran (`HookeUI/SetupWords.swift`, checked by `make native-test`). The first launch asks once before
-  the required download, with the build's measured numbers (`macos/runtime_download.py`), never typed ones; an
-  update never waits on that question. A new step gets a stage, words and a check there.
+  planned from the same marker files its steps check. Keep one centered status message. Hover and accessibility
+  help on that message list only planned stages and mark a stage done only when its step reports it ran
+  (`HookeUI/SetupWords.swift`, checked by `make native-test`). The first launch asks once before the required
+  download, with the build's measured numbers (`macos/runtime_download.py`). An update never waits on that
+  question. A new step gets a stage, words and a check there.
 - **Testing:** never launch the app in the owner's own session (it shares `~/MicroscopeMind` with the live app). Use a
   clean VM, as the README's "Testing on a clean Mac" says.
 
@@ -84,8 +85,12 @@ marks the camera live. Switching away or quitting cancels the native browser.
 
 The runtime fingerprint is finalized after compiled Studio/camera assets are added
 (`finalize_snapshot.py`), and includes build identity. UI-only/native-only rebuilds
-at one marketing version must never reuse an older extracted payload. A completed
-cached runtime is reused only when its packaged manifest exactly matches the bundle.
+at one marketing version must never reuse an older extracted payload. Each launch retires old processes with the bundled script, replaces the writable app code
+and helper from the signed bundle, and reuses the separate lockfile-keyed Python environment. Before
+opening the window it checks both local servers' per-launch IDs, their reported builds and the Studio
+and camera HTML against the bundle. A mismatch stops startup. The Installed Mac app workflow tests
+clean and previous-version installs on separate hosted Macs, including a relaunch after corrupting
+the extracted shell without changing its manifest. It never publishes a release.
 
 Dismissing Sparkle's update sheet is deferral, not evidence that an update disappeared.
 Keep the rail reminder until an update check reports no applicable update or the

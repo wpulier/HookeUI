@@ -163,6 +163,11 @@ def test_what_cannot_run_here_is_said_without_running_it(monkeypatch):
     assert before(find("outline", "micro-sam-lm"), environ={})[0] == "not-installed"
     keys = {"OPENAI_API_KEY": "x", "GEMINI_API_KEY": "x"}
     assert before(find("voicelink", "webrtc"), environ=keys)[0] == "not-checked"
+    for role, option in (("fixed:live-manual-words", "model"), ("voice", "gpt-live-1.2")):
+        entry = find(role, option)
+        assert entry.where == "cloud" and entry.probe[0] == "webrtc"
+        assert before(entry, environ={})[0] == "needs-key"
+        assert before(entry, environ=keys)[0] == "not-checked"
     assert before(find("fixed:video", "model"), environ=keys)[0] == "not-checked"
     assert before(find("fixed:video", "model"), environ=keys, video=True) == ("", "")
     monkeypatch.setitem(model_checks.__dict__, "weights_here", lambda model, environ=None: True)

@@ -3,6 +3,8 @@
 // Tabs (workspace-research-tabs.ts), so every Tab has one anatomy.
 
 const PATHS = {
+  overview: '<rect x="2.5" y="3" width="15" height="14" rx="1.5"/><path d="M3 7h14M8 7v10"/>',
+  index: '<path d="M8 5h10M8 10h10M8 15h6M2 5h2M2 10h2M2 15h2"/>',
   folder: '<path d="M3 6h5l2-2h6a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6z"/>',
   home: '<circle cx="10" cy="10" r="6"/><circle cx="10" cy="10" r="2"/>',
   picture: '<rect x="3.5" y="4.5" width="13" height="11" rx="1.5"/><path d="m4 14 4-4 3 3 2-2 3.5 3"/>',

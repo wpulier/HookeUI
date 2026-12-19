@@ -1,4 +1,4 @@
-"""Browser integration test on the sim stack. Replace provider output only, with no audio or network keys.
+"""Browser integration on the sim stack with isolated provider fixtures and optional generated audio.
 
 Run from services after the Studio build with .venv/bin/python -m bench.voice_journeys.offline
 --video /path/to/qualified.mp4 --out /tmp/... . The sim supplies an isolated home and device.
@@ -23,7 +23,7 @@ def browser_worker(connection):
         model = "scripted-browser"
 
         async def run(self, researcher):
-            researcher.spec["fake"] = {"seconds": 90 if researcher.spec["n"] == 1 else 24,
+            researcher.spec["fake"] = {"seconds": 90 if researcher.spec["n"] != 2 else 24,
                                        "finding": researcher.spec["brief"]}
             await super().run(researcher)
 
@@ -42,16 +42,89 @@ def serve():
             or not Path(os.environ["MICROMIND_HOME"]).name.startswith("micromind-sim-")):
         raise RuntimeError("Only the offline simulator may run this fixture")
 
-    # One scripted typed instruction. The real chat prompt, planner, admission,
+    # In the isolated sim, Studio negotiates real local peer connections. Only
+    # the provider endpoints (including transcription) are replaced here.
+    from orchestrator.voice.live12 import Live12Session
+    from tests.test_voice_live12 import make_sdk, Recorder
+    real_start = Live12Session.start
+
+    spoken_script = iter(("Outline that one", "Actually, the other one", "Make a Results tab"))
+    current_words = [""]
+
+    class LocalTranscript(Recorder):
+        def __init__(self, preview):
+            super().__init__(preview)
+            self.received = 0
+            self.finish = self.commit
+
+        def push(self, data):
+            if any(data):
+                if not self.received:
+                    self.preview("Preview only")
+                self.received += len(data)
+
+        async def commit(self):
+            if self.received < 4800:
+                raise RuntimeError("No microphone samples")
+            current_words[0] = next(spoken_script)
+            return current_words[0]
+
+    async def local_start(self, offer_sdp):
+        self.sdk, _ = make_sdk()
+        self.recorder = LocalTranscript
+        await real_start(self, offer_sdp)
+
+    Live12Session.start = local_start
+    dispatch = Live12Session.command
+
+    async def synthetic_speech(self, cmd):
+        taken = await dispatch(self, cmd)
+        if cmd.get("type") == "live-anchor" and self.talk == "open" and self.sharing and self.anchor:
+            # Chromium's real input gate detected the generated tone. Replace only the remote
+            # transcript and delegation. Replayed events must not cause a second action.
+            n = self.test_onset = getattr(self, "test_onset", 0) + 1
+            words = current_words[0] = next(spoken_script)
+            await self.handle(dict(type="session.input_transcript.delta", event_id=f"speech{n}",
+                                   start_ms=n*4000, end_ms=n*4000+200, delta=words))
+            for repeat in (1, 2):
+                await self.handle(dict(type="session.delegation.created", event_id=f"trigger{n}.{repeat}",
+                                       offset_ms=n*4000+220, delegation=dict(target="client", id=f"request-{n}")))
+        return taken
+
+    Live12Session.command = synthetic_speech
+    real_act = Live12Session._act
+
+    async def local_act(self, *args):
+        try:
+            return await real_act(self, *args)
+        except Exception:
+            import traceback
+            traceback.print_exc()
+            raise
+
+    Live12Session._act = local_act
+
+    # Scripted typed and spoken requests. The real chat prompt, planner, admission,
     # workspace routing, execution, and completion checks are left intact.
     class Script:
         async def ask(self, images, prompt, **kwargs):
             actions = []
+            if (current_words[0] in ("Outline that one", "Actually, the other one")
+                    and "Original request and completed receipts:" not in prompt):
+                center = 380 if current_words[0] == "Outline that one" else 590
+                # A recorded visual answer replaces only inference. The Stage still
+                # has to segment, track and show the indicated region.
+                return SimpleNamespace(data={"intent": "request", "needs_look": True, "actions": [],
+                    "answer": "Checking the marked region.", "observation_scope": "specimen-camera" if images else "none",
+                    "input_refs": ["camera"] if images else [], "targets": [{"label": "region", "confidence": .8,
+                        "box_2d": [425,center-65,555,center+65]}] if images else []}, latency_ms=1, model="offline-vision")
             if "only your notes" in prompt and "Make a Results tab" in prompt and "Original request and completed receipts:" not in prompt:
                 actions = [{"tool": "tabs", "args": {"action": "create", "title": "Results"}}]
+            if "Make a Comparison tab" in prompt and "Original request and completed receipts:" not in prompt:
+                actions = [{"tool": "tabs", "args": {"action": "create", "title": "Comparison"}}]
             return SimpleNamespace(data={"intent": "request", "needs_look": False, "actions": actions,
-                "answer": "Opening Results." if actions else "Checked the tabs.", "observation_scope": "none",
-                "input_refs": []}, latency_ms=1)
+                "answer": "Opening the tab." if actions else "Checked the tabs.", "observation_scope": "none",
+                "input_refs": []}, latency_ms=1, model="offline-vision")
 
     Agent.vision = lambda self, option_id: Script()
     from orchestrator.app import App
@@ -60,13 +133,40 @@ def serve():
     def scripted_capabilities(app, *args, **kwargs):
         wire = real_capabilities(app, *args, **kwargs)
         for role in wire["roles"]:
+            if role["id"] == "voice":
+                for option in role["options"]:
+                    if option["id"] == "gpt-live-1.2":
+                        option.update(available=True)
             if role["id"] in ("vision", "fast"):
                 for option in role["options"]:
                     if option["id"] == role["current"]:
                         option.update(available=True, label="Scripted offline model")
         return wire
 
-    App.capabilities_wire = scripted_capabilities
+    if os.environ.get("HOOKE_OFFLINE_CONNECT") == "1":
+        # Keep real readiness, HTTP origin checks, key propagation and settings.
+        # Only a synthetic value can pass. Never contact a provider or the Mac's Keychain.
+        from orchestrator import key_tests, keychain
+        from orchestrator.observed import Observer
+        from tests.test_keys import FakeKeychain
+
+        async def offline_sweep(self, **kwargs):
+            return 0
+
+        # Connecting a provider may warm a worker before the first research request.
+        from orchestrator.research.manager import ResearchManager
+        start_worker = ResearchManager._start_worker
+
+        async def offline_worker(self):
+            self._worker_target = browser_worker
+            await start_worker(self)
+
+        ResearchManager._start_worker = offline_worker
+        keychain._store = FakeKeychain()
+        key_tests.check = lambda service, key: key_tests.Outcome("accepted" if key == "offline-test-only" else "rejected")
+        Observer.sweep = offline_sweep
+    else:
+        App.capabilities_wire = scripted_capabilities
     # Script only the computation requested from the worker. The manager admits
     # and persists normal jobs. Its built-in fake sessions intentionally disappear
     # on reload and therefore cannot exercise project recovery.
@@ -97,11 +197,22 @@ def serve():
     async def spoken(app, client, msg):
         # Stand in at the provider tool-call boundary. No microphone or provider transport.
         partner = partners.get(client)
-        if partner is None:
+        if partner is None or msg.get("start") == 3 or msg.get("extra") or msg.get("clear"):
+            # Two independent spoken requests of two researchers each. Keep the
+            # normal per-turn ceiling and idempotency checks in production.
             partner = partners[client] = Partner(app.hub, app.brain, client=client)
         partner._heard[0] = "Make another Results tab."
         tools = {spec.name: spec for spec in partner.tools.specs()}
-        if msg.get("start") in (1, 2):
+        if msg.get("inspect"):
+            answer = {"ok": True, "regions": [dict(id=o.id, center=list(o.center), state=o.track,
+                      frame=o.anchor_frame, points=sum(map(len, o.polygons))) for o in
+                      app.hub.scene.objects.values() if o.kind == "highlight" and o.source.startswith("ai")]}
+            answer["manual"] = [o.id for o in app.hub.scene.objects.values()
+                                if o.kind == "highlight" and not o.source.startswith("ai")]
+        elif msg.get("clear") in ("ai", "outlines"):
+            partner._heard[0] = "Clear only your outlines." if msg["clear"] == "ai" else "Clear all outlines."
+            answer = await tools["clear"].handler({"what": msg["clear"], "_call_id": "clear-" + msg["clear"]})
+        elif msg.get("start") in (1, 2, 3, 4):
             manager = app.brain.services.research
             manager._worker_target = browser_worker
             channel = await manager._ensure_worker()
@@ -112,7 +223,17 @@ def serve():
                     "effort": "quick", "asked_with": partner._heard[0], "_call_id": f"job-{msg['start']}"}
             if msg["start"] == 2:
                 args["distinct_from"] = "Describe the image"
+            if msg["start"] > 2:
+                args["effort"] = "instant"
+                args["brief"] = "Explain scale" if msg["start"] == 3 else "Compare two outlines"
+                partner._heard[0] = args["asked_with"] = "Start two more instant researchers to explain scale and compare two outlines."
+                if msg["start"] == 4:
+                    args["distinct_from"] = "Explain scale"
             answer = await tools["start_researcher"].handler(args)
+        elif msg.get("extra"):
+            title = "Observation " + str(msg["extra"])
+            partner._heard[0] = "Create a tab called " + title
+            answer = await tools["tabs"].handler(dict(action="create", title=title, show=False, _call_id=title))
         elif msg.get("picture"):
             from tests.test_workspace_actions_app import address, jpeg
             index = app.hub.resources
@@ -169,12 +290,17 @@ async def check():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--video", type=Path, required=True)
     cli.add_argument("--out", type=Path, required=True)
+    cli.add_argument("--connect", action="store_true", help="Start without keys and connect through Studio")
+    cli.add_argument("--live-preview", action="store_true")
+    cli.add_argument("--talk", choices=("open", "hold", "press"), default="open")
     cli.add_argument("--port", type=int, default=29770)
     cli.add_argument("--bridge-port", type=int, default=29765)
     args = cli.parse_args()
     if not args.video.is_file():
         cli.error("the simulation video must be available locally")
     playwright, chrome = browser()
+    if args.connect:
+        os.environ["HOOKE_OFFLINE_CONNECT"] = "1"
     args.out.mkdir(exist_ok=True, parents=True)
     stack = Stack(args.video.resolve(), args.bridge_port, args.port, 2650, False)
     stack.server_module = "bench.voice_journeys.offline"
@@ -184,11 +310,12 @@ async def check():
     async with AsyncExitStack() as cleanup:
         cleanup.push_async_exit(stack)
         await stack.__aenter__()
-        for mode in ("start", "reopen"):
+        for mode in (("live",) if args.live_preview else ("start", "reopen")):
             if mode == "reopen":
                 await stack.restart_orchestrator()
             driver = await asyncio.create_subprocess_exec("node", str(Path(__file__).with_suffix(".mjs")),
-                playwright, chrome, stack.orch_url, str(args.out), mode, stack.bridge_url, start_new_session=True)
+                playwright, chrome, stack.orch_url, str(args.out), mode, stack.bridge_url, args.talk,
+                "connect" if args.connect else "ready", start_new_session=True)
             try:
                 code = await asyncio.wait_for(driver.wait(), 150)
             finally:

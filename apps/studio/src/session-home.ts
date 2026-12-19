@@ -18,6 +18,7 @@
 import type { AssetMeta } from './protocol';
 import { libraryUrl, readLibrary } from './asset-library';
 import { assetThumb, sourceMeta, type LiveState } from './sources';
+import { drawDiatom } from './darkfield-art';
 import { starterOffer } from './starter-models';
 
 export interface HomeActions {
@@ -84,6 +85,7 @@ export class SessionHome {
   readonly root: HTMLElement;
   readonly title = node('h2', 'home-title', 'Untitled project');
   readonly liveButton = node('button', 'mm-primary home-go-live', 'Use live camera');
+  private readonly intro = node('p', 'home-intro');
   readonly connect = node('a', 'home-connect', 'Connect a camera');
   readonly exampleButton = node('button', 'home-example-button', 'Try the guided example');
   readonly reconnectButton = node('button', 'home-reconnect', 'Reconnect');
@@ -94,7 +96,9 @@ export class SessionHome {
   readonly libraryButton = node('button', 'home-library', 'Library ›');
   private readonly cameraWords = node('span', 'home-camera-words');
   private readonly cameraHelp = node('span', 'home-camera-help');
-  private readonly camera = node('div', 'home-camera');
+  private readonly camera = node('details', 'home-camera');
+  private readonly lens = node('canvas', 'home-diatom');
+  private illustrated = false;
   private readonly recent = node('section', 'home-recent');
   private readonly recentList = node('ol', 'home-recent-list');
   private readonly status = node('span', 'home-status');
@@ -119,6 +123,10 @@ export class SessionHome {
     root.hidden = true;
     this.title.id = 'session-home-title';
     const lead = node('p', 'home-lead', 'Open a specimen');
+    const art = this.lens;
+    art.setAttribute('aria-hidden','true');
+    const welcome = node('div','home-welcome');
+    welcome.append(art,lead,this.intro);
     const back = node('button', 'home-overview', 'View Project overview');
     back.type = 'button'; back.hidden = !actions.overview; back.onclick = () => actions.overview?.();
     const example = node('section', 'home-example');
@@ -131,12 +139,12 @@ export class SessionHome {
     this.exampleButton.type = 'button';
     this.exampleButton.addEventListener('click', () => this.actions.example());
     exampleText.append(node('h3', '', 'New here?'),
-      node('p', '', 'Try a real microscope image, with a short walkthrough. No account or API key needed.'));
+      node('p', '', 'Explore a real slide. No account or API key needed.'));
     example.append(preview, exampleText, this.exampleButton);
 
     // The live camera: its state, then what can be done.
-    const cameraHead = node('span', 'home-camera-head');
-    cameraHead.append(icon('camera', 'home-camera-icon'), node('span', 'home-camera-title', 'Live camera'));
+    const cameraHead = node('summary', 'home-camera-head');
+    cameraHead.append(icon('camera', 'home-camera-icon'), node('span', 'home-camera-title', 'Camera options'));
     const cameraText = node('span', 'home-camera-text');
     cameraText.append(this.cameraWords, this.cameraHelp);
     const cameraButtons = node('div', 'home-camera-buttons');
@@ -161,14 +169,14 @@ export class SessionHome {
     this.filesOnly.type = 'button';
     this.filesOnly.title = 'No camera: stop looking for one, and use pictures and videos you open or drop here';
     this.filesOnly.addEventListener('click', () => this.actions.noCamera());
-    cameraButtons.append(this.liveButton, this.chooseCamera, this.connect, this.reconnectButton, this.filesOnly);
+    cameraButtons.append(this.reconnectButton, this.filesOnly);
     this.camera.append(cameraHead, cameraText, cameraButtons);
 
     // Add a recording or picture: chosen here, or dropped anywhere on the stage (main.ts takes the drop).
     this.add.type = 'button';
     this.add.setAttribute('aria-label', 'Open a picture or video: choose files from this Mac, or drop them on the stage');
-    this.add.append(icon('add-file', 'home-add-icon'), node('span', 'home-add-title', 'Open a picture or video'),
-      node('span', 'home-add-sub', 'Drop it here, or click to choose. It joins your Library and this Project.'), this.status);
+    this.add.append(icon('add-file', 'home-add-icon'), node('span', 'home-add-title', 'Open file'));
+    this.add.title = 'Choose a picture or video to add to this Project and your Library';
     this.add.addEventListener('click', () => this.fileInput.click());
     this.fileInput.type = 'file';
     this.fileInput.multiple = true;
@@ -206,7 +214,7 @@ export class SessionHome {
     // What will you look at first: a picture or video and the live camera side by side, the two real choices; the example
     // a quiet strip under them for someone new (Will, 2026-10-15: "could be a little clearer"; two blue buttons competed).
     const pair = node('div', 'home-pair');
-    pair.append(this.add, this.camera);
+    pair.append(this.add, this.liveButton, this.chooseCamera, this.connect);
     // Or a question (Will, 2026-10-23): research needs no picture or camera; a researcher works from the Project's data
     // and models, and keeps going while you do. Its own row, under the two ways to put a specimen on the Stage.
     const research = node('form', 'home-research');
@@ -229,7 +237,14 @@ export class SessionHome {
     } else research.hidden = true;
     // Under the ways in, once: a few small models to add, or Not now (starter-models.ts; Will, 2026-10-26). A fresh profile
     // lands here, on its current Project's empty Stage, so this is where a first launch sees it.
-    root.replaceChildren(this.title, lead, back, pair, research, example, starterOffer('stage'), this.recent, more, this.fileInput);
+    const extras=node('details','home-extras');
+    extras.append(node('summary','','Research and local models'),research,starterOffer('stage'));
+    if(research.hidden)extras.classList?.add('home-models-only');
+    const project = node('details', 'home-options');
+    project.append(node('summary', '', 'Project and Library'), this.title, back, this.recent, more);
+    const tools = node('div', 'home-tools');
+    tools.append(this.camera, project, extras);
+    root.replaceChildren(welcome, pair, this.status, example, tools, this.fileInput);
   }
 
   isOpen(): boolean {
@@ -244,6 +259,10 @@ export class SessionHome {
     this.root.dataset.mode = mode;
     this.onVisibilityChange?.();
     if (!was) {
+      if (!this.illustrated && typeof this.lens.getContext === 'function') {
+        this.illustrated = true;
+        requestAnimationFrame(() => drawDiatom(this.lens));
+      }
       this.busy = null;
       this.setStatus('');
       void this.loadRecent();
@@ -288,7 +307,7 @@ export class SessionHome {
   }
 
   private draw(): void {
-    const live = this.live.tone === 'live';
+    const live = this.live.tone === 'live' && !(this.mode==='camera' && this.problem);
     const none = this.live.tone === 'none'; // No camera chosen: calm, nothing to connect
     const problem = this.mode === 'camera' && !none ? this.problem : null;
     this.camera.dataset.tone = live ? 'live' : none ? 'none' : 'off';
@@ -296,12 +315,15 @@ export class SessionHome {
       : problem ? cameraLine(problem.words) : live ? this.live.words : cameraLine(this.live.tone === 'off' ? this.live.words : 'No picture yet');
     const help = this.busy === 'live' ? '' : none ? this.live.help : problem ? problem.help : live ? '' : this.live.help;
     this.cameraHelp.textContent = help;
+    this.camera.dataset.problem = String(!!problem);
     this.cameraHelp.hidden = !help;
     this.camera.title = problem?.detail ? `The camera said: ${problem.detail}` : '';
     // A new session goes live by choosing it; a camera with no picture is connected or reconnected.
     this.liveButton.hidden = this.mode !== 'choose' || none || !live;
     this.liveButton.disabled = this.busy !== null;
     this.chooseCamera.hidden = !none;
+    this.intro.textContent = live || none ? 'Drop an image or video here.' :
+      'Drop an image or video, or connect Blackmagic Camera or another camera.';
     this.connect.hidden = live || none;
     this.connect.href = this.actions.cameraPage();
     this.connect.className = 'mm-primary home-connect';

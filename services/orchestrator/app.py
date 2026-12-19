@@ -1913,7 +1913,11 @@ class App:
                 if self.hub.execution.enabled:
                     self.hub.broadcast_execution(self.execution_wire())
                 voice = self.brain.voice
-                if voice is not None and not voice.closed and self.day.local_only:
+                if (voice is not None and not voice.closed and kind == "session-opened"
+                        and callable(getattr(voice, "invalidate", None))):
+                    voice.invalidate()
+                    asyncio.ensure_future(voice.close())
+                elif voice is not None and not voice.closed and self.day.local_only:
                     asyncio.ensure_future(voice.close())
                 elif voice is not None and not voice.closed:
                     asyncio.ensure_future(voice.inject(self.brain.voice_recap(), respond=False, source="recap",
@@ -2513,7 +2517,7 @@ class App:
         import httpx
         from research_worker import api_usage
         from . import key_tests
-        from .options import configured_assistant_defaults
+        from .options import assistant_pins, configured_assistant_defaults
         name = "ANTHROPIC_API_KEY"
         key = os.environ.get(name)
         sid = self.day.sid
@@ -2534,10 +2538,7 @@ class App:
             self.key_admin.checked[name] = {"outcome": state, "at": time.strftime("%H:%M")}
         if state != "rejected":
             return {}
-        pinned = set(self.day.prefs.get("defaults") or {})
-        with contextlib.suppress(ValueError, TypeError):
-            pinned.update(json.loads(os.environ.get("MICROMIND_SETTINGS") or "{}"))
-        changed = configured_assistant_defaults(self.hub.settings, rejected=True, pinned=pinned)
+        changed = configured_assistant_defaults(self.hub.settings, rejected=True, pinned=assistant_pins(self.day))
         if changed:
             self.agent.log({"kind": "voice-auto-models", "models": changed, "reason": "default key rejected"})
             self.publish_settings()

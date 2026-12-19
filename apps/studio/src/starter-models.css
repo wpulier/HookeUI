@@ -41,6 +41,19 @@
 .starter-offer-in-stage .starter-offer-heading { font-size: 13px; }
 .starter-offer-in-stage .starter-offer-lead, .starter-offer-in-stage .starter-offer-folder, .starter-offer-in-stage .starter-offer-source, .starter-offer-in-stage .starter-offer-declined { font-size: 12px; }
 .starter-offer-in-stage .starter-offer-row { padding: 6px 0; }
-.starter-offer-in-row { margin-bottom: 18px; }
+.starter-offer-in-row { margin-bottom: 18px; container-type: inline-size; }
+@container (min-width: 760px) {
+  .starter-offer-in-row:has(.starter-offer-picked) .starter-offer-head { gap: 4px; }
+}
+@media (min-width: 1100px) {
+  .starter-offer-in-row:has(.starter-offer-picked) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px 18px;
+    padding: 14px 16px;
+  }
+  .starter-offer-in-row .starter-offer-picked { grid-column: 1; color: var(--mm-text-2); }
+  .starter-offer-in-row:has(.starter-offer-picked) .starter-offer-actions { grid-area: 1 / 2 / 3; max-width: 310px; }
+}
 /* In the workspace's Models, only on its catalog view (not Keys, Your own or Storage). */
 .study-overlay:not([data-catalog-category='catalog']) .starter-offer-in-row { display: none; }

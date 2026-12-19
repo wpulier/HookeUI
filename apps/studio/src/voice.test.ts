@@ -186,6 +186,23 @@ test('provider rejection remains actionable after socket failure and releases mi
 });
 
 
+test('a delegated request is progress even when there is no spoken acknowledgment', async () => {
+  vi.useFakeTimers();
+  const audio = audioHarness();
+  const events = vi.fn();
+  const voice = new VoiceClient(events, vi.fn(), vi.fn());
+  try {
+    await voice.start();
+    const receive = (kind:string) => audio.sockets[0].onmessage!({data:JSON.stringify({type:'voice',kind})});
+    receive('ready');
+    audio.captures[0].port.onmessage!({data:{pcm:new ArrayBuffer(1920),level:0.1}});
+    receive('input_transcript');
+    receive('tool_call');
+    await vi.advanceTimersByTimeAsync(21_000);
+    expect(events.mock.calls.some(([event]) => event.data?.stage === 'response-wait')).toBe(false);
+  } finally { voice.stop(); vi.useRealTimers(); }
+});
+
 test('continuous silent relay packets cannot hide a stalled response', async () => {
   vi.useFakeTimers();
   const audio = audioHarness();

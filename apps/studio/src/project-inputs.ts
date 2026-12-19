@@ -1,7 +1,14 @@
 /** Inputs is a view of the shared inventory, never a second membership store. */
 import type { DataEntry, ProjectMaterial } from './data-roles';
 import type {AssetMeta} from './protocol';
-import {retainedSource} from './material-identity';
+import {isRetainedMaterial, retainedSource} from './material-identity';
+
+/** The same inputs in Overview and research. Count a retained Stage alias once, while
+ * keeping recordings with the same name but different identities distinct. */
+export function projectInputTitles(inputs: readonly DataEntry[], sources: readonly AssetMeta[]): string[] {
+  const media = sources.filter(asset => !asset.retained || !inputs.some(entry => isRetainedMaterial(entry, asset)));
+  return [...media.map(asset => asset.title), ...inputs.map(entry => entry.title)];
+}
 
 export function projectInputs(entries: readonly DataEntry[], query = '', sources:readonly AssetMeta[]=[]): DataEntry[] {
   const needle = query.trim().toLocaleLowerCase();

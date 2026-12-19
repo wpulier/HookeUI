@@ -1,13 +1,12 @@
 /* Interface palettes only. Never filter scientific pixels or change mask colors. */
-/* The workspace takes the workspace-feel mock's palette (the 2026-10-24 plan's visual system; values from
-   design/workspace-feel/workspace-feel.css). Surfaces are told apart by tone, with 1 px hairlines and a 1 px top
+/* Darkfield uses graphite surfaces and a pale selection colour. Surfaces are told apart by tone, with 1 px hairlines and a 1 px top
    highlight instead of borders, and one shadow for floating layers. The mock's names map so: page = the window;
    bar = its panels (drawers, the Assistant, the Stage bar); card = raised (buttons, pills, cards, fields); raise = its
-   overlays (menus, popovers, toasts); hud = floating panels over the Stage. Gold (--mm-alive) is the lit cell's alone.
-   Two values differ from the mock, for 4.5:1 on its overlay surface (tokens.test.ts): tertiary text #909099 (the mock
-   #8a8a93) and, in light, the accent as text and icons #2360d4 (the filled primary keeps the mock's #2563d9). */
+   overlays (menus, popovers, toasts); hud = floating panels over the Stage. The lit cell retains its own state colours.
+   Text contrast on each surface is checked in tokens.test.ts. */
 :root[data-workspace-theme]{
-  --mm-page:#141416;--mm-bar:#19191c;--mm-card:#222226;--mm-raise:#2a2a2f;--mm-hud:#19191c;
+  --mm-page:#151618;--mm-bar:#1a1b1e;--mm-card:#232528;--mm-raise:#292b2e;--mm-hud:#1a1b1e;
+  --mm-selection:#efd3a0;--mm-selection-soft:rgb(245 206 145 / 12%);
   /* The desk under a researcher's artifact: the Stage's true black (light: a quiet grey, so the page reads as paper). */
   --mm-desk:#000000;
   /* A picture's mat (a result's thumbnail beside a researcher's conversation): true black in every theme. */
@@ -18,7 +17,7 @@
   --mm-highlight:inset 0 1px 0 rgb(255 255 255 / 4%);
   --mm-panel-edge:inset 0 0 0 1px rgb(255 255 255 / 11%),inset 0 1px 0 rgb(255 255 255 / 4%);
   --mm-shadow-2:0 18px 48px rgb(0 0 0 / 50%),0 2px 8px rgb(0 0 0 / 35%);--mm-panel-shadow:var(--mm-shadow-2);
-  --mm-text:#ededf0;--mm-text-2:#a7a7b0;--mm-text-3:#909099;
+  --mm-text:#f1f1ef;--mm-text-2:#acafb8;--mm-text-3:#989ca6;
   --mm-accent:#79adff;--mm-accent-fill:#2f6fd6;--mm-accent-fill-hover:#3a7be4;
   --mm-accent-soft:rgb(90 152 255 / 15%);--mm-accent-on-soft:#c6deff;
   --mm-focus-ring:var(--mm-accent);--mm-focus-ring-inset:var(--mm-accent);
@@ -40,6 +39,7 @@
 }
 :root[data-workspace-theme='light']{
   color-scheme:light;
+  --mm-selection:#79521e;--mm-selection-soft:rgb(148 95 17 / 10%);
   --mm-page:#f3f3f5;--mm-bar:#ffffff;--mm-card:#f0f0f3;--mm-raise:#e7e7eb;--mm-hud:#ffffff;--mm-desk:#dedee3;
   --mm-line:rgb(0 0 0 / 8%);--mm-line-strong:rgb(0 0 0 / 13%);--mm-text:#17171a;--mm-text-2:#50505a;--mm-text-3:#64646d;
   --mm-accent:#2360d4;--mm-accent-soft:rgb(37 99 217 / 10%);--mm-accent-on-soft:#174e94;--mm-accent-fill:#2563d9;--mm-accent-fill-hover:#1d55c2;

@@ -80,7 +80,7 @@ cell of its phase or a tick once accepted, never coloured dots or words; its pro
 Check for results and Review beneath), then Your move (each decision in words with its one action), then New
 experiment and the composer card (researcher tiles, brief, what it works from with the copy and tool steps, both
 amounts, Start naming its hold). A Study retains its questions and replies inline, with its shared composer selecting an authorized connected contributor.
-The Stage bar still opens the ordinary Assistant separately; saving a Study question never opens that side panel. On the right the write-up on a
+The Project bar opens the ordinary Assistant separately; saving a Study question never opens that side panel. On the right the write-up on a
 paper page (the question as its title, Judged by as its byline, What we know with each finding's experiments, and Add a
 finding), under a status pill with the Study's state. The allowance is said once, in its Tab's
 Stage bar (`studyAllowanceWords`: "$0.32 · $0.25 held of $1.00", spent, held and left in its tooltip); spent and held
@@ -324,8 +324,9 @@ change a menu that is open.
 
 In `data-roles.ts` every listed entry belongs to exactly one section (Other catches the rest), and the
 rail's Data count counts Data's rows. Data's Open in Tab… opens a result in a chosen or new Tab
-only once that Tab is in view. Camera, Record (with its Data light) and Assistant are on the Stage bar's right (the top
-row is Projects only, the Tab row Tabs only); the camera menu opens under its control, and the Assistant control is
+only once that Tab is in view. Camera and Record (with its Data light) stay at the right of the Stage bar.
+The camera menu opens under its control. Inputs and Search use the same camera setup page.
+Overview and the research draft include recordings and images in the input list, counting a retained alias once. The Assistant control in the Project bar is
 pressed while the Assistant is open and closes it. An opened tool says what is on the Stage in
 the header's words, a fact, never what the tool reads. A Library field says Saving…, Saved, or Not
 saved with the reason and Try again. The Assistant offers specimen actions only with a specimen or saved input.
@@ -440,12 +441,15 @@ The studio is the workspace and the library (`docs/design/2026-10-12-workspace-a
   navigation, popups or forms) and only for `WEB_HOSTS` (YouTube's privacy-enhanced embed, Vimeo's player, Wikipedia
   and Commons), with "Video from youtube.com · Open on the web ↗" under it; closing it stops it. Reported as a document
   surface (representation `web-page` or `video`), done once the report shows its frame loaded.
-- **The empty stage** (`session-home.ts`) is one box under the session's name, "What will you look at?": side by side,
-  Open a picture or video (dropped anywhere on the stage, or chosen: it joins your assets and this session) and the live
-  camera (its state, Use live camera for a new session, Connect a camera and Reconnect when it has no picture); under
-  them a quiet "New here?" strip with Try an example (a real microscope image and a short walkthrough, no account or API
-  key: `onboarding.ts`); the newest of your assets with All assets; and a quiet Troubleshoot. A new session opens on it (the app looks at nothing until a choice), and the
-  live camera with no picture shows it. That is the default state, not an error.
+- **The empty stage** (`session-home.ts`) shows the decorative Darkfield diatom, Open file,
+  the appropriate camera action and a guided example. The artwork in `darkfield-art.ts`
+  draws once, on its own canvas. Only the real view is an input to tools and sharing.
+  Dropping a file still adds it to the Library and Project. Camera options holds reconnect
+  and files-only controls. Connect a camera opens the separate setup page. Project and Library
+  holds the overview, recent assets, Library and existing Projects. Research and local models
+  keeps setup available without requiring a specimen. The example uses a real microscope image
+  and needs no account or API key. A new session waits here for a choice. The same view appears
+  while a camera has no picture.
   **Use live camera** reselects an already streaming camera if the chooser still holds the Stage.
   Refreshing the Tab leaves the choice to the user. Selecting the visible live feed again keeps it running.
 - **All assets** (`#assets`, `library-page.ts`) is the library, a gallery sorted by what is in its pictures: yours or the
@@ -945,7 +949,7 @@ page is showing (the page parks); "← Tools" parks the page and shows the list.
 (`toolsPress`, `railCurrent`, `toolsMark`, `assistantHeader`, `afterShown`), tested there; workspace-study.ts applies them.
 Only a control's own × closes it: a docked page closes with its side (the drawer closes; on the right the Assistant
 shows), and focus returns to where it came from or to the side's rail item or the Assistant button (`focusBase`). A
-page on the right is reached from the Assistant's header by its "<tool> controls" chip (`parkedRight`); the Stage bar's
+page on the right is reached from the Assistant's header by its "<tool> controls" chip (`parkedRight`); the Project bar's
 Assistant button shows the Assistant over it. When a tool page comes into view on the left (`shown`) the drawer is on
 Tools under it, so the rail says Tools; an inspector docked left closes the drawer and the Data window and no rail item
 is current. A Tab or Project switch brings back a left page only while the drawer is on Tools (`toolsShowing`);
@@ -1468,7 +1472,7 @@ The whole-app usability audit (2026-10-23/24, ledger `docs/design/2026-10-23-par
   or a source, which pulses when one lands while Data is closed. A researcher's report is dated by `finished`.
 - **The Data reader** (`data-reader.ts`, `data-reader.css`; ticket 66 D1, the mock's open-* frames). One reader on the
   right edge in the Assistant's place, one of the two at a time: opening it hides the Assistant (`readerShown`,
-  `readerVisible`), its × brings the Assistant back if it was showing, and the Stage bar's Assistant closes it and
+  `readerVisible`), its × brings the Assistant back if it was showing, and the Project bar's Assistant closes it and
   brings the Assistant back; a page docked on the right parks as it does for the Assistant (`parkControls('right')`).
   The Stage keeps the room of the one shown through the single layout write (`--study-inspector-width`, `sideWidths`,
   `sidesShown`; the reader slides with the Stage in a press, never a synthetic resize). Its width is the mock's 600 px
@@ -1537,31 +1541,39 @@ The whole-app usability audit (2026-10-23/24, ledger `docs/design/2026-10-23-par
   take. Library's preview actions are Open in this Project, Open in new Project (`hooke-open-in-new-project`, handled
   by the workspace) and Move to trash.
 
-The workspace feel (plan of 2026-10-24, target `design/workspace-feel/`) is built step by step on these foundations:
-- **Palette.** `workspace-theme.css` holds the mock's values on the `--mm-*` tokens: page `#141416` (the window, the rail),
-  bar `#19191c` (panels: every drawer, the Data window, the Assistant, the Models sheet), card `#222226` (raised:
-  rows, buttons, fields), raise `#2a2a2f` (menus, popovers), white 7 % and 11 % hairlines, one shadow for floating
+The Darkfield workspace builds on the workspace feel plan of 2026-10-24.
+- **Navigation.** The Project bar keeps the Project switcher and open Projects, Search, left panel and Assistant controls.
+  Search (⌘K or Ctrl+K outside editors and dialogs) reads the current Project list, open tabs including folded tabs,
+  and workspace destinations on demand. It rechecks the destination before using the original control or navigation
+  path. Choosing a result can open a picker or setup page. It never starts research or changes the camera source directly. The left panel button parks docked tools through the same deck as
+  the rail. The icon buttons before the tabs open Project overview and Project index. A line marks the selected tab.
+  In Projects the four starts, New Project, Open Project, recent rows and chat stay visible. Talk opens a new
+  Project before entering the usual voice flow. Only a direct click can request it. More ways to start holds
+  the research link, challenge, Git setup, models and local instrument. Upcoming
+  previews share one disclosure. The empty Stage summarises the optional models with Choose to see the full list.
+- **Palette.** `workspace-theme.css` holds the `--mm-*` tokens. The dark theme uses page `#151618` (window and rail),
+  bar `#1a1b1e` (panels), card `#232528` (rows, buttons and fields), raise `#292b2e` (menus and popovers), white 7 % and 11 % hairlines, one shadow for floating
   layers, radii by tier (`--mm-r-control` 6, `--mm-r-tab` 8 8 0 0, `--mm-r-card` 10, `--mm-r-sheet` 14, `--mm-r-pill`)
   and motion (`--mm-fast` 120, `--mm-base` 200, `--mm-reveal` 320 ms, one ease). The Stage (and the specimen window in
-  it) is true black in every theme. Tertiary text is `#909099` and the light accent as text `#2360d4`, a step from the
+  it) is true black in every theme. Tertiary text is `#989ca6` and the light accent as text `#2360d4`, a step from the
   mock's, so every text colour reaches 4.5:1 on every surface (`tokens.test.ts` checks dark, black and light).
   Inside panels, raised things (the selected rail item, rows, buttons, fields, the Assistant's composer) take card and
   their hover takes raise, as the mock's buttons do; a plain icon button's hover is `--mm-hover`; only menus, popovers
   and toasts sit on raise. Focus in the workspace is a 2 px ring at a 2 px offset (`workspace-feel.css`; a panel
-  header that takes focus keeps it inside its edge). Nothing warm but the lit cell: the rail's Models and Researchers
+  header that takes focus keeps it inside its edge). Static navigation and Talk use `--mm-selection`. The rail's Models and Researchers
   badges are the action fill and Data's count is quiet. In light, the specimen window's bar keeps the dark theme's words (it sits on
   the black Stage), and the empty Stage card's inner cards are card with a hairline, its drop zone dashed.
 - **The lit cell.** `lit-cell.ts` is the one status sign of work: `litCell(state, {size, fraction, label, title,
   settle, decorative})` returns the brand cell as an SVG (`data-kind="lit-cell"`, `data-state`, the state's word as its
-  name) and `setLitCell` changes it in place. Gold (`--mm-alive`, the chrome's only warm colour) breathes while working
+  name) and `setLitCell` changes it in place. Gold (`--mm-alive`) breathes while working
   and is still for Stop requested; setup fills bottom-up only from a measured fraction; needs you is the accent with a
   light centre; green is ready, a green outline partial findings, red outline needs attention, dim outlines idle,
-  queued and stopped. Its CSS is `workspace-feel.css`, imported last after `workspace-calm.css`: breathing and the one
+  queued and stopped. Its CSS is `workspace-feel.css`, after `workspace-calm.css` and before the shell in `darkfield.css`. Its breathing and the one
   240 ms settle are CSS only and stop under reduced motion; the settle ends only on its own animation, so a working
   cell turned ready in place still plays it (the polygon's cancelled breathing bubbles up and is ignored). `lit-cell.fixture.html` shows every state.
 - **Pills update in place.** A Tab-row pill's build is named by `data-kind` (`researcher-tab`, `view-tab`; a work Tab is
   `work-tab`), not found by the mark it draws, so its lit cell changes in place (`setLitCell`) and focus never moves.
-- **The Tab row and the Stage bar (step 2).** The row holds only Tabs, then + and ⌄. One anatomy (`workTab` in
+- **The Tab row and the Stage bar (step 2).** Project overview and index precede Tabs, then + and ⌄. One anatomy (`workTab` in
   `workspace-views.ts`, `drawResearcher`/`drawVirtual` in `workspace-research-tabs.ts`, marks in `tab-marks.ts`): a kind
   mark or the lit cell, the whole name (a researcher's Tab is its name, "Researcher 3"; what it works on and its state
   are the tooltip), ×. The selected Tab's × keeps its place; an unselected Tab's, a researcher's exactly like every
@@ -1645,8 +1657,8 @@ The workspace feel (plan of 2026-10-24, target `design/workspace-feel/`) is buil
   the panel's own Today total, once today's tracked spend is above zero, else "Spending"; refreshed when the workspace
   loads, a researcher ends and a run settles), moved off the Stage's corner;
   their panels place themselves above their buttons (`meter-popover.ts`; nothing around them may blur or transform).
-- **The left side (step 4).** The rail is 72 px of places in hairline groups: Data, Activity, Researchers, Inputs; Tools,
-  Models; Library; then Help, Shortcuts and Settings at its foot (the Hooke menu is the Project row's first control,
+- **The left side (step 4).** The rail is 72 px of places in hairline groups: Data, Activity, Researchers, Agents, Inputs; Tools,
+  Workflows, Models; Library; then Help, Shortcuts and Settings at its foot (the Hooke menu is the Project row's first control,
   over the rail's column). Its marks (`rail-badges.ts`): Data a quiet grey count of New results; Researchers a blue count
   of those waiting on you, else its lit cell while any researcher works (here or in another Project); Models a blue
   count of entries that need you; Tools the lit cell while a run works and a dot while a run page is parked. Rail and
@@ -1654,8 +1666,9 @@ The workspace feel (plan of 2026-10-24, target `design/workspace-feel/`) is buil
   none under an inspector. The drawer and the Data window are one column beside the rail with one 52 px header each
   (`.mm-dhead`: a 15 px title, at most one action, ×): "+ New" in Researchers (Background research, Plan a Study), Add model or
   tool in Tools; Data's header holds its two doors Contents | Activity as quiet tabs and a ⋯ with the imports. The
-  column is 340 px at 1200 px and wider and 320 px below (`leftColumnWidth`) until the person drags its edge (320 to
-  720 px; a dragged width wins, saved as `panelSizing` 6). It sits beside the Stage while the Stage keeps 320 px beside
+  column starts at 280 px for Inputs. Others start at 340 px at 1200 px and wider and 320 px below
+  (`leftColumnWidth`). Resize from 280 px for Inputs or 320 px for wider panels up to 720 px.
+  Dragged widths are saved as `panelSizing` 6. The column sits beside the Stage while the Stage keeps 320 px beside
   it and whatever is docked right (`data-drawer-dock="beside"`; the Tab row and the strip start after it), else below
   1200 px it floats over the Stage under the Tab row and the Stage bar and above the strip (`"over"`), never over the
   Tabs; the deck's stage insets decide it (above). Data's Search Data, Made by and sections stay mounted while
@@ -1977,7 +1990,7 @@ The workspace feel (plan of 2026-10-24, target `design/workspace-feel/`) is buil
   where it runs by `data-runs`) and Tools agree exactly, and a section with nothing in it is not listed on the side. The
   sheet: a 60 px header (Models; **Add model or tool**, which opens the three ways in, through `hooke-models-add`; the
   search with its mark; ×), the 200 px side (All models, the sections with their counts, a hairline, Keys, Storage), the
-  where-it-runs chips, the grid (220 px columns, 200 px rows). **The card** (`card`, its look and verb from
+  where-it-runs chips, the grid (220 px columns, rows of at least 172 px). **The card** (`card`, its look and verb from
   model-status.ts `cardLook`, tested in `model-status.test.ts`): its lit cell and name, what it is and where it runs
   ("Model, on this Mac", "Cloud model, Google", "Built-in method"), what it does in two lines, one facts line ("On this
   Mac · free", "413 MB · free", "Your Google key", "Working here · last ran 14:02" with the cell's Working here for one a
@@ -2259,9 +2272,17 @@ Project overview covers all Studies and results in the selected Project. Specime
 
 The Project front page's `repository.ts` section shows the last reported branch, revision and authorized agents. Up to three recent repository operations offer saved previews or reports and a prompt for the next agent. Setup prompts go straight to a named task. Use the handoff prompt to read history without rerunning work. Disconnect removes the shortcut only. The owner window relays pending reviews to the native `hookeReview` handler. Browser-only pages cannot sign approvals. Project access remains managed separately in Connected agents (ADR 0032).
 
-The signed Mac launcher offers Copy setup prompt directly in New Project. It uses the native app’s channel and does not make a blank Project. The prompt calls `start` once for a named local analysis or the included microscopy field. A web-only launcher has no local app identity.
+The signed Mac launcher offers Copy setup prompt under More ways to start. It uses the native app’s channel and does not make a blank Project. The prompt calls `start` once for a named local analysis or the included microscopy field. A web-only launcher has no local app identity.
 
 ## Live controls and recovering work
+
+With no key, a chat draft, New Project question or Talk opens the selected model’s
+connection sheet. Match its readiness step to the server’s provider facts. Never
+send the draft or start a microphone from key storage. A verified receipt, fresh
+availability and a separate click in the same context are required. Opening a
+model setup step from the picker never selects or downloads it. Revealing a key ends
+full-tab sharing. A private Stage with no fresh frame offers the separate camera guide
+and requires a later explicit Share Stage.
 
 The chevron beside Talk opens one model and microphone picker. Resolve Auto once
 per connection. Keep an explicit model selection and never move a running
@@ -2285,3 +2306,20 @@ after a short pause. Mute and stop clear it. It says nothing about delivery
 to the provider. The stage reports camera, paused, playback or empty so
 camera_status can distinguish a selected input from the visible preview.
 The Blackmagic walkthrough stays on the separate camera page.
+
+### Darkfield voice controls
+
+The study header and the composer use the same VoiceClient. The voice picker keeps Auto on the
+existing qualified choices. Hands-free is the initial microphone setting. A saved hold or
+two-press choice stays selected. The active controls stay above the tabs even in compact windows.
+Live previews have their own unsent transcript separate from typed drafts. Recording errors and
+video refusals carry the request number they affect. PressTalk accepts a complete solo shortcut and discards on Escape,
+blur or a hidden document. TalkHold remains the hold-and-release path. Never attach the manual
+Live 1.2 microphone track to a peer, including on microphone replacement. LiveStage negotiates
+video without a track. After consent and budget admission it copies the Stage only, to a surface
+bounded to 960 pixels and four frames a second. Match grants to the current request, require
+negotiated send direction and rising outbound bytes before authorizing Live tools. Neither
+proves that the model understood the image. Stop tracks on hold, source change, staleness,
+loss of the visible Stage and end of call. Re-sharing is explicit. The 64 saved arrangements are
+independent of virtual researcher tabs. Preserve the bounded 24-entry screen summary and include
+the active tab even when it falls outside that prefix. See docs/bench/voice-journeys.md.

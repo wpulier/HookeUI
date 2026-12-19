@@ -1,6 +1,7 @@
 // The small-models offer (starter-models.ts): its rows from the capabilities wire, the default rule read from the wire,
 // the total the button names, the edition hiding Cellpose-SAM, measured progress, and the answer (Not now, Download)
 // over a synthetic DOM; and that the Welcome and Models mount it where the brief puts it.
+import { SessionHome } from './session-home';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -208,6 +209,36 @@ describe('the panel', () => {
     expect(panel.querySelectorAll('input')).toEqual([]); // no more ticking once answered
   });
 
+  it('mounts the starter models after the specimen choices and guided example on a fresh Stage', async () => {
+    const root = document.createElement('section');
+    new SessionHome(root, {
+      example: vi.fn(), live: vi.fn(), open: vi.fn(), addFiles: vi.fn(), library: vi.fn(),
+      reconnect: async () => '', troubleshoot: vi.fn(), noCamera: vi.fn(), cameraPage: () => '',
+    });
+    await settleMicrotasks();
+    const children = node(root).children;
+    const position = (selector: string) => children.indexOf(node(root).querySelector(selector)!);
+    expect(position('.home-pair')).toBeGreaterThanOrEqual(0);
+    expect(position('.home-example')).toBeGreaterThan(position('.home-pair'));
+    expect(position('.home-tools')).toBeGreaterThan(position('.home-example'));
+    const extras = node(root).querySelector('.home-tools')!.querySelector('.home-extras')!;
+    expect(extras.querySelector('summary')!.textContent).toBe('Research and local models');
+    const offer = extras.querySelector('.starter-offer-in-stage')!;
+    expect(offer.hidden).toBe(false);
+    expect(button(offer, 'Choose')).not.toBeNull();
+    expect(commands.download).not.toHaveBeenCalled();
+  });
+
+  it('on the empty Stage the summary expands to the same choices without starting a download', async () => {
+    const stage = node(starterOffer('stage'));
+    await settleMicrotasks();
+    expect(stage.textContent).toContain('EdgeTAM and DINOv2 small, 144 MB');
+    expect(stage.querySelectorAll('li')).toEqual([]);
+    click(button(stage, 'Choose'));
+    expect(stage.querySelectorAll('li')).toHaveLength(5);
+    expect(commands.answer).not.toHaveBeenCalled();
+  });
+
   it('in Models it is one row until answered, its list behind Choose, and gone once answered', async () => {
     const panel = node(starterOffer('row'));
     await settleMicrotasks();
@@ -246,10 +277,10 @@ describe('where it is mounted', () => {
   const read = (name: string) => readFileSync(fileURLToPath(new URL(name, import.meta.url)), 'utf8');
   it('the shared Project launcher keeps the first-launch model offer', () => {
     expect(read('./workspace-study.ts')).toContain("const starterModels=starterOffer('welcome')");
-    expect(read('./workspace-study.ts')).toContain('launcher.append(starter.root,starterModels)');
-  });
-  it('the empty Stage, where a fresh profile lands, puts it under its ways in and the example', () => {
-    expect(read('./session-home.ts')).toContain("root.replaceChildren(this.title, lead, back, pair, research, example, starterOffer('stage'), this.recent");
+    expect(read('./workspace-study.ts')).toContain('starter.more.append(starterModels)');
+    expect(read('./investigation-launcher.ts')).toContain('this.root.append(this.more)');
+    expect(read('./workspace-study.ts')).toContain('launcher.append(starter.root)');
+    expect(read('./workspace-study.ts')).toContain('starterModels.hidden=Boolean(tabs?.order.length)');
   });
   it('Models puts it at the top of the page, one element kept across redraws', () => {
     const page = read('./modelspage.ts');

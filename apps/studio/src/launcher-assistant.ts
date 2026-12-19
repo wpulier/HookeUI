@@ -7,6 +7,7 @@ interface LauncherActions {
   choices: () => Record<string, string>;
   context?: () => string;
   visible: () => boolean;
+  connect?: (field: HTMLTextAreaElement, submit: () => void) => boolean;
 }
 
 interface Transfer {
@@ -133,7 +134,7 @@ export class LauncherAssistant {
     const speak = node('button', 'Dictate');
     speak.type = 'button';
     speak.title = 'Dictate a message to Hooke';
-    const composer = new Composer(null, {label:'Message to Hooke', placeholder:'Ask about a challenge, or tell Hooke where to start…', extra:[speak]});
+    const composer = new Composer(null, {label:'Message to Hooke', placeholder:'Ask Hooke where to start…', extra:[speak]});
     composer.set(this.draft);
     composer.field.maxLength = 4000;
     composer.field.addEventListener('input', () => { this.draft = composer.field.value; });
@@ -194,6 +195,7 @@ export class LauncherAssistant {
       const question = composer.field.value.trim();
       if (!question || !actions.visible() || this.pending) return;
       this.speech?.abort();
+      if (actions.connect?.(composer.field, () => composer.root.requestSubmit(composer.send))) return;
       const controller = new AbortController();
       this.pending = controller;
       composer.send.disabled = true;

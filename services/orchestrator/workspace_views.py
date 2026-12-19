@@ -100,8 +100,8 @@ def checked_layout(value, session):
     if set(value) - ({'schema', 'views', 'coordinates'} if v2 else {'schema', 'active', 'views'}):
         raise ValueError('workspace layouts contain arrangements only')
     views = value.get('views')
-    if not isinstance(views, list) or not (0 if v2 else 1) <= len(views) <= 24:
-        raise ValueError('keep between 1 and 24 tabs')
+    if not isinstance(views, list) or not (0 if v2 else 1) <= len(views) <= 64:
+        raise ValueError('keep between 1 and 64 tabs')
     def name(v, limit=80):
         if not isinstance(v, str) or not v.strip() or len(v) > limit:
             raise ValueError('a tab needs a bounded name and identity')
@@ -458,7 +458,7 @@ def arrangement(day, action, tab, base):
     elif action == 'restore':
         removed = day.workspace_removed.get(tab)
         if not removed: raise ValueError('removed arrangement is unavailable')
-        if len(layout['views']) >= 24: raise WorkspaceError('capacity', 'Remove an arrangement to make room. Its Data stays.')
+        if len(layout['views']) >= 64: raise WorkspaceError('capacity', 'Remove an arrangement to make room. Its Data stays.')
         layout['views'].append(copy.deepcopy(removed))
     else: raise ValueError('unknown arrangement action')
     checked_layout(layout, day.sid)

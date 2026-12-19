@@ -86,9 +86,12 @@ it('an inline key form retries rejection, retains unchecked confirmation and ign
   const form = keyForm(key(), saved, send);
   const host = form.element as unknown as import('./workspace-windows.test-support').TestElement;
   const field = host.querySelector('input')!;
+  const focus = vi.fn(), select = vi.fn();
+  Object.assign(field, {focus, select});
   field.value = 'rejected-fixture'; fire(host, 'submit'); fire(host, 'submit');
   expect(send).toHaveBeenCalledTimes(1);
   finish!({ ok: false, state: 'rejected', says: 'Rejected' }); await settleMicrotasks();
+  expect(focus).toHaveBeenCalledOnce(); expect(select).toHaveBeenCalledOnce();
   expect(field.value).toBe('rejected-fixture'); expect(host.textContent).toContain('Rejected');
   field.value = 'corrected-fixture'; fire(host, 'submit');
   finish!({ ok: false, state: 'unchecked', says: 'Could not check' }); await settleMicrotasks();
@@ -98,6 +101,32 @@ it('an inline key form retries rejection, retains unchecked confirmation and ign
   form.dispose(); expect(field.value).toBe('');
   finish!({ ok: true, says: 'Saved' }); await settleMicrotasks();
   expect(saved).not.toHaveBeenCalled(); expect(field.value).toBe('');
+  vi.unstubAllGlobals();
+});
+
+it('compact setup trims paste, clears stale unchecked consent on edit and erases a verified key', async () => {
+  const { keyForm } = await import('./addkey');
+  const { syntheticDOM, fire, settleMicrotasks } = await import('./workspace-windows.test-support');
+  const dom = syntheticDOM(); vi.stubGlobal('document', dom.document);
+  const saved = vi.fn();
+  const send = vi.fn().mockResolvedValueOnce({ok:false,state:'unchecked',says:'Offline'})
+    .mockResolvedValueOnce({ok:true,state:'accepted',says:'Accepted'});
+  const form = keyForm(key(), saved, send, 'Talk with Hooke.');
+  const host = form.element as unknown as import('./workspace-windows.test-support').TestElement;
+  const field = host.querySelector('input')!;
+  Object.assign(field, {focus:vi.fn()});
+  field.value = '  first  '; fire(host,'submit'); await settleMicrotasks();
+  expect(send).toHaveBeenCalledWith('openai','POST',{value:'first'});
+  const unchecked = host.querySelectorAll('button').find(b=>b.textContent==='Save unchecked')!;
+  expect(unchecked.hidden).toBe(false);
+  field.value = '  second  '; fire(field,'input');
+  expect(unchecked.hidden).toBe(true);
+  fire(unchecked,'click');
+  expect(send).toHaveBeenCalledTimes(1);
+  fire(host,'submit'); await settleMicrotasks();
+  expect(saved).toHaveBeenCalledWith(expect.objectContaining({state:'accepted'}));
+  expect(field.value).toBe('');
+  form.dispose();
   vi.unstubAllGlobals();
 });
 

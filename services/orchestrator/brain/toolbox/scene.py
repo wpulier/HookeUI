@@ -34,6 +34,8 @@ def add_scene_tools(registry: Registry, services) -> None:
         # The step order stays the model's (or the look's clearing first); only the clear leaves those outlines.
         number, steps = current_step(ctx)
         kept = steps.named_later(number, [o.id for o in hub.scene.objects.values() if o.kind == "highlight"])
+        run = CURRENT_RUN.get()
+        prior = set(hub.scene.objects) if run is not None and what in ("ai", "outlines") else None
         if what == "cells":
             from ...population import layer_of
 
@@ -60,6 +62,8 @@ def add_scene_tools(registry: Registry, services) -> None:
             # shows nothing when it lands (M3.2).
             hub.scene.generations.bump("motion", why="the view was cleared", by=request)
             track_layer_of(hub).hide()
+        if prior is not None:
+            run.cleared_outlines = frozenset(prior.difference(hub.scene.objects))
         said = f"cleared {n} outline{'s' if n != 1 else ''}"
         kept = [hub.scene.objects[oid] for oid in kept if oid in hub.scene.objects]
         if kept:

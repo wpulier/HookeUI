@@ -122,6 +122,9 @@ FIXED_PROBES = {
     "fixed:find-all": ("fal", "sam3.1-all"), "fixed:group-names": ("zeroshot", "medsiglip"),
     "fixed:link": ("link", "trackastra"), "fixed:retrieval": ("text", "gemini"),
     "fixed:voice-words": ("transcribe", "openai"),
+    # The manual path must prove the two-press boundary on a real browser call.
+    # A recorded-file transcription probe exercises a different provider and model.
+    "fixed:live-manual-words": ("webrtc", "gpt-live-transcribe"),
 }
 # The catalog model whose pinned files each local model and implementation needs: looked for as readiness does (the
 # models folder, or an old cache at the pinned revision), so a check never starts a download of gigabytes unless asked
@@ -189,7 +192,7 @@ def _build() -> list[Entry]:
             elif rid == "zeroshot":
                 probe = ("zeroshot", "medsiglip")
             elif rid == "voice":
-                probe = ("voice", option.id)
+                probe = ("webrtc" if option.id == "gpt-live-1.2" else "voice", option.id)
             elif rid in ("research", "presentation", "think"):
                 # An OpenAI option's own spec when it has one (gpt-6.1-sol-ultrafast is gpt-6.1-sol on another tier,
                 # never a model of that name), else the model named by the option's id.

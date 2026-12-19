@@ -44,6 +44,16 @@ describe('the camera menu', () => {
   const buttons = (root: TestElement) => root.querySelectorAll('button');
   const named = (root: TestElement, text: string) => buttons(root).find((b) => b.textContent === text) as TestElement;
 
+  it('lets Inputs open setup without switching the feed or opening the menu', async () => {
+    const { panel, live } = await menu('Leaf recording', true);
+    panel.setOpen(false);
+    panel.openSetup();
+    expect(window.open).toHaveBeenCalledWith('http://bridge/camera/', '_blank', 'noopener');
+    expect(panel.open).toBe(false);
+    expect(live).not.toHaveBeenCalled();
+    expect(asked.some(request => request.startsWith('POST'))).toBe(false);
+  });
+
   it('says what it is and puts the full camera setup first', async () => {
     const { root } = await menu();
     const [top] = root.children as TestElement[];
