@@ -697,3 +697,47 @@ def test_the_same_picture_asked_for_afresh_is_a_fact_the_look_judges(monkeypatch
     found = asyncio.run(reference.retrieve('stoma', request_context='show me a stoma', previous_sources=earlier))
     assert found.page == old
     assert 'Fact from the app: this candidate is the same picture as a reference photo already shown' in asked[0][1]
+
+
+def test_photo_check_treats_tool_expansion_as_a_hint_not_user_constraints(monkeypatch):
+    page = "https://example.org/closeup"
+    original = "Show me a close-up of a cell beside my live view"
+    suggested = "one isolated cell, brightfield only"
+    asked = scripted_candidates(monkeypatch, [(page, "Photo")], {page: seen(True, "A fluorescent close-up")})
+    searches = []
+
+    async def lookup(query, **kw):
+        searches.append(query)
+        return [dict(title="Photo", page=page, image=page + ".jpg")]
+    monkeypatch.setattr(retrieval, "lookup", lookup)
+    found = asyncio.run(reference.retrieve(suggested, request_context=original,
+                        search_terms=["narrow search terms"], view_context="live brightfield"))
+    assert found.shows == "A fluorescent close-up"
+    assert searches[0].startswith("Original request: " + original)
+    assert "narrow search terms" in searches[0]
+    check = asked[0][1]
+    assert check.startswith("Original request: " + original)
+    assert "narrow search terms" not in check
+    assert "Topic hint only" in check.split(suggested)[0]
+    assert "live brightfield" in check
+    assert "placement" in retrieval.LOOK and "imaging method" in retrieval.LOOK
+
+
+@pytest.mark.parametrize("step", ["search", "photo"])
+def test_photo_access_failure_is_actionable_and_never_retries_or_leaks(monkeypatch, step):
+    page = "https://example.org/reference"
+    scripted_candidates(monkeypatch, [(page, "Photo")], {page: SURFACE})
+    calls = []
+
+    async def refused(*args, **kwargs):
+        calls.append(step)
+        error = RuntimeError("private-text")
+        error.status_code = 403
+        raise error
+
+    monkeypatch.setattr(retrieval, "lookup" if step == "search" else "look_at_photo", refused)
+    with pytest.raises(reference.NotFound) as caught:
+        asyncio.run(reference.retrieve("a leaf"))
+    assert calls == [step]
+    assert "Gemini" in str(caught.value) and "Models" in caught.value.next_step
+    assert "private-text" not in str(caught.value)
