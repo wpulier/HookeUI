@@ -2346,3 +2346,10 @@ viewers, table editing, experiment setup and Project dialogs load on demand.
 Opening a view must recheck its ownership after imports. live-dock.ts owns the
 controls and avoids rewriting unchanged button text. The voice client and the
 authorized Stage sender retain their existing lifetimes across dock updates.
+
+A click on Add model or tool in the header belongs to the current Models
+opening. Closing it or navigating elsewhere cancels a pending click.
+Only one health poll runs at a time. A socket change or hello discards its
+response. The next tick can retry after a timeout. Presentation autosave
+checks the active Project before serializing the collection and remembers
+only successful writes. Preserve source position, draft and view state.

@@ -1316,11 +1316,22 @@ window.addEventListener('hooke-stage-result', () => {
 document.querySelector('.workspace-view-tabs')?.addEventListener('click',event=>{const tab=(event.target as Element).closest<HTMLElement>('[data-workspace-view-tab]');if(tab){if(!canLeaveStudy(()=>{closeResearchStage();tab.click();})){event.preventDefault();event.stopImmediatePropagation();return;}clearStudyDraftMarkers();rememberProjectDestination(null);closeResearchStage();}},true);
 // (A study is not an address: it closes by its back, a work Tab or a Project switch, not by a page opening over it.)
 bindResearchStageRoute(() => currentStudyPage !== null, () => closeResearchStage(false));
+// Autosave compares just the active Project. Skip serializing and writing the
+// entire collection every 1.5 seconds while its presentation stays unchanged.
+let savedPresentation: {session: string; value: string} | undefined;
 async function rememberSession(): Promise<void> {
   if (!snapshot.session || !initialized || tabs?.active === null) return;
   const presentation = bridge.capturePresentationSync();
   sessionUI[snapshot.session] = { presentation, section, scroll: drawerBody.scrollTop, agent: preferences.inspector, drawer: drawerOpen, dataOpen, dataMode, dataScroll:dataBody.scrollTop,resultsOnly,overview:!researchStage.hidden&&shownResearch===overviewPage };
-  try {localStorage.setItem(presentationKey,JSON.stringify(sessionUI));}catch{actionError('Browser storage is full. Workspace changes cannot be remembered.');}
+  const session = snapshot.session;
+  try {
+    const value = JSON.stringify(sessionUI[session]);
+    if (savedPresentation?.session === session && savedPresentation.value === value) return;
+    localStorage.setItem(presentationKey, JSON.stringify(sessionUI));
+    savedPresentation = {session, value};
+  } catch {
+    actionError('Browser storage is full. Workspace changes cannot be remembered.');
+  }
 }
 function persistTabs(): void { if(tabs) sessionStorage.setItem(tabStorageKey,JSON.stringify(tabs)); renderTabs(); }
 async function changeSession(id?: string, restoring = false, research?: {researchStarter:ResearchStarter; starterRequestId:string}): Promise<boolean> {

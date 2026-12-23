@@ -4,7 +4,7 @@ import { ModelsRoute } from './models-route';
 
 afterEach(() => vi.unstubAllGlobals());
 function route() {
-  const page = {show: vi.fn(), update: vi.fn(), openedFrom: vi.fn(), hide: vi.fn(), sessionChanged: vi.fn()};
+  const page = {show: vi.fn(), addModel: vi.fn(), update: vi.fn(), openedFrom: vi.fn(), hide: vi.fn(), sessionChanged: vi.fn()};
   const load = vi.fn(async () => page);
   const root = {textContent: '', replaceChildren: vi.fn()};
   return {page, load, root, route: new ModelsRoute(root as unknown as HTMLElement, load)};
@@ -57,4 +57,25 @@ test('failed load offers retry with the same target', async () => {
   await Promise.resolve();
   expect(load).toHaveBeenCalledTimes(2);
   expect(page.show).toHaveBeenCalledExactlyOnceWith('settings');
+});
+
+test('a first click in the Models header survives loading once, then repeated clicks work', async () => {
+  const {page, route: models} = route();
+  models.show(null);
+  models.addModel();
+  models.addModel();
+  await Promise.resolve();
+  expect(page.addModel).toHaveBeenCalledOnce();
+  models.addModel();
+  expect(page.addModel).toHaveBeenCalledTimes(2);
+});
+
+test.each(['close', 'navigate'])('discard a pending Add on %s', async action => {
+  const {page, route: models} = route();
+  models.show(null);
+  models.addModel();
+  if (action === 'close') models.hide();
+  else models.show('another-model');
+  await Promise.resolve();
+  expect(page.addModel).not.toHaveBeenCalled();
 });

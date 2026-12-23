@@ -31,6 +31,23 @@ node services/bench/voice_journeys/camera-check.mjs "$PLAYWRIGHT" "$CHROME" "$pr
 (cd services && .venv/bin/python -m bench.voice_journeys.controls)
 ```
 
+For a repeatable outline and correction with local weights, run from
+`services` with a separate output directory for each microphone mode.
+
+```sh
+for mode in open press hold; do
+  .venv/bin/python -m bench.voice_journeys.offline --synthetic --connect --live-preview --talk "$mode" --out "$proof/$mode" || exit 1
+done
+```
+
+The generated movie has two known stationary targets and a moving distractor.
+The scripted vision boxes refer to the padded eyepiece. The bench checks
+anchor-frame masks against the full-frame discs. Each outline must reach
+0.75 intersection over union with its own disc and miss the other entirely.
+This checks coordinate mapping and segmentation. It does not establish real
+provider selection, motion tracking of a moving target or camera performance.
+The recording option remains available for separate footage.
+
 The offline journey opens a fresh Studio, substitutes scripted chat and
 voice tool calls and uses the normal worker channel with an offline engine.
 The camera tool must identify playback on the specimen Tab and withhold a

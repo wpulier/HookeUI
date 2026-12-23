@@ -497,10 +497,9 @@ export class ModelsPage {
       if (event.key === 'Escape' && this.sheet) { event.preventDefault(); event.stopPropagation(); this.closeSheet(); }
       else if (event.key === 'Escape' && this.selected) { event.preventDefault(); event.stopPropagation(); this.closeDetails(); }
     });
-    // Add model or tool in the Models sheet's header (workspace-study-surfaces.ts): the three ways in, every time it is
-    // pressed (a hash route would not fire twice).
-    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('hooke-models-add', () => { if (!this.root.hidden) this.addWay('start'); });
   }
+
+  addModel(): void { this.addWay('start'); }
 
   /** A run page's step is about to open #models/<id>/setup for `task` (actions-panel.ts doStep, through main.ts
    * openModels): the next show of a setup route gives the sheet that task, so its Use it here goes back to that run page. */

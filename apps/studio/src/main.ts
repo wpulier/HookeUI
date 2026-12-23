@@ -1,4 +1,5 @@
 import {openStudyDataTable} from './datatable-presentation';
+import { HealthPoll } from './health-poll';
 import { createLiveDock } from './live-dock';
 import {selectObservedWorkspaceInput,exactInputObserved} from './workspace-input';
 import { SourceIntake } from './source-intake';
@@ -884,6 +885,7 @@ const modelsPage = new ModelsRoute(modelsPanel, async () => {
     confirm: (model) => connection.request('observe-confirm', { model }), // the user's word, kept as theirs
   });
 });
+window.addEventListener('hooke-models-add', () => modelsPage.addModel());
 sessionsModel.onChange(() => modelsPage.sessionChanged()); // what can be tried depends on the session
 const setupChip = element<HTMLButtonElement>('setup-chip');
 const setupChipWords = element<HTMLSpanElement>('setup-chip-words');
@@ -1281,6 +1283,10 @@ let arena: ArenaState | null = null;
 let trial: Trial | null = null;
 
 let health: Health | null = null;
+const healthPoll = new HealthPoll(value => {
+  health = value;
+  renderStatus();
+});
 let connected = false;
 let connectionObserved = false;
 let lastAdvice: string | null = null; // the coach's advice last shown (orchestrator/coach.py)
@@ -1304,6 +1310,7 @@ const connection = new Connection(
   handleMessage,
   (isConnected) => {
     connectionObserved = true;
+    healthPoll.reset();
     connected = isConnected;
     exampleGuide.connectionChanged(isConnected);
     executionRecording.connected(isConnected);
@@ -1375,6 +1382,7 @@ function handleMessage(message: ServerMessage): void {
       loadPills.clear(); // loads that ended while the connection was down would stay on the strip
       reporter.reset(); // a new connection: changes applied before it are not this server's to confirm
       chat.apply(message); // (re)connected: the server replays the conversation next
+      healthPoll.reset();
       health = message.health;
       // A studio that connects is a start: what plays is kept. The returning card still covers the stage after a
       // dropped connection (the server forgets it when the last studio goes), so it is said again.
@@ -2543,16 +2551,6 @@ function clearStateHint(owner: string): void {
 
 function capitalise(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1) + (text.endsWith('.') ? '' : '.');
-}
-
-async function pollHealth(): Promise<void> {
-  try {
-    const response = await fetch('/api/health', { cache: 'no-store' });
-    health = (await response.json()) as Health;
-  } catch {
-    health = null;
-  }
-  renderStatus();
 }
 
 // --- camera and feed --------------------------------------------------------------------
@@ -4118,7 +4116,7 @@ clearButton.addEventListener('click', () => {
 });
 
 connection.open();
-setInterval(pollHealth, 1000);
+setInterval(() => void healthPoll.read(), 1000);
 setInterval(() => {
   // Where camera-to-screen time goes (frametiming.ts): reported for make day-report.
   const report = view.timing.flush(Date.now() / 1000);

@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { readFileSync, writeFileSync } from 'node:fs';
-const [,, module, executablePath, url, out, mode, bridge, talk, setup] = process.argv;
+const [,, module, executablePath, url, out, mode, bridge, talk, setup, fixture] = process.argv;
+const synthetic = fixture === 'synthetic';
 const connect = setup === 'connect';
 const handsFree = talk === 'open';
 const { chromium } = await import(module);
@@ -284,7 +285,7 @@ try {
     }
     const stage=page.locator('.stage #view');
     let prior;
-    for(const [index,x] of [0.41,0.56].entries()){
+    for(const [index,x] of (synthetic ? [554/1280,704/1280] : [0.41,0.56]).entries()){
       const bounds=await stage.boundingBox();
       await page.mouse.move(bounds.x+bounds.width*x,bounds.y+bounds.height*.5);
       await startInput();
@@ -298,12 +299,16 @@ try {
       if(handsFree)await page.waitForFunction(()=>!document.querySelector('.voice-session-line[data-input]'));
       await page.locator('.live-preview').waitFor({state:'hidden'});
       await page.waitForFunction(n=>window.voiceEvents.filter(e=>e.kind==='tool_result').length===n,index+1);
-      const {regions}=await send({type:'scripted-provider',inspect:true});
+      const {regions}=await send({type:'scripted-provider',inspect:true,scoreTargets:synthetic});
       console.log('Outline after request',index+1,regions);
       assert.equal(regions.length,1);
       assert.ok(regions[0].points>3);
       assert.equal(regions[0].state,'tracking');
       if(prior){assert.notEqual(prior.id,regions[0].id);assert.ok(regions[0].center[0]>prior.center[0]);}
+      if(synthetic) {
+        assert.ok(regions[0].overlap[index] >= .75, 'Outline missed the requested target');
+        assert.equal(regions[0].overlap[1-index], 0, 'Outline included the other target');
+      }
       prior=regions[0];
       await page.screenshot({path:join(out,'target-'+index+'.png')});
     }

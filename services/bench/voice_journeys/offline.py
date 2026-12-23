@@ -1,7 +1,8 @@
 """Browser integration on the sim stack with isolated provider fixtures and optional generated audio.
 
 Run from services after the Studio build with .venv/bin/python -m bench.voice_journeys.offline
---video /path/to/qualified.mp4 --out /tmp/... . The sim supplies an isolated home and device.
+--video /path/to/qualified.mp4 --out /tmp/... or --synthetic --live-preview --out /tmp/... .
+The sim supplies an isolated home and device.
 """
 from __future__ import annotations
 
@@ -207,6 +208,10 @@ def serve():
             answer = {"ok": True, "regions": [dict(id=o.id, center=list(o.center), state=o.track,
                       frame=o.anchor_frame, points=sum(map(len, o.polygons))) for o in
                       app.hub.scene.objects.values() if o.kind == "highlight" and o.source.startswith("ai")]}
+            if msg.get("scoreTargets"):
+                from .targets import overlaps
+                for region in answer["regions"]:
+                    region["overlap"] = overlaps(app.hub.scene.objects[region["id"]].polygons)
             answer["manual"] = [o.id for o in app.hub.scene.objects.values()
                                 if o.kind == "highlight" and not o.source.startswith("ai")]
         elif msg.get("clear") in ("ai", "outlines"):
@@ -288,7 +293,9 @@ async def check():
     from .run import browser
 
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("--video", type=Path, required=True)
+    source = cli.add_mutually_exclusive_group(required=True)
+    source.add_argument("--video", type=Path)
+    source.add_argument("--synthetic", action="store_true", help="Generate and check two known targets")
     cli.add_argument("--out", type=Path, required=True)
     cli.add_argument("--connect", action="store_true", help="Start without keys and connect through Studio")
     cli.add_argument("--live-preview", action="store_true")
@@ -296,6 +303,10 @@ async def check():
     cli.add_argument("--port", type=int, default=29770)
     cli.add_argument("--bridge-port", type=int, default=29765)
     args = cli.parse_args()
+    if args.synthetic:
+        from .targets import generate
+        args.out.mkdir(exist_ok=True, parents=True)
+        args.video = generate(args.out)
     if not args.video.is_file():
         cli.error("the simulation video must be available locally")
     playwright, chrome = browser()
@@ -326,7 +337,8 @@ async def check():
                 await stack.restart_orchestrator()
             driver = await asyncio.create_subprocess_exec("node", str(Path(__file__).with_suffix(".mjs")),
                 playwright, chrome, stack.orch_url, str(args.out), mode, stack.bridge_url, args.talk,
-                "connect" if args.connect else "ready", start_new_session=True)
+                "connect" if args.connect else "ready", "synthetic" if args.synthetic else "recording",
+                start_new_session=True)
             try:
                 code = await asyncio.wait_for(driver.wait(), 150)
             finally:
