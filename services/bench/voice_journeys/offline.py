@@ -321,22 +321,21 @@ async def check():
     async with AsyncExitStack() as cleanup:
         cleanup.push_async_exit(stack)
         await stack.__aenter__()
-        if args.live_preview:
-            # The simulator boots with a moving camera. Exercise the real first-run state
-            # before asking to share, even when the first frame arrives immediately.
-            choice = await stack.http.post(f"{stack.bridge_url}/api/source", params={"kind": "none"},
-                                          headers={"X-MicroscopeMind": "camera-source"})
-            choice.raise_for_status()
-            feed = await stack.http.post(f"{stack.bridge_url}/feed", params={"source": "camera"})
-            feed.raise_for_status()
-            ready, _ = await stack.wait(lambda h: h["state"] == "no_camera", 30, "no_camera")
-            if not ready:
-                raise RuntimeError("The simulated camera did not switch off before Talk")
+        # Both entry points can start a Project that selects the camera. Set the
+        # physical source to None before leaving playback or opening Studio.
+        choice = await stack.http.post(f"{stack.bridge_url}/api/source", params={"kind": "none"},
+                                      headers={"X-MicroscopeMind": "camera-source"})
+        choice.raise_for_status()
+        feed = await stack.http.post(f"{stack.bridge_url}/feed", params={"source": "camera"})
+        feed.raise_for_status()
+        ready, _ = await stack.wait(lambda h: h["state"] == "no_camera", 30, "no_camera")
+        if not ready:
+            raise RuntimeError("The simulated camera did not switch off before opening Studio")
         for mode in (("live",) if args.live_preview else ("start", "reopen")):
             if mode == "reopen":
                 await stack.restart_orchestrator()
             driver = await asyncio.create_subprocess_exec("node", str(Path(__file__).with_suffix(".mjs")),
-                playwright, chrome, stack.orch_url, str(args.out), mode, stack.bridge_url, args.talk,
+                playwright, chrome, stack.orch_url, str(args.out), mode, args.talk,
                 "connect" if args.connect else "ready", "synthetic" if args.synthetic else "recording",
                 start_new_session=True)
             try:

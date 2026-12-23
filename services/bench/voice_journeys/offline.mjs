@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { readFileSync, writeFileSync } from 'node:fs';
-const [,, module, executablePath, url, out, mode, bridge, talk, setup, fixture] = process.argv;
+const [,, module, executablePath, url, out, mode, talk, setup, fixture] = process.argv;
 const synthetic = fixture === 'synthetic';
 const connect = setup === 'connect';
 const handsFree = talk === 'open';
@@ -144,6 +144,14 @@ try {
   await page.waitForFunction(() => document.body.dataset.studyNeutral !== 'true' && document.body.dataset.workspaceProject);
   await page.locator('[data-workspace-view-tab]').first().waitFor();
   console.log('Studio tabs',await tabs());
+  async function playFixture(){
+    // Stay on No camera. Selecting Continuity after leaving --simulate would
+    // open the host device. Use Studio's normal test recording picker instead.
+    await page.evaluate(() => { location.hash = '#footage'; });
+    await page.locator('.assets-play[data-footage-name="corpus/test-000.mp4"]').click();
+    await page.waitForFunction(()=>document.body.dataset.viewHeld !== 'true');
+    await page.waitForFunction(()=>/Test footage.*test-000/.test(document.body.innerText));
+  }
   const research = (id, day = '') => page.evaluate(async ({id,day}) => {
     const reply = await fetch('/api/research/'+id+'?day='+encodeURIComponent(day));
     if (!reply.ok) throw new Error('Research lookup failed with HTTP '+reply.status);
@@ -237,13 +245,8 @@ try {
     await page.screenshot({path:join(out,'camera.png')});
     await page.locator('.live-access button').click();
     assert.match(await dock.innerText(),/Stage private/);
-    // Stay on No camera. Selecting Continuity after leaving --simulate would
-    // open the host device. Use Studio's normal test recording picker instead.
-    await page.evaluate(() => { location.hash = '#footage'; });
-    await page.locator('.assets-play[data-footage-name="corpus/test-000.mp4"]').click();
-    await page.waitForFunction(()=>document.body.dataset.viewHeld !== 'true');
+    await playFixture();
     await page.waitForFunction(()=>document.querySelector('.study-talk')?.getAttribute('aria-pressed')==='true');
-    await page.waitForFunction(()=>/Test footage.*test-000/.test(document.body.innerText));
     const deadline = Date.now()+10000;
     for (;;) {
       const status = JSON.parse((await send({type:'scripted-provider',status:true})).summary);
@@ -384,8 +387,7 @@ try {
     await dock.getByText('End',{exact:true}).click();
     await dock.waitFor({state:'hidden'});
   }else if (mode === 'start') {
-    const staged = await page.request.post(bridge + '/feed?source=footage&footage=corpus%2Ftest-000.mp4');
-    assert.ok(staged.ok());
+    await playFixture();
     await page.waitForFunction(() => !!document.querySelector('#question'));
     // The fixture is played by the bridge. Confirm Studio reports the displayed source
     // on the specimen tab before switching away, and never certify a phone from it.
