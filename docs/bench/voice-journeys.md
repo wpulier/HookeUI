@@ -40,6 +40,14 @@ for mode in open press hold; do
 done
 ```
 
+The offline driver defaults to Chromium. Set `HOOKE_OFFLINE_ENGINE=webkit`
+to repeat these checks with the WebKit binary installed for the selected
+Playwright module. The shared launcher still checks for a Chrome binary.
+The offline Talk fixture supplies a generated audio stream and an empty
+device list before Studio loads. It checks the substitute before Talk and
+never requests microphone permission. These browser runs do not qualify
+a physical microphone or the installed Mac app.
+
 The generated movie has two known stationary targets and a moving distractor.
 The scripted vision boxes refer to the padded eyepiece. The bench checks
 anchor-frame masks against the full-frame discs. Each outline must reach

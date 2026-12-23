@@ -6,17 +6,19 @@ const [,, module, executablePath, url, out, mode, talk, setup, fixture] = proces
 const synthetic = fixture === 'synthetic';
 const connect = setup === 'connect';
 const handsFree = talk === 'open';
-const { chromium } = await import(module);
+const { chromium, webkit } = await import(module);
+const engine = process.env.HOOKE_OFFLINE_ENGINE ?? 'chromium';
+assert.ok(['chromium', 'webkit'].includes(engine), 'Use chromium or webkit for HOOKE_OFFLINE_ENGINE');
 // Headless Chrome can negotiate H.264 while its hardware encoder emits zero frames.
 // Keep the production codec and require decoded video on the receiving peer.
-const browser = await chromium.launch({ executablePath, headless: true,
-  args: mode === 'live' ? ['--disable-accelerated-video-encode'] : [],
-});
+const browser = engine === 'webkit' ? await webkit.launch({ headless: true })
+  : await chromium.launch({ executablePath, headless: true,
+    args: mode === 'live' ? ['--use-fake-device-for-media-stream', '--disable-accelerated-video-encode'] : [],
+  });
 const page = await browser.newPage({ viewport: {width:1440, height:900} });
 page.setDefaultTimeout(20000);
 const errors = [];
 if(mode==='live'){
-  await page.context().grantPermissions(['microphone'], {origin:url});
   await page.addInitScript(open=>{
     window.voiceEvents=[];
     window.calls=[];
@@ -24,7 +26,10 @@ if(mode==='live'){
     // runs in this page and counts decoded frames without retaining images.
     const RTC=window.RTCPeerConnection;
     let audio;
-    navigator.mediaDevices.getUserMedia=async()=>{
+    // Keep the synthetic input on navigator for the whole document. Patching a
+    // transient MediaDevices wrapper can lose the override in WebKit.
+    const getUserMedia=async constraints=>{
+      if(!constraints?.audio || constraints.video)throw Error('Offline Talk takes generated audio only');
       audio=new AudioContext();
       const oscillator=audio.createOscillator(),dest=audio.createMediaStreamDestination();
       const gain=window.synthetic=audio.createGain();
@@ -33,6 +38,15 @@ if(mode==='live'){
       await audio.resume();
       return dest.stream;
     };
+    const devices=Object.assign(new EventTarget(),{getUserMedia,enumerateDevices:async()=>[]});
+    Object.defineProperty(navigator,'mediaDevices',{value:devices});
+    // Report permission for the fake device only. The browser never receives
+    // a grant to use the host's microphone.
+    const permissions=navigator.permissions;
+    Object.defineProperty(navigator,'permissions',{value:{
+      query:async descriptor=>descriptor.name==='microphone'
+        ? Object.assign(new EventTarget(),{state:'granted'}) : permissions.query(descriptor),
+    }});
     window.RTCPeerConnection=class extends RTC{
       // The mock provider lives in this page. End its side too before testing a fresh
       // connection. Otherwise WebKit keeps decoding the previous call during reconnect.
@@ -45,6 +59,7 @@ if(mode==='live'){
         console.log('Ask peer response',description.sdp==='answer',this.getSenders().map(s=>s.track?.kind||'no track').join());
         if(description.sdp!=='answer')throw Error('Expected the isolated provider');
         if(this.getSenders().some(s=>s.track?.kind==='audio')!==open)throw Error('Wrong microphone transport');
+        if(!audio || audio.state==='closed')throw Error('Missing synthetic microphone');
         const peer=this.counterpart=window.remotePeer=new RTC();
         this.input=audio;
         window.senderPeer=this;
@@ -122,6 +137,9 @@ const record = join(out,'researchers.json');
 const previous = mode === 'reopen' ? JSON.parse(readFileSync(record)) : null;
 try {
   await page.goto(url);
+  if(mode==='live') assert.ok(await page.evaluate(()=>
+    Object.getOwnPropertyDescriptor(navigator,'mediaDevices')?.value===navigator.mediaDevices &&
+    typeof navigator.mediaDevices?.getUserMedia==='function'), 'Synthetic input missing before Talk');
   await page.waitForFunction(() => window.command && document.body.dataset.workspaceStudy === 'true');
   await page.evaluate(() => document.querySelector('.example-skip')?.click());
   await page.waitForFunction(() => document.querySelector('[data-starter="feed"]')?.getClientRects().length ||
