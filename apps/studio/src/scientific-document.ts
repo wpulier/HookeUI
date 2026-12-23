@@ -6,7 +6,7 @@ import { methodChooser, showMethodComparison } from './method-comparison';
 import { recipeEntry, showScientificRecipe } from './scientific-recipe';
 import { showScientificComparison } from './scientific-comparison';
 import { dockControls, type ControlHandle } from './capability-controls';
-import { scientificRecoveryWindows, ScientificSessionRecovery, type ScientificRecoveryStorage } from './scientific-session-recovery';
+import { scientificRecoveryWindows, ScientificSessionRecovery } from './scientific-session-recovery';
 import { scientificResourceActions, type SelectedScientificArray } from './scientific-resource-actions';
 import { showPopulationProvenance } from './population-native';
 import { savedMovieExport } from './scientific-movie';
@@ -27,7 +27,7 @@ import { ScientificLabels } from './scientific-labels';
 import type { LabelsToolChange } from './scientific-labels-tool';
 import { ScientificAnnotate, type AnnotateChange } from './scientific-annotate';
 import { ScientificNavigation, type ViewerChange } from './scientific-navigation';
-import { rememberScientificFrame, type ScientificViewPreferences } from './scientific-view-preferences';
+import { rememberScientificFrame } from './scientific-view-preferences';
 import { StudioSheet } from './sheet';
 import { ScientificConsole, PythonNotSent, pythonTranscript } from './scientific-console';
 import { showScientificHistory } from './scientific-history';
@@ -37,12 +37,11 @@ import { scientificFrame, scientificInventory, type ScientificFrame, type Scient
 import { bindScientificPresentation, declareScientificPresentation } from './scientific-presentation';
 
 import type { ScientificTransport as Transport } from './screen';
-type Options = { currentProject?(): string; recovery?: ScientificRecoveryStorage; drafts?:{storage:Storage;prefix:string}; prepare(): Promise<void>; transport(): Transport; location?(project: string, tab: string): string; remember?(project: string, placement: string, resource: StudyRetainedView['resource'], settings: ScientificViewPreferences | null): Promise<void> };
-let options: Options | null = null;
+import { scientificWorkspace as options } from './scientific-workspace';
+export { configureScientificDocuments } from './scientific-workspace';
 const documents = new Map<string, { root: HTMLElement; resource: StudyRetainedView['resource']; reload: () => Promise<boolean> }>();
 const stopped = new Set<(review: string) => void>();
 const notifyStopped = (review: string) => { for (const listener of stopped) listener(review); };
-export function configureScientificDocuments(value: Options): void { options = value; }
 const node = <K extends keyof HTMLElementTagNameMap>(tag: K, text = '') => {
   const element = document.createElement(tag); element.textContent = text; return element;
 };
@@ -1367,7 +1366,7 @@ export async function openStudyScientific(requested: StudyRetainedView, presenta
  * workspace has none. */
 export async function openToolSessionTitles(): Promise<string[]> {
   if (!options) return [];
-  let transport: ReturnType<Options['transport']>;
+  let transport: Transport;
   try { transport = options.transport(); } catch (error) { if (!documents.size) return []; throw error; }
   const result = await json(await transport.request('/api/scientific-reviews'));
   transport.check();

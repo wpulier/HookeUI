@@ -2,16 +2,23 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { readFileSync, writeFileSync } from 'node:fs';
-const [,, module, executablePath, url, out, mode, bridge, talk, setup] = process.argv;
+const [,, module, executablePath, url, out, mode, talk, setup, fixture] = process.argv;
+const synthetic = fixture === 'synthetic';
 const connect = setup === 'connect';
 const handsFree = talk === 'open';
-const { chromium } = await import(module);
-const browser = await chromium.launch({ executablePath, headless: true });
+const { chromium, webkit } = await import(module);
+const engine = process.env.HOOKE_OFFLINE_ENGINE ?? 'chromium';
+assert.ok(['chromium', 'webkit'].includes(engine), 'Use chromium or webkit for HOOKE_OFFLINE_ENGINE');
+// Headless Chrome can negotiate H.264 while its hardware encoder emits zero frames.
+// Keep the production codec and require decoded video on the receiving peer.
+const browser = engine === 'webkit' ? await webkit.launch({ headless: true })
+  : await chromium.launch({ executablePath, headless: true,
+    args: mode === 'live' ? ['--use-fake-device-for-media-stream', '--disable-accelerated-video-encode'] : [],
+  });
 const page = await browser.newPage({ viewport: {width:1440, height:900} });
 page.setDefaultTimeout(20000);
 const errors = [];
 if(mode==='live'){
-  await page.context().grantPermissions(['microphone'], {origin:url});
   await page.addInitScript(open=>{
     window.voiceEvents=[];
     window.calls=[];
@@ -19,7 +26,10 @@ if(mode==='live'){
     // runs in this page and counts decoded frames without retaining images.
     const RTC=window.RTCPeerConnection;
     let audio;
-    navigator.mediaDevices.getUserMedia=async()=>{
+    // Keep the synthetic input on navigator for the whole document. Patching a
+    // transient MediaDevices wrapper can lose the override in WebKit.
+    const getUserMedia=async constraints=>{
+      if(!constraints?.audio || constraints.video)throw Error('Offline Talk takes generated audio only');
       audio=new AudioContext();
       const oscillator=audio.createOscillator(),dest=audio.createMediaStreamDestination();
       const gain=window.synthetic=audio.createGain();
@@ -28,6 +38,15 @@ if(mode==='live'){
       await audio.resume();
       return dest.stream;
     };
+    const devices=Object.assign(new EventTarget(),{getUserMedia,enumerateDevices:async()=>[]});
+    Object.defineProperty(navigator,'mediaDevices',{value:devices});
+    // Report permission for the fake device only. The browser never receives
+    // a grant to use the host's microphone.
+    const permissions=navigator.permissions;
+    Object.defineProperty(navigator,'permissions',{value:{
+      query:async descriptor=>descriptor.name==='microphone'
+        ? Object.assign(new EventTarget(),{state:'granted'}) : permissions.query(descriptor),
+    }});
     window.RTCPeerConnection=class extends RTC{
       // The mock provider lives in this page. End its side too before testing a fresh
       // connection. Otherwise WebKit keeps decoding the previous call during reconnect.
@@ -40,8 +59,10 @@ if(mode==='live'){
         console.log('Ask peer response',description.sdp==='answer',this.getSenders().map(s=>s.track?.kind||'no track').join());
         if(description.sdp!=='answer')throw Error('Expected the isolated provider');
         if(this.getSenders().some(s=>s.track?.kind==='audio')!==open)throw Error('Wrong microphone transport');
+        if(!audio || audio.state==='closed')throw Error('Missing synthetic microphone');
         const peer=this.counterpart=window.remotePeer=new RTC();
         this.input=audio;
+        window.senderPeer=this;
         peer.ontrack=e=>{
           if(e.track.kind!=='video')return;
           const remote=window.decoder=document.createElement('video');
@@ -75,7 +96,7 @@ await page.addInitScript(() => {
         this.addEventListener('message',e=>{
           if(typeof e.data!=='string')return;
           const {kind,data}=JSON.parse(e.data);
-          window.voiceEvents.push({kind,message:data?.message,at:performance.now()});
+          window.voiceEvents.push({kind,message:data?.message,enabled:data?.enabled,at:performance.now()});
           if(data?.message)console.log('Ask voice',data.message);
         });
       }
@@ -116,6 +137,9 @@ const record = join(out,'researchers.json');
 const previous = mode === 'reopen' ? JSON.parse(readFileSync(record)) : null;
 try {
   await page.goto(url);
+  if(mode==='live') assert.ok(await page.evaluate(()=>
+    Object.getOwnPropertyDescriptor(navigator,'mediaDevices')?.value===navigator.mediaDevices &&
+    typeof navigator.mediaDevices?.getUserMedia==='function'), 'Synthetic input missing before Talk');
   await page.waitForFunction(() => window.command && document.body.dataset.workspaceStudy === 'true');
   await page.evaluate(() => document.querySelector('.example-skip')?.click());
   await page.waitForFunction(() => document.querySelector('[data-starter="feed"]')?.getClientRects().length ||
@@ -138,6 +162,14 @@ try {
   await page.waitForFunction(() => document.body.dataset.studyNeutral !== 'true' && document.body.dataset.workspaceProject);
   await page.locator('[data-workspace-view-tab]').first().waitFor();
   console.log('Studio tabs',await tabs());
+  async function playFixture(){
+    // Stay on No camera. Selecting Continuity after leaving --simulate would
+    // open the host device. Use Studio's normal test recording picker instead.
+    await page.evaluate(() => { location.hash = '#footage'; });
+    await page.locator('.assets-play[data-footage-name="corpus/test-000.mp4"]').click();
+    await page.waitForFunction(()=>document.body.dataset.viewHeld !== 'true');
+    await page.waitForFunction(()=>/Test footage.*test-000/.test(document.body.innerText));
+  }
   const research = (id, day = '') => page.evaluate(async ({id,day}) => {
     const reply = await fetch('/api/research/'+id+'?day='+encodeURIComponent(day));
     if (!reply.ok) throw new Error('Research lookup failed with HTTP '+reply.status);
@@ -175,7 +207,7 @@ try {
   if(mode==='live'){
     await page.locator('#question').waitFor({state:'visible'});
     await page.locator('.home-welcome').waitFor();
-    await page.waitForFunction(()=>document.querySelector('.home-connect')?.getClientRects().length);
+    await page.locator('.home-choose-camera').waitFor({state:'visible'});
     await page.screenshot({path:join(out,'first.png')});
     const draft = 'A question I am still writing';
     await page.locator('#question').fill(draft);
@@ -231,10 +263,8 @@ try {
     await page.screenshot({path:join(out,'camera.png')});
     await page.locator('.live-access button').click();
     assert.match(await dock.innerText(),/Stage private/);
-    const started=await page.request.post(bridge+'/feed?source=footage&footage=corpus%2Ftest-000.mp4');
-    assert.ok(started.ok());
+    await playFixture();
     await page.waitForFunction(()=>document.querySelector('.study-talk')?.getAttribute('aria-pressed')==='true');
-    await page.waitForFunction(()=>/Test footage.*test-000/.test(document.body.innerText));
     const deadline = Date.now()+10000;
     for (;;) {
       const status = JSON.parse((await send({type:'scripted-provider',status:true})).summary);
@@ -243,8 +273,20 @@ try {
       await page.waitForTimeout(200);
     }
     await dock.getByText('Share Stage',{exact:true}).click();
-    await page.locator('.live-access button').last().click();
-    await page.waitForFunction(()=>window.decoder?.videoWidth>0&&window.decoder.currentTime>.25);
+    await page.locator('.live-access').getByRole('button',{name:'Share Stage',exact:true}).click();
+    await page.waitForFunction(()=>window.voiceEvents.some(event=>event.kind==='live_share' && event.enabled));
+    try {
+      await page.waitForFunction(()=>window.decoder?.videoWidth>0&&window.decoder.currentTime>.25);
+    } catch (error) {
+      console.log('Local video transport', await page.evaluate(async () => {
+        const peer = window.senderPeer;
+        const video = [...(await peer.getStats()).values()].filter(s =>
+          s.kind==='video' && s.type==='outbound-rtp');
+        return {state:peer.connectionState, decoded:window.decoder?.videoWidth,
+          streams:video.map(({framesEncoded,framesSent,bytesSent})=>({framesEncoded,framesSent,bytesSent}))};
+      }));
+      throw error;
+    }
     await page.waitForFunction(()=>document.querySelector('.live-dock')?.innerText.includes('Sharing'));
     console.log('Decoded Stage frames',await page.evaluate(()=>window.decoder.videoWidth));
     const key=async()=>{await page.keyboard.down('Control');await page.keyboard.press('Alt');await page.keyboard.up('Control');};
@@ -260,7 +302,7 @@ try {
     }
     const stage=page.locator('.stage #view');
     let prior;
-    for(const [index,x] of [0.41,0.56].entries()){
+    for(const [index,x] of (synthetic ? [554/1280,704/1280] : [0.41,0.56]).entries()){
       const bounds=await stage.boundingBox();
       await page.mouse.move(bounds.x+bounds.width*x,bounds.y+bounds.height*.5);
       await startInput();
@@ -274,12 +316,16 @@ try {
       if(handsFree)await page.waitForFunction(()=>!document.querySelector('.voice-session-line[data-input]'));
       await page.locator('.live-preview').waitFor({state:'hidden'});
       await page.waitForFunction(n=>window.voiceEvents.filter(e=>e.kind==='tool_result').length===n,index+1);
-      const {regions}=await send({type:'scripted-provider',inspect:true});
+      const {regions}=await send({type:'scripted-provider',inspect:true,scoreTargets:synthetic});
       console.log('Outline after request',index+1,regions);
       assert.equal(regions.length,1);
       assert.ok(regions[0].points>3);
       assert.equal(regions[0].state,'tracking');
       if(prior){assert.notEqual(prior.id,regions[0].id);assert.ok(regions[0].center[0]>prior.center[0]);}
+      if(synthetic) {
+        assert.ok(regions[0].overlap[index] >= .75, 'Outline missed the requested target');
+        assert.equal(regions[0].overlap[1-index], 0, 'Outline included the other target');
+      }
       prior=regions[0];
       await page.screenshot({path:join(out,'target-'+index+'.png')});
     }
@@ -359,8 +405,7 @@ try {
     await dock.getByText('End',{exact:true}).click();
     await dock.waitFor({state:'hidden'});
   }else if (mode === 'start') {
-    const staged = await page.request.post(bridge + '/feed?source=footage&footage=corpus%2Ftest-000.mp4');
-    assert.ok(staged.ok());
+    await playFixture();
     await page.waitForFunction(() => !!document.querySelector('#question'));
     // The fixture is played by the bridge. Confirm Studio reports the displayed source
     // on the specimen tab before switching away, and never certify a phone from it.
@@ -432,6 +477,12 @@ try {
     assert.equal(restored.rid,b);
     assert.equal(restored.status,'done');
     assert.match(restored.result.summary, /Keep the report short/);
+    // First use after a cold restart. A slow import must not reopen a closed route.
+    await page.evaluate(()=>{location.hash='#models';});
+    await page.locator('#models-page .models-page-body').waitFor({state:'visible'});
+    await page.evaluate(()=>{location.hash='#';});
+    await page.locator('#models-page').waitFor({state:'hidden'});
+    assert.deepEqual(await tabs(),labels);
   }
   assert.deepEqual(errors,[]);
   console.log(mode,'passed');

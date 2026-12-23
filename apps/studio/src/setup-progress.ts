@@ -3,7 +3,7 @@
 // readily findable in Activity"). Drawn only from the capabilities wire's own setup state (turning, installs,
 // downloads), in the sheet's words; it starts, stops and changes nothing.
 import type { CapabilitiesWire } from './protocol';
-import { sizeWords } from './modelspage';
+import { sizeWords } from './size-words';
 
 export interface SetupInProgress { model: string; name: string; says: string; progress: string | null; where: string | null }
 

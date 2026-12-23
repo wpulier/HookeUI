@@ -1,4 +1,4 @@
-import {DataTableView, type DataTableOwner, type DataTablePin, type DataTableSnapshot} from './datatable-view';
+import type {DataTableView, DataTableOwner, DataTablePin, DataTableSnapshot} from './datatable-view';
 import {studyArtifacts} from './workspace-study-artifacts';
 import type {StudyRetainedView, StudyOpenOptions, StudyResourceReference} from './workspace-study-restoration';
 
@@ -24,6 +24,8 @@ export async function openStudyDataTable(saved:StudyRetainedView,options:StudyOp
  const owner=deps.owner(),ref={...saved.resource};
  if(!deps.current(owner)||owner.session!==ref.day||!Number.isSafeInteger(ref.version)||Number(ref.version)<1)
   throw new Error('Open this table in its originating Project and saved revision.');
+ const {DataTableView} = await import('./datatable-view');
+ if (!deps.current(owner)) throw new Error('Return to the original Project and tab to open this table.');
  saved={...saved,resource:ref,presentation:'datatable'};
  const content=document.createElement('section');let view:DataTableView;
  const root=studyArtifacts().document(key(saved),saved.title,content,()=>view?.hide(),

@@ -48,28 +48,7 @@ export function grouped(rows: ModelRow[]): Record<Group, ModelRow[]> {
   return out;
 }
 
-/** The job it does for you now, for the chip and the live view's note: the first current choice that uses it. */
-export function chosenFor(row: ModelRow): string {
-  return row.usedFor.find((u) => u.current && !u.fixed)?.title ?? row.usedFor.find((u) => u.current)?.title ?? '';
-}
-
-/** "Seeing needs your Google Gemini API key" (the readiness word made a sentence about the job). */
-export function needsWords(row: ModelRow): string {
-  const job = chosenFor(row) || row.name;
-  const word = row.word.replace(/^Needs /, 'needs ');
-  return word.startsWith('needs ') ? `${job} ${word}` : `${job}: ${word}`;
-}
-
-/** The header's chip: green "All set" only when every model your current choices use can run (the review's correction 1:
- * your selections, not every model); otherwise how many need you, the first ones named. */
-export function chipState(rows: ModelRow[] | undefined): { tone: 'ok' | 'needs' | 'unknown'; words: string; title: string } {
-  if (!rows) return { tone: 'unknown', words: 'Models', title: 'Every model: what runs here and how to turn each on' };
-  const needs = rows.filter((r) => r.group === 'needs-you');
-  if (!needs.length) return { tone: 'ok', words: 'All set', title: 'Every model your choices use can run here. Open to see every model.' };
-  const words = needs.length === 1 ? '1 thing needs you' : `${needs.length} things need you`;
-  const named = needs.slice(0, 3).map(needsWords);
-  return { tone: 'needs', words, title: `${named.join('. ')}${needs.length > 3 ? '. …' : ''}. Open to see how.` };
-}
+export { chosenFor, needsWords, chipState, liveNote } from './model-status';
 
 /** The one thing a card offers, from its next step: Add key, Download, the licence page, how to install, or nothing. */
 export type Action =
@@ -137,12 +116,6 @@ export function neededDownloads(rows: ModelRow[]): { model: string; name: string
   return rows.filter((r) => r.group === 'needs-you' && r.next?.kind === 'download' && r.next.model)
     .filter((r) => !seen.has(r.next!.model!) && !!seen.add(r.next!.model!))
     .map((r) => ({ model: r.next!.model!, name: r.name, says: r.next!.says }));
-}
-
-/** The note over the live view when the model your Seeing choice uses can't run (it can't see without it). */
-export function liveNote(rows: ModelRow[] | undefined): { row: ModelRow; words: string } | null {
-  const row = rows?.find((r) => r.group === 'needs-you' && r.usedFor.some((u) => u.role === 'vision' && u.current));
-  return row ? { row, words: needsWords(row) } : null;
 }
 
 // --- the sheet before setup (C2 of docs/design/2026-10-13-capabilities-for-everyone.md) ------------------------------
@@ -524,10 +497,9 @@ export class ModelsPage {
       if (event.key === 'Escape' && this.sheet) { event.preventDefault(); event.stopPropagation(); this.closeSheet(); }
       else if (event.key === 'Escape' && this.selected) { event.preventDefault(); event.stopPropagation(); this.closeDetails(); }
     });
-    // Add model or tool in the Models sheet's header (workspace-study-surfaces.ts): the three ways in, every time it is
-    // pressed (a hash route would not fire twice).
-    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('hooke-models-add', () => { if (!this.root.hidden) this.addWay('start'); });
   }
+
+  addModel(): void { this.addWay('start'); }
 
   /** A run page's step is about to open #models/<id>/setup for `task` (actions-panel.ts doStep, through main.ts
    * openModels): the next show of a setup route gives the sheet that task, so its Use it here goes back to that run page. */

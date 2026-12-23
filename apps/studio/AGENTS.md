@@ -2331,3 +2331,29 @@ proves that the model understood the image. Stop tracks on hold, source change, 
 loss of the visible Stage and end of call. Re-sharing is explicit. The 64 saved arrangements are
 independent of virtual researcher tabs. Preserve the bounded 24-entry screen summary and include
 the active tab even when it falls outside that prefix. See docs/bench/voice-journeys.md.
+
+### Studio startup and first use
+
+The primary entry reuses the shell in index.html. The compatible workspace URLs
+fetch that same markup only when the shell is absent. main.ts imports
+workspace-cascade.css last so the five workspace styles apply together in order.
+Run `npm run check:startup` in apps/studio to check the production import graph,
+including main.ts, which Studio awaits before connecting the workspace bridge.
+
+Readiness belongs to the live shell. ModelsRoute keeps the latest capability
+report and destination until the Models page opens. Study editing, scientific
+viewers, table editing, experiment setup and Project dialogs load on demand.
+Opening a view must recheck its ownership after imports. live-dock.ts owns the
+controls and avoids rewriting unchanged button text. The voice client and the
+authorized Stage sender retain their existing lifetimes across dock updates.
+
+A click on Add model or tool in the header belongs to the current Models
+opening. Closing it or navigating elsewhere cancels a pending click.
+Only one health poll runs at a time. A socket change or hello discards its
+response. The next tick can retry after a timeout. Presentation autosave
+checks the active Project before serializing the collection and remembers
+only successful writes. Preserve source position, draft and view state.
+
+Test footage remains named on the Stage even when No camera is selected.
+The offline browser journey opens a simulated recording through the footage
+picker. Keep the physical source off throughout the journey.

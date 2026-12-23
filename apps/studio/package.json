@@ -10,6 +10,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build && vite build -c vite.camera.config.ts",
+    "check:startup": "node scripts/check-startup.mjs",
     "preview": "vite preview",
     "test": "vitest run"
   },
