@@ -208,3 +208,14 @@ export function isScientificTask(task: EffortTask): boolean {
 export function pendingProviderTask(task: EffortTask): boolean {
   return task.chargedMicrousd == null && isScientificTask(task);
 }
+
+/** The Study's allowance, said once, in its Tab's Stage bar (the workspace-feel plan, the Study home): what it has spent
+ * and holds of its allowance, or the allowance alone before anything is spent or held. */
+export function studyAllowanceWords(study: Pick<Effort, 'capMicrousd' | 'spentMicrousd' | 'heldMicrousd'>): string {
+  if (!study.spentMicrousd && !study.heldMicrousd) return `${dollars(study.capMicrousd)} allowance`;
+  return `${dollars(study.spentMicrousd)}${study.heldMicrousd ? ` · ${dollars(study.heldMicrousd)} held` : ''} of ${dollars(study.capMicrousd)}`;
+}
+/** The same in full, for its tooltip: spent, held and left of the allowance. */
+export function studyAllowanceTitle(study: Pick<Effort, 'capMicrousd' | 'spentMicrousd' | 'heldMicrousd' | 'availableMicrousd'>): string {
+  return `${dollars(study.spentMicrousd)} spent, ${dollars(study.heldMicrousd)} held, ${dollars(study.availableMicrousd)} left of ${dollars(study.capMicrousd)}`;
+}

@@ -4,10 +4,9 @@ import {ProjectRead} from './project-read';
 import {workingCopyOperation} from './project-export';
 import { organizeMaterial } from './material-organization';
 import { showOpenProject } from './project-open';
-import { showProjectLibrary, type LibraryRow } from './project-library';
-import { openProjectFolder } from './project-folder';
-import { openStartFrom, type GitHubCode, type PublishActions } from './project-publish';
-import { openRestore, type BackupActions } from './project-backup';
+import type { LibraryRow } from './project-library';
+import type { GitHubCode, PublishActions } from './project-publish';
+import type { BackupActions } from './project-backup';
 import {inputChangeBlockReason} from './workspace-input';
 import {chooseWorkspaceFiles} from './file-picker';
 import {isRetainedMaterial,retainedSource,sourceReaderEntry} from './material-identity';
@@ -42,10 +41,8 @@ import { drawActivityCells } from './activity-render';
 import { asking, isReady, researcherCell, researcherWords, todaysResearch, workingElsewhere } from './shelf';
 import { RunPills } from './strip-sources';
 import { StudyRefused, controlStudy, createStudy, listStudies, readStudy, studyName, studyNeeds, studySpending, taskCounts, type Effort, type StudyProvider, type StudyInput, studyInputDescription, studyState, studyInputs, studyReadiness, startStudy, collectStudyTask, recoverStudyTask, studyEvidence, reviewStudyTask, retainStudyFinding } from './research-efforts';
-import { openMaterialCapability } from './workflow-capabilities';
 import type { Reference } from './study-conversation';
-import { studyConversation } from './study-conversation';
-import { renderStudy, studyAllowanceTitle, studyAllowanceWords } from './study-view';
+import { studyAllowanceTitle, studyAllowanceWords } from './research-efforts';
 import { ResearcherRequest } from './researcher-request';
 import './interaction-flow.css';
 import { mountScientificStaging } from './research-scientific';
@@ -57,10 +54,9 @@ import hookeLightMark from './assets/core-mark-light.svg';
 import { studyArtifacts } from './workspace-study-artifacts';
 import { openScientificFileImport } from './scientific-file-import';
 import { openScientificBundleImport } from './scientific-bundle-import';
-import { configureScientificDocuments, openScientificSessions, openStudyScientific, openToolSessionTitles } from './scientific-document';
+import { configureScientificDocuments, openStudyScientific } from './scientific-workspace';
 import { openStudyTable, openStudyCapture } from './workspace-study-content';
 import { studyEntryReference } from './workspace-study-restoration';
-import template from '../index.html?raw';
 import { toolsBrowser, toolIcon } from './workspace-study-tools';
 import { StudySurfaces, sheetAlone } from './workspace-study-surfaces';
 import { bindResearchStageRoute, escapeIsPopups, openResearchersDrawer, researchListRoute } from './workspace-study-navigation';
@@ -95,17 +91,16 @@ import type { StudyRetainedView } from './workspace-study-restoration';
 
 // Activity's entries carry the lit cell here (activity-render.ts); set before main.ts draws the first entry.
 drawActivityCells((state, label) => litCell(state, { size: 11, label }));
-const parsed = new DOMParser().parseFromString(template, 'text/html');
-parsed.querySelectorAll('script').forEach(script => script.remove());
-document.body.replaceChildren(...Array.from(parsed.body.childNodes));
+// The normal entry already contains the shell. Only the two legacy URLs need its markup.
+if (!document.getElementById('view')) {
+  const {default: template} = await import('../index.html?raw');
+  const parsed = new DOMParser().parseFromString(template, 'text/html');
+  parsed.querySelectorAll('script').forEach(script => script.remove());
+  document.body.replaceChildren(...Array.from(parsed.body.childNodes));
+}
 document.body.dataset.workspaceStudy = 'true';
 document.documentElement.dataset.workspaceStudy = 'true'; // html's own overflow and height (workspace-views.css), never a :has()
 const { workspaceStudyBridge } = await import('./main');
-await import('./workspace-study.css');
-await import('./workspace-study-v2.css');
-await import('./workspace-calm.css'); // the calm pass, so it settles presentation only
-await import('./workspace-feel.css');
-await import('./darkfield.css');
 const bridge = workspaceStudyBridge();
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] => {
   const node = document.createElement(tag); node.className = className; node.textContent = text; return node;
@@ -969,7 +964,13 @@ configureDataTableDocuments({owner:()=>workspaceViews.tabOwner(),current:owner=>
  analyze:async(pin,table,owner)=>{const tab=document.body.dataset.activeWorkspaceView;const {setupTableDerived}=await import('./datatable-derived-presentation');if(workspaceViews.ownsTabChoice(owner)&&tab===document.body.dataset.activeWorkspaceView)setupTableDerived('analysis',pin,table,owner);},
  graph:async(pin,table,owner)=>{const tab=document.body.dataset.activeWorkspaceView;const {setupTableDerived}=await import('./datatable-derived-presentation');if(workspaceViews.ownsTabChoice(owner)&&tab===document.body.dataset.activeWorkspaceView)setupTableDerived('graph',pin,table,owner);},
  export:async pin=>{window.open(`/api/datatables/${encodeURIComponent(pin.id)}.xlsx?${new URLSearchParams({session:pin.session,version:String(pin.version)})}`,'_blank','noopener');}});
-configureScientificDocuments({currentProject:()=>snapshot.session,recovery:{storage:localStorage,prefix:`${storageKey}:scientific-recovery`},drafts:{storage:localStorage,prefix:`${storageKey}:scientific-scripts`},prepare:()=>workspaceViews.prepareScientificView(),transport:bridge.scientificTransport,
+configureScientificDocuments({
+ currentProject:()=>snapshot.session,
+ openingGuard:()=>{
+   const owner = workspaceViews.tabOwner();
+   return () => workspaceViews.ownsTabChoice(owner);
+ },
+ recovery:{storage:localStorage,prefix:`${storageKey}:scientific-recovery`},drafts:{storage:localStorage,prefix:`${storageKey}:scientific-scripts`},prepare:()=>workspaceViews.prepareScientificView(),transport:bridge.scientificTransport,
  remember:(project,placement,resource,settings)=>workspaceViews.rememberView(project,placement,resource,settings),
  location:(project,tab)=>{const row=snapshot.projects.find(p=>p.id===project);const title=row?sessionName(row,Date.now()/1000):project;const view=workspaceViews.tabTitle(project,tab);return view?`${title} › ${view}`:`${title} · another work Tab`;}});
 drawerBody.id='workspace-research-panel';
@@ -1124,7 +1125,14 @@ async function openStudy(id:string,material?:{reference:Reference;title:string})
   page.setAttribute('aria-busy','true');openResearchStage(page);
   let study:Effort,providers:StudyProvider[]=[],availableInputs:StudyInput[]=[];
   const inputsForView=async()=>{const rows=await openingChoices(owner);if(!current()||currentStudyPage!==page)throw new Error('The Study view changed.');availableInputs=rows;return rows;};
-  try{[study,providers]=await Promise.all([readStudy(id,session),studyReadiness(session,fetch,id).catch(()=>[])]);
+  // Load the editing controls alongside the fresh Study, never on camera or Talk startup.
+  let renderStudy: typeof import('./study-view').renderStudy;
+  let studyConversation: typeof import('./study-conversation').studyConversation;
+  try {
+    [study, providers, {renderStudy}, {studyConversation}] = await Promise.all([
+      readStudy(id,session), studyReadiness(session,fetch,id).catch(()=>[]),
+      import('./study-view'), import('./study-conversation'),
+    ]);
     if(current()&&providers.length)availableInputs=await inputsForView();}catch(error){
     if(current()){page.removeAttribute('aria-busy');status.textContent=error instanceof Error?error.message:'Could not load this Study.';
       page.append(button('Retry opening Study',()=>void openStudy(id,material)));}return;
@@ -1435,7 +1443,20 @@ function projectNote(row:{lastActive:number;counts?:{sources?:number;sourcesInco
   const now=Date.now()/1000,when=daysAgo(row.lastActive,now)===0?new Date(row.lastActive*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):monthDay(row.lastActive,now);
   return `${when} · ${inputCountWords(row.counts)}`;
 }
+// A menu choice may still be loading when the user opens a different Project or dialog.
+let menuChoice = 0;
+function openProjectDialog<T>(load: () => Promise<T>, open: (module: T) => void) {
+  if (switching) return;
+  const owner = workspaceViews.tabOwner(), session = snapshot.session, choice = ++menuChoice;
+  const tab = document.body.dataset.activeWorkspaceView;
+  const current = () => choice === menuChoice && !switching && session === snapshot.session &&
+    tab === document.body.dataset.activeWorkspaceView && (!owner.session || inputOwnerCurrent(owner));
+  void load().then(module => { if (current()) open(module); })
+    .catch(error => { if (current()) actionError(error); });
+}
+
 function openCurrentProjectFolder():void {
+  openProjectDialog(() => import('./project-folder'), ({openProjectFolder}) => {
     const owner = workspaceViews.tabOwner();
     if (!owner.session || !inputOwnerCurrent(owner) || switching) return;
     const row = snapshot.projects.find(item => item.id === owner.session);
@@ -1475,6 +1496,7 @@ function openCurrentProjectFolder():void {
       reveal: async () => { const reply = await bridge.request('project-reveal', {session: owner.session});
         if (!reply.path) throw new Error('Project location is unavailable.'); return {ok: reply.ok === true, path: reply.path, error: reply.error}; },
     });
+  });
 }
 /** Back up one Project (ticket 08); the server seals, sends and checks. */
 function projectBackupActions(session: string): BackupActions {
@@ -1502,11 +1524,13 @@ function projectPublishActions(session: string): PublishActions {
   };
 }
 const appMenu = new WorkspaceAppMenu({
-  opener: allSessionsButton, storageKey, scientificSessions: openScientificSessions, spending:()=>document.querySelector<HTMLButtonElement>('.spending-button')?.click(),
+  opener: allSessionsButton, storageKey,
+  scientificSessions: () => openProjectDialog(() => import('./scientific-document'), m => m.openScientificSessions()),
+  spending:()=>document.querySelector<HTMLButtonElement>('.spending-button')?.click(),
   openProjectFolder: showProjectsLibrary,
   projectFolder: openCurrentProjectFolder,
-  startFrom: () => { if (switching) return; openStartFrom({start: async (source, name) => { const r = await bridge.request('project-start-from', {source, name}); if (!r.project) throw new Error(r.error ?? 'The project could not be started.'); return {project: r.project}; }}, session => void changeSession(session)); },
-  restore: () => { if (switching) return; openRestore({restore: async (source, replaceMissing) => { const r = await bridge.request('project-restore', {source, replaceMissing}); if (r.missing) return {missing: r.error ?? 'This Mac knew this project at a folder that is not there now.'}; if (!r.project) throw new Error(r.error ?? 'The backup could not be restored.'); return {project: r.project}; }}, session => void changeSession(session)); },
+  startFrom: () => openProjectDialog(() => import('./project-publish'), m => m.openStartFrom({start: async (source, name) => { const r = await bridge.request('project-start-from', {source, name}); if (!r.project) throw new Error(r.error ?? 'The project could not be started.'); return {project: r.project}; }}, session => void changeSession(session))),
+  restore: () => openProjectDialog(() => import('./project-backup'), m => m.openRestore({restore: async (source, replaceMissing) => { const r = await bridge.request('project-restore', {source, replaceMissing}); if (r.missing) return {missing: r.error ?? 'This Mac knew this project at a folder that is not there now.'}; if (!r.project) throw new Error(r.error ?? 'The backup could not be restored.'); return {project: r.project}; }}, session => void changeSession(session))),
   sessions: () => [...snapshot.projects].sort((a,b)=>Number(b.id===snapshot.session)-Number(a.id===snapshot.session)).map(p => ({id:p.id,title:sessionName(p, Date.now()/1000),current:p.id===snapshot.session,open:tabs?.order.includes(p.id) ?? false,note:projectNote(p)})),
   newSession: showProjectLauncher, openSession: id => void changeSession(id), navigate: bridge.navigate,
 });
@@ -1578,7 +1602,10 @@ mountAppUpdates(utilities,settings,async()=>{
     ()=>unsentLines([...document.querySelectorAll<HTMLTextAreaElement>('textarea.mm-composer-field')]),
     async()=>researcherLines(await readJSON('/api/research'),current.session,projectName),
     async()=>studyLines(owner?await listStudies(owner):null),
-    async()=>toolSessionLines(await openToolSessionTitles()),
+    async () => {
+      const {openToolSessionTitles} = await import('./scientific-document');
+      return toolSessionLines(await openToolSessionTitles());
+    },
   ]});
 },settingsButton);
 window.addEventListener('workspace-study-surface',event=>{const page=(event as CustomEvent).detail.page;utilityButtons.forEach((b,id)=>{b.setAttribute('aria-current',page===id?'page':'false');b.setAttribute('aria-expanded',String(page===id));});renderRailCurrent();});
@@ -1803,15 +1830,14 @@ function showProjectFolderPicker():void{
 }
 /** Open Project: the person's Projects as a library (project-library.ts); a folder not listed opens the folder dialog. */
 function showProjectsLibrary():void{
-  if(switching)return;
-  showProjectLibrary({rows:()=>snapshot.projects,current:()=>snapshot.session,
+  openProjectDialog(() => import('./project-library'), m => m.showProjectLibrary({rows:()=>snapshot.projects,current:()=>snapshot.session,
     read:async signal=>{const response=await fetch('/api/project-library',{cache:'no-store',signal});
       const body=await response.json() as {ok?:boolean;projects?:LibraryRow[];says?:string};
       if(!response.ok||body.ok!==true||!Array.isArray(body.projects))throw new Error(body.says||'The Projects could not be read.');
       return body.projects;},
     // Opening lands on the Project's front page, the same for the current Project and any other.
     open:async id=>{const opened=await changeSession(id);if(opened&&snapshot.session===id){surfaces.dismiss();openProjectDestination('overview');}return opened;},
-    openFolder:showProjectFolderPicker,newProject:showProjectLauncher});
+    openFolder:showProjectFolderPicker,newProject:showProjectLauncher}));
 }
 window.addEventListener('hooke-new-project',showProjectLauncher);
 
@@ -2470,8 +2496,11 @@ function materialAction(entry:ReaderEntry,action:'inspect'|'experiment'|'ask'):v
  const proceed=(study?:Effort)=>{
   if(!owns())return;
   if(action==='ask'){if(study)void openStudy(study.id,selected);return;}
-  openMaterialCapability({material:{input:reference,title:entry.title},study:study?{id:study.id,title:studyName(study)}:undefined,
-   capability:action==='inspect'?'matrix-inspect':undefined},()=>owns()?session:'',run=>{if(owns())bridge.navigate(`#workflows?run=${encodeURIComponent(run.id)}`);});
+  void import('./workflow-capabilities').then(({openMaterialCapability})=>{
+   if(!owns())return;
+   openMaterialCapability({material:{input:reference,title:entry.title},study:study?{id:study.id,title:studyName(study)}:undefined,
+    capability:action==='inspect'?'matrix-inspect':undefined},()=>owns()?session:'',run=>{if(owns())bridge.navigate(`#workflows?run=${encodeURIComponent(run.id)}`);});
+  }).catch(error=>{if(owns())actionError(error);});
  };
  const dialog=el('dialog','workspace-recovery-dialog material-study-chooser');dialog.setAttribute('aria-label','Choose a Study');
  dialog.append(el('h2','','Choose a Study'),el('p','',`${entry.title} · revision ${reference.revision}`),el('p','','Keep this question or experiment with a research effort. Opening setup starts nothing.'));

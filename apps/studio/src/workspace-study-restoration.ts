@@ -1,3 +1,4 @@
+import {openStudyDataTable} from './datatable-presentation';
 import {scientificViewPreferences,type ScientificViewPreferences} from './scientific-view-preferences';
 import {readProjectMediaReference, type ProjectMediaReference} from './project-media-reference';
 export interface StudyResourceReference {
@@ -49,7 +50,7 @@ export async function restoreStudyItem(item:StudyRetainedView,renderers:{
  if(!item.presentation&&item.resource.picture===null&&/^p[0-9a-f]{32}$/.test(item.resource.id))return renderers.scientific(item,options);
  if(!item.presentation&&item.resource.picture===null&&/^d\d+$/.test(item.resource.id))return renderers.text(item,options);
  if(item.presentation==='analysis'||item.presentation==='graph'){const {openTableDerived}=await import('./datatable-derived-presentation');return openTableDerived(item,options);}
- if(item.presentation==='datatable'){const {openStudyDataTable}=await import('./datatable-presentation');return openStudyDataTable(item,options);}
+ if(item.presentation==='datatable'){return openStudyDataTable(item,options);}
  if(item.presentation==='capture')return renderers.capture(item,options);
  if(item.presentation==='table')return renderers.table(item,options);
  if(item.presentation==='masks'||/^e\d+$/.test(item.resource.id))return renderers.masks(item,options);

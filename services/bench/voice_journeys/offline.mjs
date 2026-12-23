@@ -6,7 +6,11 @@ const [,, module, executablePath, url, out, mode, bridge, talk, setup] = process
 const connect = setup === 'connect';
 const handsFree = talk === 'open';
 const { chromium } = await import(module);
-const browser = await chromium.launch({ executablePath, headless: true });
+// Headless Chrome can negotiate H.264 while its hardware encoder emits zero frames.
+// Keep the production codec and require decoded video on the receiving peer.
+const browser = await chromium.launch({ executablePath, headless: true,
+  args: mode === 'live' ? ['--disable-accelerated-video-encode'] : [],
+});
 const page = await browser.newPage({ viewport: {width:1440, height:900} });
 page.setDefaultTimeout(20000);
 const errors = [];
@@ -42,6 +46,7 @@ if(mode==='live'){
         if(this.getSenders().some(s=>s.track?.kind==='audio')!==open)throw Error('Wrong microphone transport');
         const peer=this.counterpart=window.remotePeer=new RTC();
         this.input=audio;
+        window.senderPeer=this;
         peer.ontrack=e=>{
           if(e.track.kind!=='video')return;
           const remote=window.decoder=document.createElement('video');
@@ -75,7 +80,7 @@ await page.addInitScript(() => {
         this.addEventListener('message',e=>{
           if(typeof e.data!=='string')return;
           const {kind,data}=JSON.parse(e.data);
-          window.voiceEvents.push({kind,message:data?.message,at:performance.now()});
+          window.voiceEvents.push({kind,message:data?.message,enabled:data?.enabled,at:performance.now()});
           if(data?.message)console.log('Ask voice',data.message);
         });
       }
@@ -175,7 +180,7 @@ try {
   if(mode==='live'){
     await page.locator('#question').waitFor({state:'visible'});
     await page.locator('.home-welcome').waitFor();
-    await page.waitForFunction(()=>document.querySelector('.home-connect')?.getClientRects().length);
+    await page.locator('.home-choose-camera').waitFor({state:'visible'});
     await page.screenshot({path:join(out,'first.png')});
     const draft = 'A question I am still writing';
     await page.locator('#question').fill(draft);
@@ -231,6 +236,13 @@ try {
     await page.screenshot({path:join(out,'camera.png')});
     await page.locator('.live-access button').click();
     assert.match(await dock.innerText(),/Stage private/);
+    // The local simulator owns this source. Reconnect its camera before switching to playback.
+    const camera = await page.request.post(bridge+'/api/source?kind=continuity', {
+      headers: {'X-MicroscopeMind': 'camera-source'},
+    });
+    assert.ok(camera.ok());
+    await page.locator('.home-go-live').click();
+    await page.waitForFunction(()=>document.body.dataset.viewHeld !== 'true');
     const started=await page.request.post(bridge+'/feed?source=footage&footage=corpus%2Ftest-000.mp4');
     assert.ok(started.ok());
     await page.waitForFunction(()=>document.querySelector('.study-talk')?.getAttribute('aria-pressed')==='true');
@@ -243,8 +255,20 @@ try {
       await page.waitForTimeout(200);
     }
     await dock.getByText('Share Stage',{exact:true}).click();
-    await page.locator('.live-access button').last().click();
-    await page.waitForFunction(()=>window.decoder?.videoWidth>0&&window.decoder.currentTime>.25);
+    await page.locator('.live-access').getByRole('button',{name:'Share Stage',exact:true}).click();
+    await page.waitForFunction(()=>window.voiceEvents.some(event=>event.kind==='live_share' && event.enabled));
+    try {
+      await page.waitForFunction(()=>window.decoder?.videoWidth>0&&window.decoder.currentTime>.25);
+    } catch (error) {
+      console.log('Local video transport', await page.evaluate(async () => {
+        const peer = window.senderPeer;
+        const video = [...(await peer.getStats()).values()].filter(s =>
+          s.kind==='video' && s.type==='outbound-rtp');
+        return {state:peer.connectionState, decoded:window.decoder?.videoWidth,
+          streams:video.map(({framesEncoded,framesSent,bytesSent})=>({framesEncoded,framesSent,bytesSent}))};
+      }));
+      throw error;
+    }
     await page.waitForFunction(()=>document.querySelector('.live-dock')?.innerText.includes('Sharing'));
     console.log('Decoded Stage frames',await page.evaluate(()=>window.decoder.videoWidth));
     const key=async()=>{await page.keyboard.down('Control');await page.keyboard.press('Alt');await page.keyboard.up('Control');};
@@ -432,6 +456,12 @@ try {
     assert.equal(restored.rid,b);
     assert.equal(restored.status,'done');
     assert.match(restored.result.summary, /Keep the report short/);
+    // First use after a cold restart. A slow import must not reopen a closed route.
+    await page.evaluate(()=>{location.hash='#models';});
+    await page.locator('#models-page .models-page-body').waitFor({state:'visible'});
+    await page.evaluate(()=>{location.hash='#';});
+    await page.locator('#models-page').waitFor({state:'hidden'});
+    assert.deepEqual(await tabs(),labels);
   }
   assert.deepEqual(errors,[]);
   console.log(mode,'passed');

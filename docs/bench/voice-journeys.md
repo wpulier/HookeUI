@@ -419,3 +419,11 @@ privacy violation, repeated side effect or false completion blocks promotion.
 
 For recovery, end Talk, select Realtime 2.1 or Gemini Live in the picker and start a new call.
 Do not automatically retry an ambiguous action. Check Activity and the Project's results first.
+
+The offline live journey explicitly selects No camera on its simulated bridge,
+checks the camera link while Talk stays private, then selects the simulated
+camera and clicks Use live camera before switching to playback. Headless
+Chromium uses software video encoding for this fixture. The check still requires
+a share receipt and decoded frames on the receiving peer. A connected peer
+with zero encoded frames fails. This does not qualify the Mac app's encoder.
+The chat restart also exercises first entry to Models and return to the same tabs.

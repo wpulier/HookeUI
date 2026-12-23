@@ -310,6 +310,17 @@ async def check():
     async with AsyncExitStack() as cleanup:
         cleanup.push_async_exit(stack)
         await stack.__aenter__()
+        if args.live_preview:
+            # The simulator boots with a moving camera. Exercise the real first-run state
+            # before asking to share, even when the first frame arrives immediately.
+            choice = await stack.http.post(f"{stack.bridge_url}/api/source", params={"kind": "none"},
+                                          headers={"X-MicroscopeMind": "camera-source"})
+            choice.raise_for_status()
+            feed = await stack.http.post(f"{stack.bridge_url}/feed", params={"source": "camera"})
+            feed.raise_for_status()
+            ready, _ = await stack.wait(lambda h: h["state"] == "no_camera", 30, "no_camera")
+            if not ready:
+                raise RuntimeError("The simulated camera did not switch off before Talk")
         for mode in (("live",) if args.live_preview else ("start", "reopen")):
             if mode == "reopen":
                 await stack.restart_orchestrator()

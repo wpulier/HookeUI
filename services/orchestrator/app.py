@@ -1015,7 +1015,7 @@ class App:
 
     def _wire(self) -> None:
         hub, research, brain = self.hub, self.research, self.brain
-        from .commands import NativeManualCommands
+        from .manual_commands import NativeManualCommands
         self.manual_commands = NativeManualCommands(self)
         screen = hub.screen
         from .scientific_reviews import ScientificReviews

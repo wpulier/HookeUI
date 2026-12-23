@@ -267,3 +267,32 @@ export function cardLook(row: ModelRow, wire: CapabilitiesWire | null, context: 
   if (reason) return look({ kind: 'note', words: '' }, { facts: reason });
   return look(step ? { kind: 'direct' } : { kind: 'none' });
 }
+
+/** The job it does for you now, for the chip and the live view's note: the first current choice that uses it. */
+export function chosenFor(row: ModelRow): string {
+  return row.usedFor.find((u) => u.current && !u.fixed)?.title ?? row.usedFor.find((u) => u.current)?.title ?? '';
+}
+
+/** "Seeing needs your Google Gemini API key" (the readiness word made a sentence about the job). */
+export function needsWords(row: ModelRow): string {
+  const job = chosenFor(row) || row.name;
+  const word = row.word.replace(/^Needs /, 'needs ');
+  return word.startsWith('needs ') ? `${job} ${word}` : `${job}: ${word}`;
+}
+
+/** The header's chip: green "All set" only when every model your current choices use can run (the review's correction 1:
+ * your selections, not every model); otherwise how many need you, the first ones named. */
+export function chipState(rows: ModelRow[] | undefined): { tone: 'ok' | 'needs' | 'unknown'; words: string; title: string } {
+  if (!rows) return { tone: 'unknown', words: 'Models', title: 'Every model: what runs here and how to turn each on' };
+  const needs = rows.filter((r) => r.group === 'needs-you');
+  if (!needs.length) return { tone: 'ok', words: 'All set', title: 'Every model your choices use can run here. Open to see every model.' };
+  const words = needs.length === 1 ? '1 thing needs you' : `${needs.length} things need you`;
+  const named = needs.slice(0, 3).map(needsWords);
+  return { tone: 'needs', words, title: `${named.join('. ')}${needs.length > 3 ? '. …' : ''}. Open to see how.` };
+}
+
+/** The note over the live view when the model your Seeing choice uses can't run (it can't see without it). */
+export function liveNote(rows: ModelRow[] | undefined): { row: ModelRow; words: string } | null {
+  const row = rows?.find((r) => r.group === 'needs-you' && r.usedFor.some((u) => u.role === 'vision' && u.current));
+  return row ? { row, words: needsWords(row) } : null;
+}
