@@ -31,6 +31,31 @@ node services/bench/voice_journeys/camera-check.mjs "$PLAYWRIGHT" "$CHROME" "$pr
 (cd services && .venv/bin/python -m bench.voice_journeys.controls)
 ```
 
+For a repeatable outline and correction with local weights, run from
+`services` with a separate output directory for each microphone mode.
+
+```sh
+for mode in open press hold; do
+  .venv/bin/python -m bench.voice_journeys.offline --synthetic --connect --live-preview --talk "$mode" --out "$proof/$mode" || exit 1
+done
+```
+
+The offline driver defaults to Chromium. Set `HOOKE_OFFLINE_ENGINE=webkit`
+to repeat these checks with the WebKit binary installed for the selected
+Playwright module. The shared launcher still checks for a Chrome binary.
+The offline Talk fixture supplies a generated audio stream and an empty
+device list before Studio loads. It checks the substitute before Talk and
+never requests microphone permission. These browser runs do not qualify
+a physical microphone or the installed Mac app.
+
+The generated movie has two known stationary targets and a moving distractor.
+The scripted vision boxes refer to the padded eyepiece. The bench checks
+anchor-frame masks against the full-frame discs. Each outline must reach
+0.75 intersection over union with its own disc and miss the other entirely.
+This checks coordinate mapping and segmentation. It does not establish real
+provider selection, motion tracking of a moving target or camera performance.
+The recording option remains available for separate footage.
+
 The offline journey opens a fresh Studio, substitutes scripted chat and
 voice tool calls and uses the normal worker channel with an offline engine.
 The camera tool must identify playback on the specimen Tab and withhold a
@@ -419,3 +444,11 @@ privacy violation, repeated side effect or false completion blocks promotion.
 
 For recovery, end Talk, select Realtime 2.1 or Gemini Live in the picker and start a new call.
 Do not automatically retry an ambiguous action. Check Activity and the Project's results first.
+
+The offline live journey explicitly selects No camera on its simulated bridge,
+checks the camera link while Talk stays private, then selects the simulated
+camera and clicks Use live camera before switching to playback. Headless
+Chromium uses software video encoding for this fixture. The check still requires
+a share receipt and decoded frames on the receiving peer. A connected peer
+with zero encoded frames fails. This does not qualify the Mac app's encoder.
+The chat restart also exercises first entry to Models and return to the same tabs.

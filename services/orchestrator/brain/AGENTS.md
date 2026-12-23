@@ -783,3 +783,7 @@ and reports estimates. Unconfirmed closure retains the unknown allowance.
 After startup, an individual Live event rejection leaves Talk open and never replays a command.
 Startup and access refusals stop admission. Keep reading for usage and session.closed during shutdown.
 Activity and Studio get fixed recovery messages without provider text, identifiers or credentials.
+
+Window arithmetic and placement checks live in toolbox/window_geometry.py. The
+presentation tool still owns admission, dispatch and confirmation from Studio.
+A predicted rectangle alone cannot establish that a window moved.

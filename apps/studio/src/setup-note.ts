@@ -1,6 +1,6 @@
 // The Assistant's key note (2026-10-23 audit, first launch): said only once something that needs the key was asked
 // for, never on a fresh launch (hooke-words.md: "never at first launch"), in plain words with the one step to take.
-import { liveNote } from './modelspage';
+import { liveNote } from './model-status';
 import type { CapabilitiesWire, KeyFacts } from './protocol';
 
 export class SetupNote {

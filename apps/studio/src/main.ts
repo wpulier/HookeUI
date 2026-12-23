@@ -1,3 +1,6 @@
+import {openStudyDataTable} from './datatable-presentation';
+import { HealthPoll } from './health-poll';
+import { createLiveDock } from './live-dock';
 import {selectObservedWorkspaceInput,exactInputObserved} from './workspace-input';
 import { SourceIntake } from './source-intake';
 import { scientificAskSelection } from './scientific-ask-input';
@@ -9,7 +12,7 @@ import { artifactPresentation, openStudyCapture, openStudyComparison, openStudyM
 import { studyArtifacts } from './workspace-study-artifacts';
 import { openTableWindow } from './agent-table';
 import { openWebWindow } from './web-window';
-import { openStudyScientific } from './scientific-document';
+import { openStudyScientific } from './scientific-workspace';
 import { SetupNote } from './setup-note';
 import { SetupProgress } from './setup-progress';
 import { StudySessionSwitch, readStudyPresentation, restoreStudyItem, studyEntryReference, type StudyPresentation, type StudyRecovery, type StudyOpenOptions } from './workspace-study-restoration';
@@ -69,7 +72,8 @@ import { SideColumn } from './side';
 import { SlideMapPanel } from './slidemap';
 import { ResultViewer } from './viewer';
 import { CapabilityPage } from './capabilities';
-import { ModelsPage, chipState, uploadModel } from './modelspage';
+import { chipState } from './model-status';
+import { ModelsRoute } from './models-route';
 import { configureStarterModels, noteCapabilities } from './starter-models';
 import { listVolumes } from './volumespanel';
 import { openAddKey } from './addkey';
@@ -115,6 +119,9 @@ import { agentConnections } from './agent-connections';
 import { agentsPanel } from './agents-panel';
 import { ActionsPanel, type ToolList } from './actions-panel';
 import { MeasurementsPage, measurementsHash, measurementsTarget, measurementsPin, type MeasurementPin } from './measurements';
+
+// Keep the workspace cascade after the base and component styles in this same chunk.
+import './workspace-cascade.css';
 
 function element<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
@@ -769,112 +776,116 @@ configureStarterModels({
   reveal: () => connection.request('model-reveal', { model: '' }),
   models: () => navigateStudio('#models'),
 });
-const modelsPage = new ModelsPage(modelsPanel, {
-  download: (model, cancel) => connection.request(cancel ? 'model-download-cancel' : 'model-download', { model }),
-  reveal: (model) => connection.request('model-reveal', { model }),
-  // Your own models (orchestrator/mine.py): added runs nothing; Turn on checks it first, in a process of its own.
-  add: (source, name, trial) => connection.request('model-add', { source, ...(name ? { name } : {}), ...(trial ? { trial } : {}) }),
-  activate: (model) => connection.request('model-activate', { model }),
-  deactivate: (model) => connection.request('model-deactivate', { model }),
-  install: (model) => connection.request('model-install', { model }),
-  prepare: (model) => connection.request('model-prepare', { model }),
-  installCancel: (model) => connection.request('model-install-cancel', { model }),
-  uninstall: (model) => connection.request('model-uninstall', { model }),
-  fijiInventory: readFijiInventory,
-  fijiAdd: (page) => connection.request('fiji-add-site', { page }),
-  fijiRollback: () => connection.request('fiji-rollback', {}),
-  catalogUpdate: () => connection.request('catalog-update', {}),
-  space: {
-    list: async () => {
-      const reply = await fetch('/api/catalog/space', { cache: 'no-store' });
-      if (!reply.ok) throw new Error(`Storage could not be read (${reply.status})`);
-      return reply.json();
+const modelsPage = new ModelsRoute(modelsPanel, async () => {
+  const { ModelsPage, uploadModel } = await import('./modelspage');
+  return new ModelsPage(modelsPanel, {
+    download: (model, cancel) => connection.request(cancel ? 'model-download-cancel' : 'model-download', { model }),
+    reveal: (model) => connection.request('model-reveal', { model }),
+    // Your own models (orchestrator/mine.py): added runs nothing; Turn on checks it first, in a process of its own.
+    add: (source, name, trial) => connection.request('model-add', { source, ...(name ? { name } : {}), ...(trial ? { trial } : {}) }),
+    activate: (model) => connection.request('model-activate', { model }),
+    deactivate: (model) => connection.request('model-deactivate', { model }),
+    install: (model) => connection.request('model-install', { model }),
+    prepare: (model) => connection.request('model-prepare', { model }),
+    installCancel: (model) => connection.request('model-install-cancel', { model }),
+    uninstall: (model) => connection.request('model-uninstall', { model }),
+    fijiInventory: readFijiInventory,
+    fijiAdd: (page) => connection.request('fiji-add-site', { page }),
+    fijiRollback: () => connection.request('fiji-rollback', {}),
+    catalogUpdate: () => connection.request('catalog-update', {}),
+    space: {
+      list: async () => {
+        const reply = await fetch('/api/catalog/space', { cache: 'no-store' });
+        if (!reply.ok) throw new Error(`Storage could not be read (${reply.status})`);
+        return reply.json();
+      },
+      remove: (id, revision) => connection.request('capability-remove', { id, revision }),
     },
-    remove: (id, revision) => connection.request('capability-remove', { id, revision }),
-  },
-  shelf: {  // what it can do by job, and what's new (capabilityshelf.ts; capability_shelf.py, catalog_news.py)
-    turnOn: (job, plan, recheck) => connection.request('capability-turn-on', { id: job, option: plan.option, plan, recheck }),
-    cancel: (job, attempt) => connection.request('capability-turn-on-cancel', { id: job, attempt }),
-    tryIt: (job, option, prepareExample) => capabilityTry.start(job, option, prepareExample),
-    seen: () => connection.request('catalog-news-seen', {}),
-    dismiss: (key) => connection.request('catalog-news-dismiss', { key }),
-    get: (key, commit, offer) => connection.request('catalog-news-get', { key, commit, offer }),
-  },
-  turnOnModel: (model, trial) => connection.request('model-turn-on', { model, ...(trial ? { trial } : {}) }),
-  build: (link, trial, description, session) => connection.request('model-build', { link, trial, ...(description !== undefined ? { description, session } : {}) }) as unknown as Promise<{ says?: string; draft?: string }>,
-  useDraft: (draft, reviewed) => connection.request('model-draft-use', { draft, reviewed }) as unknown as Promise<{ says?: string; model?: string }>,
-  importCapability: async (file, session) => {
-    const reply = await fetch(`/api/capability-import?session=${encodeURIComponent(session)}`, {
-      method: 'POST', body: file, headers: { 'X-MicroscopeMind': 'capability-import' },
-    });
-    const result = await reply.json(); if (!reply.ok) throw Object.assign(new Error(result.says || 'The capability could not be imported.'), { recovery: result.recovery }); return result;
-  },
-  reviewBundle: async (model, session, accepted) => {
-    const reply = await fetch('/api/capability-review', { method: 'POST',
-      headers: { 'X-MicroscopeMind': 'capability-review', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: accepted?.digest ? 'accept' : 'read', model, session, ...accepted }) });
-    const result = await reply.json(); if (!reply.ok) throw new Error(result.says || 'The package review could not be completed.'); return result;
-  },
-  inputResources: readRetainedInputs,
-  workspace: {
-    create: (request, session) => capabilityWorkspaceRequest('', { session, description: request.description,
-      source: request.source, runner: request.runner, input: request.input, output: request.output }),
-    read: (id, session) => capabilityWorkspaceRequest(id, { session, action: 'read' }),
-    reveal: (id, session) => capabilityWorkspaceRequest(id, { session, action: 'reveal' }),
-  },
-  ownPicture: async (file, job) => {
-    const reply = await fetch(`/api/own-trials?job=${encodeURIComponent(job)}`, { method: 'POST', body: file, headers: { 'X-MicroscopeMind': 'own-picture' } });
-    const result = await reply.json(); if (!reply.ok) throw new Error(result.says || 'The picture could not be kept.'); return result;
-  },
-  compareOwn: (trial, model, draft) => connection.request('model-own-compare', { trial, model, draft }) as unknown as Promise<import('./protocol').OwnComparison>,
-  useOwn: (model, trial) => connection.request('model-own-use', { model, trial }) as unknown as Promise<{ says: string }>,
-  communityDraft: (draft) => connection.request('model-draft-community', { draft }) as unknown as Promise<{ text: string; says: string }>,
-  publishPrepare: (model, destination) => connection.request('model-publish-prepare', { model, destination }) as unknown as Promise<{ says: string; package: string }>,
-  publishSubmit: (model, pkg, signoff) => connection.request('model-publish-submit', { model, package: pkg, signoff }) as unknown as Promise<{ says: string }>,
-  githubStatus: () => connection.request('github-signin', { do: 'status' }) as unknown as Promise<{ setUp: boolean; signedIn: boolean; says: string }>,
-  session: () => sessionsModel.currentRow()?.id ?? '',
-  // Use it here and Try on … only where they lead to a run page (actions-panel.ts), named after what is on the Stage.
-  served: (model) => actionsPanel.served(model),
-  specimen: () => actionsPanel.stageName(),
-  selectCapability: selection => connection.request('capability-select', selection),
-  tryKind: (model, input) => (document.body.dataset.workspaceStudy === 'true'
-    ? requestStudyCommand({ type: 'capability-run', model, ...input, run: crypto.randomUUID() })
-    : connection.request('capability-run', { model, ...input })) as Promise<import('./actions-panel').ActionReply>,
-  openTable: (id, pin) => openMeasurements(id, pin),
-  chooseInput: () => { location.hash = '#assets'; },
-  setVersion: (model, generation) => connection.request('model-version', { model, generation }) as unknown as Promise<{ says?: string }>,
-  maintenance: {  // an entry's updates under the policy you record (maintenance-status.ts; ADR 0025)
-    policy: (model, policy) => connection.request('maintenance-policy', { model, policy }) as Promise<{ says?: string }>,
-    check: (model) => connection.request('maintenance-check', { model }) as Promise<{ says?: string }>,
-    apply: (model, receipt) => connection.request('maintenance-apply', { model, ...receipt }) as Promise<{ says?: string }>,
-    undo: (model) => connection.request('maintenance-undo', { model }) as Promise<{ says?: string }>,
-    stop: (model) => connection.request('maintenance-stop', { model }) as Promise<{ says?: string }>,
-    accept: (model, fingerprint) => connection.request('maintenance-accept', { model, fingerprint }) as Promise<{ says?: string }>,
-    merge: (model) => connection.request('maintenance-merge', { model }) as Promise<{ says?: string }>,
-  },
-  report: (model) => connection.request('model-report', { model }) as unknown as Promise<{ title: string; text: string; url: string; says: string }>,
-  channelAdd: (url, commit) => connection.request('channel-add', { url, ...(commit ? { commit } : {}) }) as Promise<{ says?: string }>,
-  channelTrust: (name, allowed) => connection.request('channel-trust', { name, allowed }),
-  channelRemove: (name) => connection.request('channel-remove', { name }),
-  channelUpdate: (name) => connection.request('channel-update', { name }) as Promise<{ says?: string }>,
-  upload: uploadModel,
-  volumes: {  // brainreg's volumes and registrations (volumespanel.ts; orchestrator/registrations.py)
-    list: () => listVolumes(sessionsModel.currentRow()?.id ?? ''),
-    upload: async (file) => {
-      const r = await fetch(`/api/volumes/upload?name=${encodeURIComponent(file.name)}`,
-        { method: 'POST', headers: { 'X-MicroscopeMind': 'add-volume' }, body: file });
-      return await r.json() as { ok: boolean; says?: string };
+    shelf: {  // what it can do by job, and what's new (capabilityshelf.ts; capability_shelf.py, catalog_news.py)
+      turnOn: (job, plan, recheck) => connection.request('capability-turn-on', { id: job, option: plan.option, plan, recheck }),
+      cancel: (job, attempt) => connection.request('capability-turn-on-cancel', { id: job, attempt }),
+      tryIt: (job, option, prepareExample) => capabilityTry.start(job, option, prepareExample),
+      seen: () => connection.request('catalog-news-seen', {}),
+      dismiss: (key) => connection.request('catalog-news-dismiss', { key }),
+      get: (key, commit, offer) => connection.request('catalog-news-get', { key, commit, offer }),
     },
-    add: (path) => connection.request('volume-add', { path }),
-    describe: (id, facts) => connection.request('volume-describe', { id, ...facts }),
-    start: (volume) => connection.request('job-start', { volume }),
-    cancel: (id) => connection.request('job-cancel', { id }),
-    again: (id) => connection.request('job-again', { id }),
-    open: (id) => { void connection.request('present', { what: id, do: 'open' }); },
-  },
-  observe: (model) => connection.request('observe-again', model ? { model } : {}), // observed.py: ask again
-  confirm: (model) => connection.request('observe-confirm', { model }), // the user's word, kept as theirs
+    turnOnModel: (model, trial) => connection.request('model-turn-on', { model, ...(trial ? { trial } : {}) }),
+    build: (link, trial, description, session) => connection.request('model-build', { link, trial, ...(description !== undefined ? { description, session } : {}) }) as unknown as Promise<{ says?: string; draft?: string }>,
+    useDraft: (draft, reviewed) => connection.request('model-draft-use', { draft, reviewed }) as unknown as Promise<{ says?: string; model?: string }>,
+    importCapability: async (file, session) => {
+      const reply = await fetch(`/api/capability-import?session=${encodeURIComponent(session)}`, {
+        method: 'POST', body: file, headers: { 'X-MicroscopeMind': 'capability-import' },
+      });
+      const result = await reply.json(); if (!reply.ok) throw Object.assign(new Error(result.says || 'The capability could not be imported.'), { recovery: result.recovery }); return result;
+    },
+    reviewBundle: async (model, session, accepted) => {
+      const reply = await fetch('/api/capability-review', { method: 'POST',
+        headers: { 'X-MicroscopeMind': 'capability-review', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: accepted?.digest ? 'accept' : 'read', model, session, ...accepted }) });
+      const result = await reply.json(); if (!reply.ok) throw new Error(result.says || 'The package review could not be completed.'); return result;
+    },
+    inputResources: readRetainedInputs,
+    workspace: {
+      create: (request, session) => capabilityWorkspaceRequest('', { session, description: request.description,
+        source: request.source, runner: request.runner, input: request.input, output: request.output }),
+      read: (id, session) => capabilityWorkspaceRequest(id, { session, action: 'read' }),
+      reveal: (id, session) => capabilityWorkspaceRequest(id, { session, action: 'reveal' }),
+    },
+    ownPicture: async (file, job) => {
+      const reply = await fetch(`/api/own-trials?job=${encodeURIComponent(job)}`, { method: 'POST', body: file, headers: { 'X-MicroscopeMind': 'own-picture' } });
+      const result = await reply.json(); if (!reply.ok) throw new Error(result.says || 'The picture could not be kept.'); return result;
+    },
+    compareOwn: (trial, model, draft) => connection.request('model-own-compare', { trial, model, draft }) as unknown as Promise<import('./protocol').OwnComparison>,
+    useOwn: (model, trial) => connection.request('model-own-use', { model, trial }) as unknown as Promise<{ says: string }>,
+    communityDraft: (draft) => connection.request('model-draft-community', { draft }) as unknown as Promise<{ text: string; says: string }>,
+    publishPrepare: (model, destination) => connection.request('model-publish-prepare', { model, destination }) as unknown as Promise<{ says: string; package: string }>,
+    publishSubmit: (model, pkg, signoff) => connection.request('model-publish-submit', { model, package: pkg, signoff }) as unknown as Promise<{ says: string }>,
+    githubStatus: () => connection.request('github-signin', { do: 'status' }) as unknown as Promise<{ setUp: boolean; signedIn: boolean; says: string }>,
+    session: () => sessionsModel.currentRow()?.id ?? '',
+    // Use it here and Try on … only where they lead to a run page (actions-panel.ts), named after what is on the Stage.
+    served: (model) => actionsPanel.served(model),
+    specimen: () => actionsPanel.stageName(),
+    selectCapability: selection => connection.request('capability-select', selection),
+    tryKind: (model, input) => (document.body.dataset.workspaceStudy === 'true'
+      ? requestStudyCommand({ type: 'capability-run', model, ...input, run: crypto.randomUUID() })
+      : connection.request('capability-run', { model, ...input })) as Promise<import('./actions-panel').ActionReply>,
+    openTable: (id, pin) => openMeasurements(id, pin),
+    chooseInput: () => { location.hash = '#assets'; },
+    setVersion: (model, generation) => connection.request('model-version', { model, generation }) as unknown as Promise<{ says?: string }>,
+    maintenance: {  // an entry's updates under the policy you record (maintenance-status.ts; ADR 0025)
+      policy: (model, policy) => connection.request('maintenance-policy', { model, policy }) as Promise<{ says?: string }>,
+      check: (model) => connection.request('maintenance-check', { model }) as Promise<{ says?: string }>,
+      apply: (model, receipt) => connection.request('maintenance-apply', { model, ...receipt }) as Promise<{ says?: string }>,
+      undo: (model) => connection.request('maintenance-undo', { model }) as Promise<{ says?: string }>,
+      stop: (model) => connection.request('maintenance-stop', { model }) as Promise<{ says?: string }>,
+      accept: (model, fingerprint) => connection.request('maintenance-accept', { model, fingerprint }) as Promise<{ says?: string }>,
+      merge: (model) => connection.request('maintenance-merge', { model }) as Promise<{ says?: string }>,
+    },
+    report: (model) => connection.request('model-report', { model }) as unknown as Promise<{ title: string; text: string; url: string; says: string }>,
+    channelAdd: (url, commit) => connection.request('channel-add', { url, ...(commit ? { commit } : {}) }) as Promise<{ says?: string }>,
+    channelTrust: (name, allowed) => connection.request('channel-trust', { name, allowed }),
+    channelRemove: (name) => connection.request('channel-remove', { name }),
+    channelUpdate: (name) => connection.request('channel-update', { name }) as Promise<{ says?: string }>,
+    upload: uploadModel,
+    volumes: {  // brainreg's volumes and registrations (volumespanel.ts; orchestrator/registrations.py)
+      list: () => listVolumes(sessionsModel.currentRow()?.id ?? ''),
+      upload: async (file) => {
+        const r = await fetch(`/api/volumes/upload?name=${encodeURIComponent(file.name)}`,
+          { method: 'POST', headers: { 'X-MicroscopeMind': 'add-volume' }, body: file });
+        return await r.json() as { ok: boolean; says?: string };
+      },
+      add: (path) => connection.request('volume-add', { path }),
+      describe: (id, facts) => connection.request('volume-describe', { id, ...facts }),
+      start: (volume) => connection.request('job-start', { volume }),
+      cancel: (id) => connection.request('job-cancel', { id }),
+      again: (id) => connection.request('job-again', { id }),
+      open: (id) => { void connection.request('present', { what: id, do: 'open' }); },
+    },
+    observe: (model) => connection.request('observe-again', model ? { model } : {}), // observed.py: ask again
+    confirm: (model) => connection.request('observe-confirm', { model }), // the user's word, kept as theirs
+  });
 });
+window.addEventListener('hooke-models-add', () => modelsPage.addModel());
 sessionsModel.onChange(() => modelsPage.sessionChanged()); // what can be tried depends on the session
 const setupChip = element<HTMLButtonElement>('setup-chip');
 const setupChipWords = element<HTMLSpanElement>('setup-chip-words');
@@ -1272,6 +1283,10 @@ let arena: ArenaState | null = null;
 let trial: Trial | null = null;
 
 let health: Health | null = null;
+const healthPoll = new HealthPoll(value => {
+  health = value;
+  renderStatus();
+});
 let connected = false;
 let connectionObserved = false;
 let lastAdvice: string | null = null; // the coach's advice last shown (orchestrator/coach.py)
@@ -1295,6 +1310,7 @@ const connection = new Connection(
   handleMessage,
   (isConnected) => {
     connectionObserved = true;
+    healthPoll.reset();
     connected = isConnected;
     exampleGuide.connectionChanged(isConnected);
     executionRecording.connected(isConnected);
@@ -1366,6 +1382,7 @@ function handleMessage(message: ServerMessage): void {
       loadPills.clear(); // loads that ended while the connection was down would stay on the strip
       reporter.reset(); // a new connection: changes applied before it are not this server's to confirm
       chat.apply(message); // (re)connected: the server replays the conversation next
+      healthPoll.reset();
       health = message.health;
       // A studio that connects is a start: what plays is kept. The returning card still covers the stage after a
       // dropped connection (the server forgets it when the last studio goes), so it is said again.
@@ -2105,13 +2122,6 @@ document.addEventListener('hooke-header-talk',()=>{
     if(pressMode())pressTalk.toggle();else startTalk();
   }
 });
-const liveDock=Object.assign(document.createElement('div'),{className:'live-dock',hidden:true});
-const liveDockState=document.createElement('span');
-liveDockState.setAttribute('role','status');
-const liveAction=(textContent:string,onclick:()=>void)=>{
-  const button=Object.assign(document.createElement('button'),{type:'button',textContent,onclick});
-  return button;
-};
 const voicePreview = Object.assign(document.createElement('div'), {className:'live-preview', hidden:true});
 voicePreview.setAttribute('aria-label','Unsent transcript');
 voiceControls.before(voicePreview);
@@ -2148,88 +2158,29 @@ voice.anchor=()=>{
   const p=pointer && view.toFrame(...pointer);
   return {frame:frame.id,point:p?[p[0]/frame.w,p[1]/frame.h]:undefined};
 };
-const liveShare=liveAction('Share Stage',()=>{
-  if(stageShare.shared||stageShare.requested)stageShare.stop();
-  else {
-    const showCamera = !stageSample() && !!feed.bridgeUrl;
-    if (showCamera) camera.href = bridgeAddress(feed.bridgeUrl) + '/camera/';
-    access.replaceChildren(...(showCamera ? cameraPrompt : sharePrompt));
-    const anchor = liveShare.getBoundingClientRect();
-    access.style.top = Math.round(anchor.bottom + 10) + 'px';
-    access.style.right = Math.max(10, Math.min(innerWidth - 340, Math.round(innerWidth - anchor.right))) + 'px';
-    access.showPopover();
-  }
+const liveDock = createLiveDock(stageShare, {
+  bridge: () => feed.bridgeUrl,
+  hasStage: () => !!stageSample(),
+  microphone() {
+    if (pressMode()) pressTalk.toggle();
+    else if (holdToTalk()) { setChatHidden(false, false); talkButton.focus(); }
+    else voiceMute.click();
+  },
+  share() { if (voice.state === 'live' && voice.isLive12) stageShare.request(); },
+  end: () => voice.stop(),
+  stopAction: () => voice.tellVoice({type:'live-correct'}),
+  refresh: renderLiveDock,
 });
-const access=Object.assign(document.createElement('section'),{className:'live-access',popover:'auto'});
-const camera=Object.assign(document.createElement('a'),{
-  textContent:'Connect a camera ↗', target:'_blank', rel:'noopener noreferrer',
-});
-camera.onclick=()=>access.hidePopover();
-const cameraPrompt = [Object.assign(document.createElement('strong'),{textContent:'The Stage is private'}),
-  Object.assign(document.createElement('p'),{textContent:'Connect Blackmagic Camera or another camera, or resume your video. Then choose Share Stage. You can keep talking.'}),
-  liveAction('Keep private',()=>access.hidePopover()), camera];
-const sharePrompt = [Object.assign(document.createElement('strong'),{textContent:'Share this Stage with Hooke?'}),
-  Object.assign(document.createElement('p'),{textContent:'Live receives Stage video. Assistant tools and researchers may use your Project context and images with configured models. Stop sharing prevents new frames. End Talk to clear the live session.'}),
-  liveAction('Keep private',()=>access.hidePopover()),
-  liveAction('Share Stage',()=>{access.hidePopover();if(voice.state==='live'&&voice.isLive12)stageShare.request();})];
-const dockMic=liveAction('Mute',()=>{
-  if(pressMode())pressTalk.toggle();
-  else if(holdToTalk()){setChatHidden(false,false);talkButton.focus();}
-  else voiceMute.click();
-  renderLiveDock();
-});
-const withdraw=liveAction('Stop action',()=>voice.tellVoice({type:'live-correct'}));
-withdraw.title='Withdraw pending foreground changes. Researchers continue.';
-const dockEnd=liveAction('End',()=>voice.stop());
-liveDock.append(liveDockState,dockMic,liveShare,withdraw,dockEnd);
-document.body.append(liveDock,access);
-let liveWorking=0;
-function renderLiveDock(){
-  const header=document.querySelector<HTMLButtonElement>('.study-talk');
-  const talking = voice.state === 'live';
-  if (document.body.dataset.talking !== String(talking)) document.body.dataset.talking = String(talking);
-  if(header){
-    const bar=header.closest('.study-bar');
-    if(bar && liveDock.parentElement!==bar)bar.insertBefore(liveDock,header.parentElement);
-    if (header.dataset.state !== voice.state) {
-      header.dataset.state=voice.state;
-      header.hidden=talking;
-      header.setAttribute('aria-label',voice.state==='connecting'?'Cancel Talk':'Talk to Hooke');
-      header.textContent=voice.state==='connecting'?'Connecting…':'Talk to Hooke';
-      header.setAttribute('aria-pressed',String(talking));
-    }
-  }
+function renderLiveDock() {
   if (!voicePreview.hidden && !recordingTurn(Number(voicePreview.dataset.turn))) {
     voicePreview.hidden=true;
     voicePreview.textContent='';
   }
-  if (liveDock.hidden === talking) liveDock.hidden = !talking;
-  if(liveDock.hidden){liveWorking=0;if(access.matches(':popover-open'))access.hidePopover();return;}
-  const mic=pressMode()?pressTalk.recording?'Listening':'Mic off':holdToTalk()?turns.open?'Listening':'Hold to talk':
-    voice.muted?'Mic off':'Listening';
-  const stage=!voice.isLive12?'':stageShare.shared?'Sharing '+stageShare.shared:stageShare.requested?'Preparing video':'Stage private';
-  const activity=presence.view;
-  const work=Math.max(activity.n,liveWorking);
-  const state=[mic,stage,activity.state==='working'?'':activity.status,work?work+' working':'']
-    .filter((v,i,a)=>!!v&&a.indexOf(v)===i).join(' · ');
-  if (state !== liveDockState.textContent) liveDockState.textContent = state;
-  const help = document.querySelector<HTMLElement>('.assistant-voice-help');
-  if (help) {
-    const words = pressMode() ? pressTalk.recording ? 'Press again to send. Escape discards this recording.' :
-        'Press Talk to listen, then press again to send.'
-      : holdToTalk() ? 'Hold Talk to speak. Release to send.'
-      : voice.muted ? 'Unmute to speak, or keep typing here.'
-      : voice.isLive12 && !stageShare.shared ? 'You can speak now. Share the Stage when you want to show a specimen.'
-      : 'You can interrupt at any time. Ask a question or point out a detail.';
-    if (help.textContent !== words) help.textContent=words;
-  }
-  liveDockState.dataset.mode = mic === 'Listening' ? 'listening' : 'off';
-  liveDockState.title = liveVoice.model;
-  liveShare.hidden = !voice.isLive12;
-  liveShare.disabled = !stageShare.shared && (turns.open || pressTalk.recording);
-  dockMic.textContent=holdToTalk()?'Controls':pressMode()?pressTalk.recording?'Send':'Talk':voice.muted?'Unmute':'Mute';
-  withdraw.hidden=!voice.isLive12||!liveWorking;
-  liveShare.textContent=stageShare.shared?'Stop sharing':stageShare.requested?'Cancel':'Share Stage';
+  liveDock.render({
+    voice, model: liveVoice.model, activity: presence.view,
+    mode: pressMode() ? 'press' : holdToTalk() ? 'hold' : 'open',
+    held: turns.open, recording: pressTalk.recording,
+  });
 }
 
 // The Project voice has authority in its Project. While choosing a destination only
@@ -2451,8 +2402,8 @@ function handleVoice(event: VoiceEvent): void {
       showHint(message);
       chat.system(message, {deduplicate:true});
     }
-    if(event.kind==='tool_call')liveWorking++;
-    if(event.kind==='tool_result')liveWorking=Number(event.data?.working??0);
+    if(event.kind==='tool_call')liveDock.started();
+    if(event.kind==='tool_result')liveDock.settled(Number(event.data?.working??0));
     if (event.kind === 'live_share' || event.kind === 'live_status') renderLiveDock();
   }
   switch (event.kind) {
@@ -2600,16 +2551,6 @@ function clearStateHint(owner: string): void {
 
 function capitalise(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1) + (text.endsWith('.') ? '' : '.');
-}
-
-async function pollHealth(): Promise<void> {
-  try {
-    const response = await fetch('/api/health', { cache: 'no-store' });
-    health = (await response.json()) as Health;
-  } catch {
-    health = null;
-  }
-  renderStatus();
 }
 
 // --- camera and feed --------------------------------------------------------------------
@@ -4051,9 +3992,10 @@ const workflowsPanel = document.createElement('section');
 workflowsPanel.id = 'workflows'; workflowsPanel.hidden = true; document.body.append(workflowsPanel);
 const workflowsPage = new WorkflowPage(workflowsPanel, () => sessionsModel.current, (ref, title) => {
   if (ref.session !== sessionsModel.current) { showHint('Return to the original Project to inspect this result.'); return; }
-  void import('./scientific-document').then(async ({openStudyScientific}) => {
-    if (ref.session !== sessionsModel.current) throw new Error('Return to the original Project to inspect this result.');
-    const opened = await openStudyScientific({resource:{id:ref.id,day:ref.session,version:ref.revision,picture:null},title,zoom:1,pan:[.5,.5]});
+  void openStudyScientific({
+    resource: {id:ref.id, day:ref.session, version:ref.revision, picture:null}, title, zoom:1, pan:[.5,.5],
+  }).then(opened => {
+    if (ref.session !== sessionsModel.current) return;
     if (opened) navigateStudio('#');
     else showHint('The saved result could not be opened. Retry from this run.');
   }).catch(error => showHint(error instanceof Error ? error.message : String(error)));
@@ -4174,7 +4116,7 @@ clearButton.addEventListener('click', () => {
 });
 
 connection.open();
-setInterval(pollHealth, 1000);
+setInterval(() => void healthPoll.read(), 1000);
 setInterval(() => {
   // Where camera-to-screen time goes (frametiming.ts): reported for make day-report.
   const report = view.timing.flush(Date.now() / 1000);
@@ -4447,7 +4389,7 @@ export function workspaceStudyBridge() {
       navigateStudio('#');
       const retained: import('./workspace-study-restoration').StudyRetainedView = {resource,title:entry.title,zoom:1,pan:[.5,.5]};
       if(entry.kind==='project'){await openStudyScientific(retained);return;}
-      if(entry.kind==='dataset-table'){const {openStudyDataTable}=await import('./datatable-presentation');await openStudyDataTable({...retained,presentation:'datatable'});return;}
+      if(entry.kind==='dataset-table'){await openStudyDataTable({...retained,presentation:'datatable'});return;}
       if(entry.kind==='analysis'||entry.kind==='graph'){const {openTableDerived}=await import('./datatable-derived-presentation');await openTableDerived({...retained,presentation:entry.kind});return;}
       if(artifactPresentation(entry)==='masks'){workspaceSession?.closeRetainedResource(resource);await openStudyMasks(retained);return;}
       if(artifactPresentation(entry)==='table'){openStudyTable(retained);return;}

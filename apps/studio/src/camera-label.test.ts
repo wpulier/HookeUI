@@ -35,6 +35,10 @@ describe('the Stage bar\'s specimen control', () => {
   it('names test footage as footage', () => {
     expect(cameraControl({ ...base, footage: true, title: 'cells.mp4' }).text).toBe('Test footage · cells.mp4');
   });
+  it('keeps playback visible with No camera selected', () => {
+    expect(cameraControl({...base, off: true, footage: true, title: 'clip.mp4'}))
+      .toMatchObject({state: 'footage', text: 'Test footage · clip.mp4'});
+  });
   it('keeps a long title short', () => {
     expect(specimenName('A very long specimen title that goes on and on')).toBe('A very long specimen title that…');
   });

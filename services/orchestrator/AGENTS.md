@@ -1309,3 +1309,7 @@ Do not substitute a legacy voice relay or a file transcription check for that pr
 The packaged Mac launcher supplies a random, non-secret HOOKE_LAUNCH_ID for each start. Both services
 include it as launchId in /api/health only when present. This lets the native app reject a server left
 from another launch. It grants no access and must never be used for authentication.
+
+Manual viewport requests use manual_commands.py for admission, sequencing, replay
+and retirement. commands.py retains the command map and dispatches into that owner.
+Both paths use command_log.log_quietly so a failed log write cannot swallow a receipt.

@@ -29,8 +29,9 @@ export function cameraControl(facts: CameraFacts): CameraWords {
     if (facts.named) return { state: facts.off ? 'camera-none' : 'camera', text: facts.off ? 'No camera' : facts.device || 'Camera', title };
     return { state: 'asset', text: specimenName(facts.title) || kind, title };
   }
-  if (facts.off) return { state: 'none', text: 'Choose a specimen', title: 'Nothing is on the Stage and no camera is chosen. Click to open a picture or recording, or choose a camera.' };
+  // The selected camera may be off while a test movie is on the Stage.
   if (facts.footage) return { state: 'footage', text: `Test footage · ${facts.title}`, title: `Test footage stands for the live camera: ${facts.title}. ${change}` };
+  if (facts.off) return { state: 'none', text: 'Choose a specimen', title: 'Nothing is on the Stage and no camera is chosen. Click to open a picture or recording, or choose a camera.' };
   if (facts.live) return { state: 'live', text: facts.device ? `Live · ${facts.device}` : 'Live', title: `The live camera${facts.device ? `, ${facts.device}` : ''}, on the Stage. ${change}` };
   // A chosen camera with no picture yet: a fault says so; starting or not connected yet is never a fault.
   if (facts.dot === 'fault') return { state: 'offline', text: 'Camera · needs attention', title: `${facts.doctor || 'The camera has a problem'}. ${change}` };
