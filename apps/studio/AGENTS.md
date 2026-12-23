@@ -2353,3 +2353,7 @@ Only one health poll runs at a time. A socket change or hello discards its
 response. The next tick can retry after a timeout. Presentation autosave
 checks the active Project before serializing the collection and remembers
 only successful writes. Preserve source position, draft and view state.
+
+Test footage remains named on the Stage even when No camera is selected.
+The offline browser journey opens a simulated recording through the footage
+picker. Keep the physical source off throughout the journey.

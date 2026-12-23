@@ -237,15 +237,11 @@ try {
     await page.screenshot({path:join(out,'camera.png')});
     await page.locator('.live-access button').click();
     assert.match(await dock.innerText(),/Stage private/);
-    // The local simulator owns this source. Reconnect its camera before switching to playback.
-    const camera = await page.request.post(bridge+'/api/source?kind=continuity', {
-      headers: {'X-MicroscopeMind': 'camera-source'},
-    });
-    assert.ok(camera.ok());
-    await page.locator('.home-go-live').click();
+    // Stay on No camera. Selecting Continuity after leaving --simulate would
+    // open the host device. Use Studio's normal test recording picker instead.
+    await page.evaluate(() => { location.hash = '#footage'; });
+    await page.locator('.assets-play[data-footage-name="corpus/test-000.mp4"]').click();
     await page.waitForFunction(()=>document.body.dataset.viewHeld !== 'true');
-    const started=await page.request.post(bridge+'/feed?source=footage&footage=corpus%2Ftest-000.mp4');
-    assert.ok(started.ok());
     await page.waitForFunction(()=>document.querySelector('.study-talk')?.getAttribute('aria-pressed')==='true');
     await page.waitForFunction(()=>/Test footage.*test-000/.test(document.body.innerText));
     const deadline = Date.now()+10000;
